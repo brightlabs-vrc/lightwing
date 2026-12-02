@@ -38,8 +38,25 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
   const userSlug = session.user.slug || session.user.id
   const classTierLabel = formatClassTierLabel(session.user.classTier)
   const isSiteAdmin = session.user.siteRole === 'SITE_ADMIN'
-  const managedOrgId =
-    session.user.teams && session.user.teams.length > 0
+  const isStaffRole = (role?: string | null) => {
+    const normalized = (role || '').trim().toLowerCase()
+    return (
+      normalized === 'administrator' ||
+      normalized === 'organizationadministrator' ||
+      normalized === 'organization_administrator' ||
+      normalized === 'org_admin' ||
+      normalized === 'orgadmin' ||
+      normalized === 'owner' ||
+      normalized === 'admin' ||
+      normalized === 'eventadmin' ||
+      normalized === 'event_admin' ||
+      normalized === 'eventadministrator'
+    )
+  }
+  const preferredAdminOrg = session.user.teams?.find((t) => isStaffRole(t.role))
+  const managedOrgId = preferredAdminOrg
+    ? preferredAdminOrg.organizationId
+    : session.user.teams && session.user.teams.length > 0
       ? session.user.teams[0].organizationId
       : isSiteAdmin
         ? 'org_mock_urs'

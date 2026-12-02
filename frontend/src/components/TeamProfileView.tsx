@@ -88,15 +88,31 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
     type: 'website',
   })
 
+  const isAdminRole = (role?: string | null) => {
+    const normalized = (role || '').trim().toLowerCase()
+    return (
+      normalized === 'administrator' ||
+      normalized === 'organizationadministrator' ||
+      normalized === 'organization_administrator' ||
+      normalized === 'org_admin' ||
+      normalized === 'orgadmin' ||
+      normalized === 'owner' ||
+      normalized === 'admin'
+    )
+  }
+
   const isTeamAdmin = Boolean(
     currentUserId &&
       (currentSiteRole === 'SITE_ADMIN' ||
         currentSiteRole === 'EVENT_ADMIN' ||
         team.members?.some(
-          (m) =>
-            m.userId === currentUserId &&
-            (m.role.toLowerCase() === 'administrator' ||
-              m.role.toLowerCase() === 'organizationadministrator')
+          (m) => m.userId === currentUserId && isAdminRole(m.role)
+        ) ||
+        Boolean(
+          team.primaryOrganizationId &&
+            session?.user?.teams?.some(
+              (t) => t.organizationId === team.primaryOrganizationId && isAdminRole(t.role)
+            )
         ))
   )
 

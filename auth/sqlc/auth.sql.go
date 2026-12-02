@@ -583,6 +583,59 @@ func (q *Queries) ListUserRows(ctx context.Context, arg ListUserRowsParams) ([]L
 	return items, nil
 }
 
+const searchPublicUsers = `-- name: SearchPublicUsers :many
+SELECT id, name, image, slug, "vrchatUsername", "classTier"::text
+FROM "user"
+WHERE ($1::text = '' OR name ILIKE $1 ESCAPE '\' OR "vrchatUsername" ILIKE $1 ESCAPE '\' OR slug ILIKE $1 ESCAPE '\')
+ORDER BY "createdAt" ASC
+LIMIT $2::int
+`
+
+type SearchPublicUsersParams struct {
+	Column1 string
+	Column2 int32
+}
+
+type SearchPublicUsersRow struct {
+	ID             string
+	Name           string
+	Image          sql.NullString
+	Slug           sql.NullString
+	VrchatUsername sql.NullString
+	ClassTier      sql.NullString
+}
+
+// Lightweight public user search for authenticated pickers (excludes email and siteRole).
+func (q *Queries) SearchPublicUsers(ctx context.Context, arg SearchPublicUsersParams) ([]SearchPublicUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchPublicUsers, arg.Column1, arg.Column2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchPublicUsersRow
+	for rows.Next() {
+		var i SearchPublicUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Image,
+			&i.Slug,
+			&i.VrchatUsername,
+			&i.ClassTier,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const storeOAuthState = `-- name: StoreOAuthState :exec
 INSERT INTO "verification" ("id", "identifier", "value", "expiresAt", "createdAt", "updatedAt")
 VALUES ($1, $1, $2, $3, $4, $4)

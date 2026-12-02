@@ -3,6 +3,7 @@ package auth
 import (
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // permissions.go: RBAC role/permission matrix.
@@ -120,9 +121,34 @@ var roleStatements = map[string]roleStatement{
 	},
 }
 
+// normalizeOrgRole maps legacy and case-variant org/team role strings to their
+// canonical RBAC matrix key. Unknown roles are returned trimmed as-is so they
+// continue to be denied.
+func normalizeOrgRole(role string) string {
+	trimmed := strings.TrimSpace(role)
+	switch strings.ToLower(trimmed) {
+	case "administrator", "organizationadministrator", "organization_administrator", "org_admin", "orgadmin", "owner", "admin":
+		return administratorRole
+	case "eventadmin", "event_admin", "eventadministrator":
+		return "eventAdmin"
+	case "member":
+		return memberRole
+	default:
+		return trimmed
+	}
+}
+
+func isOrgAdminRole(role string) bool {
+	return normalizeOrgRole(role) == administratorRole
+}
+
+func isOrgEventAdminRole(role string) bool {
+	return normalizeOrgRole(role) == "eventAdmin"
+}
+
 // roleActions returns the slice of allowed actions for a given role and resource.
 func roleActions(role string, resource Resource) ([]Action, bool) {
-	statements, ok := roleStatements[role]
+	statements, ok := roleStatements[normalizeOrgRole(role)]
 	if !ok {
 		return nil, false
 	}

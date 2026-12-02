@@ -990,4 +990,159 @@ func TestDeleteAdminOrganizationAndTeam(t *testing.T) {
 	}
 }
 
+func TestOrgAdminWithoutSiteAdminPermissions(t *testing.T) {
+	ctx := context.Background()
+
+	orgAdminID := nextTeamID("oa-user")
+	aliasAdminID := nextTeamID("oa-alias")
+	otherOrgAdminID := nextTeamID("oa-other")
+	applicantID := nextTeamID("oa-applicant")
+	recruit1ID := nextTeamID("oa-recruit1")
+	recruit2ID := nextTeamID("oa-recruit2")
+	regularID := nextTeamID("oa-regular")
+
+	insertTestUser(t, ctx, orgAdminID, "Org Admin", "USER")
+	insertTestUser(t, ctx, aliasAdminID, "Alias Org Admin", "USER")
+	insertTestUser(t, ctx, otherOrgAdminID, "Other Org Admin", "USER")
+	insertTestUser(t, ctx, applicantID, "Team Applicant", "USER")
+	insertTestUser(t, ctx, recruit1ID, "Recruit One", "USER")
+	insertTestUser(t, ctx, recruit2ID, "Recruit Two", "USER")
+	insertTestUser(t, ctx, regularID, "Regular User", "USER")
+
+	orgID := nextTeamID("oa-org")
+	orgSlug := orgID + "-slug"
+	createOrgWithMembers(t, ctx, orgID, "Primary Org", orgSlug, []memberSpec{
+		{userID: orgAdminID, role: "administrator", name: "Org Admin"},
+		{userID: aliasAdminID, role: "organizationAdministrator", name: "Alias Org Admin"},
+	})
+
+	otherOrgID := nextTeamID("oa-other-org")
+	createOrgWithMembers(t, ctx, otherOrgID, "Other Org", otherOrgID+"-slug", []memberSpec{
+		{userID: otherOrgAdminID, role: "administrator", name: "Other Org Admin"},
+	})
+
+	orgAdminActor := testActor(orgAdminID, "USER")
+	aliasAdminActor := testActor(aliasAdminID, "USER")
+	otherOrgAdminActor := testActor(otherOrgAdminID, "USER")
+	regularActor := testActor(regularID, "USER")
+
+	// 1. Org Admin (USER siteRole) can add, update, and remove members on their own org (by ID AND by slug)
+	if _, err := addTeamMember(ctx, orgAdminActor, orgSlug, recruit1ID, "member"); err != nil {
+		t.Fatalf("org admin addTeamMember by org slug failed: %v", err)
+	}
+	if _, err := updateTeamMemberRole(ctx, aliasAdminActor, orgSlug, recruit1ID, "eventAdmin"); err != nil {
+		t.Fatalf("alias org admin updateTeamMemberRole by org slug failed: %v", err)
+	}
+	if _, err := removeTeamMember(ctx, orgAdminActor, orgID, recruit1ID); err != nil {
+		t.Fatalf("org admin removeTeamMember by org ID failed: %v", err)
+	}
+
+	// Regular user cannot add members to org
+	if _, err := addTeamMember(ctx, regularActor, orgID, recruit1ID, "member"); errs.Code(err) != errs.PermissionDenied {
+		t.Fatalf("expected permission_denied for regular user adding to org, got %v", err)
+	}
+
+	// 2. Org Admin can update org metadata by slug without SITE_ADMIN
+	newOrgName := "Primary Org Updated"
+	if updatedOrg, err := updateAdminOrganization(ctx, aliasAdminActor, orgSlug, &UpdateTeamParams{Name: &newOrgName}, nil, nil); err != nil {
+		t.Fatalf("updateAdminOrganization by slug for alias org admin failed: %v", err)
+	} else if updatedOrg.Name != newOrgName {
+		t.Errorf("updated org name = %q, want %q", updatedOrg.Name, newOrgName)
+	}
+
+	// 3. Org Admin can create a team directly under their own org (and not under another org)
+	createdTeam, err := createTeam(ctx, orgAdminActor, "Org Direct Team "+orgID, nil, nil, &orgID)
+	if err != nil {
+		t.Fatalf("org admin createTeam under own org failed: %v", err)
+	}
+	if _, err := createTeam(ctx, orgAdminActor, "Forbidden Team "+orgID, nil, nil, &otherOrgID); errs.Code(err) != errs.PermissionDenied {
+		t.Fatalf("expected permission_denied creating team under another org, got %v", err)
+	}
+
+	// 4. Org Admin can add, update, and remove members on a team under their primary org (by ID and slug)
+	if _, err := addTeamMember(ctx, orgAdminActor, createdTeam.Slug, recruit2ID, "member"); err != nil {
+		t.Fatalf("org admin addTeamMember on team by slug failed: %v", err)
+	}
+	if _, err := updateTeamMemberRole(ctx, aliasAdminActor, createdTeam.ID, recruit2ID, "administrator"); err != nil {
+		t.Fatalf("alias org admin updateTeamMemberRole on team failed: %v", err)
+	}
+	if _, err := removeTeamMember(ctx, orgAdminActor, createdTeam.Slug, recruit2ID); err != nil {
+		t.Fatalf("org admin removeTeamMember on team by slug failed: %v", err)
+	}
+
+	// Other org's admin cannot manage this team's roster
+	if _, err := addTeamMember(ctx, otherOrgAdminActor, createdTeam.ID, recruit2ID, "member"); errs.Code(err) != errs.PermissionDenied {
+		t.Fatalf("expected permission_denied for unrelated org admin on team, got %v", err)
+	}
+
+	// 5. Team application submission, listing, and approval by Org Admin (USER siteRole)
+	appView, err := submitTeamApplication(ctx, testActor(applicantID, "USER"), &SubmitTeamApplicationRequest{
+		Name:                  "Applicant Squad " + orgID,
+		PrimaryOrganizationID: orgID,
+	})
+	if err != nil {
+		t.Fatalf("submitTeamApplication failed: %v", err)
+	}
+
+	// Both canonical and alias Org Admins see the pending team application
+	for _, tc := range []struct {
+		name  string
+		actor *auth.Actor
+	}{
+		{"administrator", orgAdminActor},
+		{"organizationAdministrator", aliasAdminActor},
+	} {
+		apps, err := listAdminApplications(ctx, tc.actor)
+		if err != nil {
+			t.Fatalf("listAdminApplications (%s) failed: %v", tc.name, err)
+		}
+		found := false
+		for _, a := range apps.Teams {
+			if a.ID == appView.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("listAdminApplications (%s) did not return team application %s", tc.name, appView.ID)
+		}
+	}
+
+	// Other org's admin cannot approve this team application
+	if err := reviewApplication(ctx, otherOrgAdminActor, &ReviewApplicationRequest{
+		ID:     appView.ID,
+		Type:   "TEAM",
+		Action: "APPROVE",
+	}); errs.Code(err) != errs.PermissionDenied {
+		t.Fatalf("expected permission_denied for unrelated org admin reviewing team app, got %v", err)
+	}
+
+	// Org Admin cannot approve ORGANIZATION applications (remains SITE_ADMIN only)
+	if err := reviewApplication(ctx, orgAdminActor, &ReviewApplicationRequest{
+		ID:     orgID,
+		Type:   "ORGANIZATION",
+		Action: "APPROVE",
+	}); errs.Code(err) != errs.PermissionDenied {
+		t.Fatalf("expected permission_denied for org admin reviewing org app, got %v", err)
+	}
+
+	// Alias Org Admin can approve the team application (even by slug)
+	if err := reviewApplication(ctx, aliasAdminActor, &ReviewApplicationRequest{
+		ID:     appView.Slug,
+		Type:   "TEAM",
+		Action: "APPROVE",
+	}); err != nil {
+		t.Fatalf("alias org admin reviewApplication APPROVE failed: %v", err)
+	}
+
+	approvedTeam, err := getTeam(ctx, appView.ID)
+	if err != nil {
+		t.Fatalf("getTeam after approval failed: %v", err)
+	}
+	if approvedTeam.Status != "APPROVED" {
+		t.Errorf("approved team status = %q, want APPROVED", approvedTeam.Status)
+	}
+}
+
+
 

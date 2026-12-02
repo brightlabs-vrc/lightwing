@@ -179,3 +179,12 @@ LIMIT NULLIF($2::int, 0) OFFSET $3::int;
 -- name: DeleteUserByID :execrows
 DELETE FROM "user" WHERE id = $1;
 
+-- Lightweight public user search for authenticated pickers (excludes email and siteRole).
+-- name: SearchPublicUsers :many
+SELECT id, name, image, slug, "vrchatUsername", "classTier"::text
+FROM "user"
+WHERE ($1::text = '' OR name ILIKE $1 ESCAPE '\' OR "vrchatUsername" ILIKE $1 ESCAPE '\' OR slug ILIKE $1 ESCAPE '\')
+ORDER BY "createdAt" ASC
+LIMIT $2::int;
+
+

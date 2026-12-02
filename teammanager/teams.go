@@ -161,8 +161,31 @@ func createTeam(ctx context.Context, actor *auth.Actor, name string, logo, descr
 	if actor == nil {
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
+
+	resolvedPrimOrgID := ""
+	if primaryOrganizationID != nil && *primaryOrganizationID != "" {
+		if orgRow, oErr := q().GetOrgByID(ctx, *primaryOrganizationID); oErr == nil {
+			resolvedPrimOrgID = orgRow.ID
+		} else if slugRow, sErr := q().GetOrgBySlug(ctx, *primaryOrganizationID); sErr == nil {
+			resolvedPrimOrgID = slugRow.ID
+		} else {
+			resolvedPrimOrgID = *primaryOrganizationID
+		}
+	}
+
 	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
-		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required"}
+		authorized := false
+		if resolvedPrimOrgID != "" {
+			if role, rErr := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
+				OrganizationId: resolvedPrimOrgID,
+				UserId:         actor.UserID,
+			}); rErr == nil && auth.IsOrgAdminRole(role) {
+				authorized = true
+			}
+		}
+		if !authorized {
+			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required"}
+		}
 	}
 
 	slug := slugifyTeamName(name)
@@ -197,12 +220,13 @@ func createTeam(ctx context.Context, actor *auth.Actor, name string, logo, descr
 		return nil, err
 	}
 
-	if primaryOrganizationID != nil && *primaryOrganizationID != "" {
+	if resolvedPrimOrgID != "" {
 		_ = q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
 			TeamId:         id,
-			OrganizationId: *primaryOrganizationID,
+			OrganizationId: resolvedPrimOrgID,
 			IsPrimary:      true,
 		})
+		invalidateTeamCache(ctx, resolvedPrimOrgID)
 	}
 
 	return loadTeam(ctx, id)
@@ -444,7 +468,7 @@ func convertTeamToOrg(ctx context.Context, actor *auth.Actor, teamID string) (*A
 	// 4. Migrate roster into member table
 	for _, m := range roster {
 		mRole := auth.MemberRole
-		if m.Role.Valid && m.Role.String == auth.AdministratorRole {
+		if m.Role.Valid && auth.IsOrgAdminRole(m.Role.String) {
 			mRole = auth.AdministratorRole
 		}
 		_ = q().InsertMember(ctx, sqlc.InsertMemberParams{
@@ -452,6 +476,7 @@ func convertTeamToOrg(ctx context.Context, actor *auth.Actor, teamID string) (*A
 			UserId:         m.UserId,
 			Role:           mRole,
 		})
+		_ = auth.InvalidateMemberRole(ctx, orgID, m.UserId)
 	}
 
 	invalidateTeamCache(ctx, targetTeamID)
@@ -802,6 +827,7 @@ func createAdminOrganization(ctx context.Context, actor *auth.Actor, name string
 		UserId:         actor.UserID,
 		Role:           auth.AdministratorRole,
 	})
+	_ = auth.InvalidateMemberRole(ctx, id, actor.UserID)
 
 	return getAdminOrganization(ctx, id)
 }
@@ -811,25 +837,26 @@ func updateAdminOrganization(ctx context.Context, actor *auth.Actor, id string, 
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
 
-	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
-		role, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
-			OrganizationId: id,
-			UserId:         actor.UserID,
-		})
-		if err != nil || role != auth.AdministratorRole {
-			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update organization metadata"}
-		}
-	}
-
 	existingOrgID := id
 	existingOrgSlug := ""
 	if row, err := q().GetOrgByID(ctx, id); err == nil {
+		existingOrgID = row.ID
 		existingOrgSlug = row.Slug
 	} else if slugRow, errSlug := q().GetOrgBySlug(ctx, id); errSlug == nil {
 		existingOrgID = slugRow.ID
 		existingOrgSlug = slugRow.Slug
 	} else {
 		return nil, &errs.Error{Code: errs.NotFound, Message: "organization not found"}
+	}
+
+	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
+		role, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
+			OrganizationId: existingOrgID,
+			UserId:         actor.UserID,
+		})
+		if err != nil || !auth.IsOrgAdminRole(role) {
+			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update organization metadata"}
+		}
 	}
 
 	nextSlug := existingOrgSlug

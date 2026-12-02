@@ -148,8 +148,7 @@ func hasTeamAdminPermission(ctx context.Context, actor *auth.Actor, idOrSlug str
 			UserId: actor.UserID,
 		})
 		if tmErr == nil && tmRole.Valid {
-			r := strings.ToLower(strings.TrimSpace(tmRole.String))
-			if r == strings.ToLower(auth.AdministratorRole) || r == "organizationadministrator" {
+			if auth.IsOrgAdminRole(tmRole.String) {
 				return true, nil
 			}
 		} else if errors.Is(tmErr, sql.ErrNoRows) {
@@ -164,7 +163,7 @@ func hasTeamAdminPermission(ctx context.Context, actor *auth.Actor, idOrSlug str
 			if orgRole, rErr := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
 				OrganizationId: primOrg.ID,
 				UserId:         actor.UserID,
-			}); rErr == nil && strings.EqualFold(orgRole, auth.AdministratorRole) {
+			}); rErr == nil && auth.IsOrgAdminRole(orgRole) {
 				return true, nil
 			}
 		}
@@ -173,7 +172,7 @@ func hasTeamAdminPermission(ctx context.Context, actor *auth.Actor, idOrSlug str
 		if orgRole, rErr := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
 			OrganizationId: teamRow.ID,
 			UserId:         actor.UserID,
-		}); rErr == nil && strings.EqualFold(orgRole, auth.AdministratorRole) {
+		}); rErr == nil && auth.IsOrgAdminRole(orgRole) {
 			return true, nil
 		}
 
@@ -182,16 +181,25 @@ func hasTeamAdminPermission(ctx context.Context, actor *auth.Actor, idOrSlug str
 
 	// Fallback: check if target is an organization in `organization` table
 	targetOrgID := idOrSlug
+	var submittedByUserID sql.NullString
 	if orgRow, oErr := q().GetOrgByID(ctx, idOrSlug); oErr == nil {
 		targetOrgID = orgRow.ID
+		submittedByUserID = orgRow.SubmittedByUserId
 	} else if slugRow, sErr := q().GetOrgBySlug(ctx, idOrSlug); sErr == nil {
 		targetOrgID = slugRow.ID
+		submittedByUserID = slugRow.SubmittedByUserId
 	}
 	if orgRole, rErr := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
 		OrganizationId: targetOrgID,
 		UserId:         actor.UserID,
-	}); rErr == nil && strings.EqualFold(orgRole, auth.AdministratorRole) {
-		return true, nil
+	}); rErr == nil {
+		if auth.IsOrgAdminRole(orgRole) {
+			return true, nil
+		}
+	} else if errors.Is(rErr, sql.ErrNoRows) {
+		if submittedByUserID.Valid && submittedByUserID.String == actor.UserID {
+			return true, nil
+		}
 	}
 	if _, _, pErr := auth.RequirePermission(ctx, actor, targetOrgID, "organization", "update"); pErr == nil {
 		return true, nil

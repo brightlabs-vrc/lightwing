@@ -348,6 +348,7 @@ func submitOrganizationApplication(ctx context.Context, actor *auth.Actor, p *Su
 		}); err != nil {
 			return nil, fmt.Errorf("failed to insert org member: %w", err)
 		}
+		_ = auth.InvalidateMemberRole(ctx, orgID, uid)
 	}
 
 	return getOrgApplicationView(ctx, orgID)
@@ -371,7 +372,7 @@ func submitTeamApplication(ctx context.Context, actor *auth.Actor, p *SubmitTeam
 		roster, err := q().ListRosterForTeam(ctx, teamRow.ID)
 		if err == nil {
 			for _, m := range roster {
-				if m.UserId == actor.UserID && m.Role.Valid && m.Role.String == auth.AdministratorRole {
+				if m.UserId == actor.UserID && m.Role.Valid && auth.IsOrgAdminRole(m.Role.String) {
 					isTeamAdmin = true
 					break
 				}
@@ -381,7 +382,7 @@ func submitTeamApplication(ctx context.Context, actor *auth.Actor, p *SubmitTeam
 			primOrg, err := q().GetPrimaryOrgForTeam(ctx, teamRow.ID)
 			if err == nil && primOrg.ID != "" {
 				role, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{OrganizationId: primOrg.ID, UserId: actor.UserID})
-				if err == nil && role == auth.AdministratorRole {
+				if err == nil && auth.IsOrgAdminRole(role) {
 					isTeamAdmin = true
 				}
 			}
@@ -574,8 +575,7 @@ func listAdminApplications(ctx context.Context, actor *auth.Actor) (*ListApplica
 		memberOrgs, err := q().ListMemberOrgsForUser(ctx, actor.UserID)
 		if err == nil {
 			for _, mo := range memberOrgs {
-				r := strings.ToLower(mo.Role)
-				if r == "administrator" || r == "eventadmin" || r == "event_admin" || r == "eventadministrator" {
+				if auth.IsOrgAdminRole(mo.Role) || auth.IsOrgEventAdminRole(mo.Role) {
 					managedOrgIDs[mo.ID] = true
 				}
 			}
@@ -615,34 +615,53 @@ func reviewApplication(ctx context.Context, actor *auth.Actor, p *ReviewApplicat
 		}); err != nil {
 			return err
 		}
+		invalidateTeamCache(ctx, p.ID)
 	case "TEAM":
+		targetTeamID := p.ID
+		targetTeamSlug := ""
+		if teamRow, tErr := q().GetTeamByID(ctx, p.ID); tErr == nil {
+			targetTeamID = teamRow.ID
+			targetTeamSlug = teamRow.Slug
+		} else if errors.Is(tErr, sql.ErrNoRows) {
+			if slugRow, sErr := q().GetTeamBySlug(ctx, p.ID); sErr == nil {
+				targetTeamID = slugRow.ID
+				targetTeamSlug = slugRow.Slug
+			} else {
+				return &errs.Error{Code: errs.NotFound, Message: "team not found"}
+			}
+		} else {
+			return tErr
+		}
+
+		primOrg, primOrgErr := q().GetPrimaryOrgForTeam(ctx, targetTeamID)
 		isAuthorized := auth.IsSiteAdmin(actor.SiteRole) || auth.IsEventAdmin(actor.SiteRole)
-		if !isAuthorized {
+		if !isAuthorized && primOrgErr == nil && primOrg.ID != "" {
 			// Check if actor is an admin/eventAdmin on the team's primary org
-			primOrg, err := q().GetPrimaryOrgForTeam(ctx, p.ID)
-			if err == nil && primOrg.ID != "" {
-				role, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
-					OrganizationId: primOrg.ID,
-					UserId:         actor.UserID,
-				})
-				if err == nil {
-					r := strings.ToLower(role)
-					if r == "administrator" || r == "eventadmin" || r == "event_admin" || r == "eventadministrator" {
-						isAuthorized = true
-					}
-				}
+			role, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
+				OrganizationId: primOrg.ID,
+				UserId:         actor.UserID,
+			})
+			if err == nil && (auth.IsOrgAdminRole(role) || auth.IsOrgEventAdminRole(role)) {
+				isAuthorized = true
 			}
 		}
 		if !isAuthorized {
 			return &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required for team applications"}
 		}
 		if err := q().UpdateTeamStatus(ctx, sqlc.UpdateTeamStatusParams{
-			Status:            status,
+			Status:           status,
 			ReviewedByUserId: sql.NullString{String: actor.UserID, Valid: true},
-			ReviewedAt:        sql.NullTime{Time: time.Now().UTC(), Valid: true},
-			ID:                p.ID,
+			ReviewedAt:       sql.NullTime{Time: time.Now().UTC(), Valid: true},
+			ID:               targetTeamID,
 		}); err != nil {
 			return err
+		}
+		invalidateTeamCache(ctx, p.ID)
+		invalidateTeamCache(ctx, targetTeamID)
+		invalidateTeamCache(ctx, targetTeamSlug)
+		if primOrgErr == nil && primOrg.ID != "" {
+			invalidateTeamCache(ctx, primOrg.ID)
+			invalidateTeamCache(ctx, primOrg.Slug)
 		}
 	default:
 		return &errs.Error{Code: errs.InvalidArgument, Message: "invalid application type"}
@@ -680,13 +699,13 @@ func linkSecondaryOrganization(ctx context.Context, actor *auth.Actor, p *LinkSe
 		hasTeamAdmin, _ := hasTeamAdminPermission(ctx, actor, p.TeamID)
 		if !hasTeamAdmin {
 			primRole, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{OrganizationId: primOrg.ID, UserId: actor.UserID})
-			if err != nil || primRole != auth.AdministratorRole {
+			if err != nil || !auth.IsOrgAdminRole(primRole) {
 				return nil, &errs.Error{Code: errs.PermissionDenied, Message: "must be an administrator of the team or primary organization"}
 			}
 		}
 
 		targetRole, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{OrganizationId: targetOrg.ID, UserId: actor.UserID})
-		if err != nil || targetRole != auth.AdministratorRole {
+		if err != nil || !auth.IsOrgAdminRole(targetRole) {
 			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "must be an administrator of the target organization to link it"}
 		}
 	}
@@ -730,7 +749,7 @@ func unlinkSecondaryOrganization(ctx context.Context, actor *auth.Actor, p *Unli
 		hasTeamAdmin, _ := hasTeamAdminPermission(ctx, actor, p.TeamID)
 		if !hasTeamAdmin {
 			primRole, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{OrganizationId: primOrg.ID, UserId: actor.UserID})
-			if err != nil || primRole != auth.AdministratorRole {
+			if err != nil || !auth.IsOrgAdminRole(primRole) {
 				return nil, &errs.Error{Code: errs.PermissionDenied, Message: "must be an administrator of the team or primary organization"}
 			}
 		}

@@ -266,6 +266,56 @@ func Test_listUsers(t *testing.T) {
 	})
 }
 
+func Test_searchUsers(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("rejects unauthenticated caller", func(t *testing.T) {
+		_, err := searchUsers(ctx, nil, "alice", 10)
+		if errs.Code(err) != errs.Unauthenticated {
+			t.Fatalf("code = %v, want unauthenticated", errs.Code(err))
+		}
+	})
+
+	t.Run("allows regular authenticated user / org admin to search by name, vrchatUsername, and slug", func(t *testing.T) {
+		targetID := createUsersTestUser(t, ctx, "Searchable Racer", string(SiteRoleUser), "", "SearchVrcPilot")
+		orgAdminID := createUsersTestUser(t, ctx, "Org Admin Caller", string(SiteRoleUser), "", "")
+		orgAdmin := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, orgAdminID))
+
+		for _, query := range []string{"Searchable Racer", "SearchVrcPilot", targetID} {
+			resp, err := searchUsers(ctx, orgAdmin, query, 10)
+			if err != nil {
+				t.Fatalf("searchUsers(%q) failed: %v", query, err)
+			}
+			found := false
+			for _, u := range resp.Users {
+				if u.ID == targetID {
+					found = true
+					if u.Name != "SearchVrcPilot" {
+						t.Errorf("display name = %q, want SearchVrcPilot", u.Name)
+					}
+					break
+				}
+			}
+			if !found {
+				t.Errorf("searchUsers(%q) missed target user %s: %+v", query, targetID, resp.Users)
+			}
+		}
+	})
+
+	t.Run("caps limit to maxUserSearchLimit", func(t *testing.T) {
+		callerID := createUsersTestUser(t, ctx, "Limit Caller", string(SiteRoleUser), "", "")
+		caller := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, callerID))
+
+		resp, err := searchUsers(ctx, caller, "", 999)
+		if err != nil {
+			t.Fatalf("searchUsers failed: %v", err)
+		}
+		if len(resp.Users) > maxUserSearchLimit {
+			t.Errorf("len(users) = %d, want <= %d", len(resp.Users), maxUserSearchLimit)
+		}
+	})
+}
+
 // Test_setUserSiteRole covers the admin-only role assignment endpoint.
 func Test_setUserSiteRole(t *testing.T) {
 	ctx := context.Background()

@@ -210,11 +210,13 @@ function ManageOrgPage() {
     }
   }
 
+  const resolvedEntityId = team?.id || teamId
+
   async function fetchRoster() {
     setLoadingRoster(true)
     try {
       const offset = (memberPage - 1) * memberPageSize
-      const response = await listAdminTeamMembers(teamId, memberSearch, memberPageSize, offset)
+      const response = await listAdminTeamMembers(resolvedEntityId, memberSearch, memberPageSize, offset)
       setMembers(response.members)
       setTotalMembers(response.total)
     } catch (cause) {
@@ -227,7 +229,7 @@ function ManageOrgPage() {
   async function fetchOrgEvents() {
     setLoadingEvents(true)
     try {
-      const res = await listAdminEvents(teamId, undefined, 50, 0, undefined, undefined, true)
+      const res = await listAdminEvents(resolvedEntityId, undefined, 50, 0, undefined, undefined, true)
       setEvents(res.events || [])
     } catch (cause) {
       console.error('Failed to load org events', cause)
@@ -241,7 +243,7 @@ function ManageOrgPage() {
     setLoadingApplications(true)
     try {
       const res = await listAdminApplications(authHeader)
-      setApplications((res.teams || []).filter((app) => app.primaryOrganization.id === teamId))
+      setApplications((res.teams || []).filter((app) => app.primaryOrganization.id === resolvedEntityId))
     } catch (cause) {
       console.error('Failed to load applications', cause)
     } finally {
@@ -257,7 +259,7 @@ function ManageOrgPage() {
     setLoadingGrades(true)
     try {
       const offset = (gradePage - 1) * gradePageSize
-      const response = await listOrgClassGrades(teamId, gradeSearch, gradePageSize, offset)
+      const response = await listOrgClassGrades(resolvedEntityId, gradeSearch, gradePageSize, offset)
       setClassGrades(response.entries)
       setTotalClassGrades(response.total)
     } catch (cause) {
@@ -270,6 +272,12 @@ function ManageOrgPage() {
   useEffect(() => {
     void loadTeamData()
   }, [teamId, authHeader])
+
+  useEffect(() => {
+    if (isOrg && team?.id && authHeader) {
+      void fetchApplications()
+    }
+  }, [isOrg, team?.id, authHeader])
 
   useEffect(() => {
     if (!isOrg && activeTab !== 'overview') {
@@ -288,7 +296,7 @@ function ManageOrgPage() {
     } else if (activeTab === 'approvals' && isOrg) {
       void fetchApplications()
     }
-  }, [teamId, activeTab, memberPage, memberPageSize, memberSearch, gradePage, gradePageSize, gradeSearch, isOrg])
+  }, [resolvedEntityId, activeTab, memberPage, memberPageSize, memberSearch, gradePage, gradePageSize, gradeSearch, isOrg, authHeader])
 
   async function handleUpdateTeam(evt: React.FormEvent) {
     evt.preventDefault()
@@ -305,7 +313,7 @@ function ManageOrgPage() {
         description: teamDescription.trim() || null,
         clearDescription: !teamDescription.trim(),
       }
-      const targetId = team?.id || teamId
+      const targetId = resolvedEntityId
       let updated: teammanager.Team
       if (isOrg) {
         try {
@@ -348,7 +356,7 @@ function ManageOrgPage() {
     setMemberError(null)
     try {
       const updated = await addAdminTeamMember(
-        teamId,
+        resolvedEntityId,
         {
           userId: selectedUserId,
           role: selectedRole,
@@ -356,6 +364,7 @@ function ManageOrgPage() {
         authHeader
       )
       setTeam(updated)
+      setSelectedUserId('')
       setIsMemberModalOpen(false)
       setSuccess('Member added successfully.')
       toast({ tone: 'green', title: 'Member added successfully.' })
@@ -374,7 +383,7 @@ function ManageOrgPage() {
     setError(null)
     setSuccess(null)
     try {
-      const updated = await removeAdminTeamMember(teamId, memberUserId, authHeader)
+      const updated = await removeAdminTeamMember(resolvedEntityId, memberUserId, authHeader)
       setTeam(updated)
       setSuccess('Member removed successfully.')
       toast({ tone: 'green', title: 'Member removed.' })
@@ -390,7 +399,7 @@ function ManageOrgPage() {
     setError(null)
     setSuccess(null)
     try {
-      const updated = await updateAdminTeamMemberRole(teamId, memberUserId, newRole, authHeader)
+      const updated = await updateAdminTeamMemberRole(resolvedEntityId, memberUserId, newRole, authHeader)
       setTeam(updated)
       setSuccess(`Member role updated to ${newRole}.`)
       toast({ tone: 'green', title: `Member role updated to ${newRole}.` })
@@ -429,7 +438,7 @@ function ManageOrgPage() {
           description: eventDescription || null,
           bannerUrl: eventBannerUrl.trim() || null,
           ownerType: 'ORGANIZATION',
-          organizationId: teamId,
+          organizationId: resolvedEntityId,
           tag: eventTag,
           scoringType: eventScoringType,
           classRestriction: (eventClassRestriction as any) || null,
@@ -500,6 +509,9 @@ function ManageOrgPage() {
       await reviewAdminApplication(appId, 'TEAM', action, authHeader)
       toast({ tone: 'green', title: `Team application ${action.toLowerCase()}d.` })
       void fetchApplications()
+      if (action === 'APPROVE') {
+        void loadTeamData()
+      }
     } catch (cause) {
       toast({ tone: 'red', title: cause instanceof Error ? cause.message : 'Failed to review application' })
     }
@@ -512,7 +524,7 @@ function ManageOrgPage() {
     setLinkingOrg(true)
     setLinkError(null)
     try {
-      const updated = await linkSecondaryOrganization(teamId, targetOrgId, authHeader)
+      const updated = await linkSecondaryOrganization(resolvedEntityId, targetOrgId, authHeader)
       setTeam(updated)
       setIsLinkOrgModalOpen(false)
       setSuccess('Secondary organization linked successfully.')
@@ -529,7 +541,7 @@ function ManageOrgPage() {
     if (!confirm('Are you sure you want to unlink this secondary organization?')) return
 
     try {
-      const updated = await unlinkSecondaryOrganization(teamId, orgId, authHeader)
+      const updated = await unlinkSecondaryOrganization(resolvedEntityId, orgId, authHeader)
       setTeam(updated)
       toast({ tone: 'green', title: 'Secondary organization unlinked.' })
     } catch (cause) {

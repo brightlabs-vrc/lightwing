@@ -1,23 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { listAdminUsers } from '../lib/admin-api'
-import { useAuth } from '../hooks/useAuth'
+import { getAdminUserProfile, searchUsers } from '../lib/admin-api'
 import type { auth } from '../lib/client'
 
 interface UserSearchComboboxProps {
   value: string
-  onChange: (userId: string, user: auth.UserProfile | null) => void
+  onChange: (userId: string, user: auth.UserSearchItem | null) => void
   placeholder?: string
 }
 
 export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
   value,
   onChange,
-  placeholder = 'Search user by name, @username or email...',
+  placeholder = 'Search user by name, VRChat username, or @slug...',
 }) => {
-  const { session } = useAuth()
   const [searchTerm, setSearchTerm] = useState('')
-  const [results, setResults] = useState<auth.UserProfile[]>([])
+  const [results, setResults] = useState<auth.UserSearchItem[]>([])
   const [loading, setLoading] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -25,21 +24,23 @@ export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
   // Fetch the selected user profile to display their name initially if we only have their ID
   useEffect(() => {
     if (value) {
-      const authHeader = session?.session.token ? `Bearer ${session.session.token}` : ''
-      listAdminUsers(authHeader, '', 50, 0)
-        .then((res) => {
-          const found = res.users.find((u) => u.id === value)
-          if (found) {
+      let cancelled = false
+      getAdminUserProfile(value)
+        .then((found) => {
+          if (!cancelled && found) {
             setSearchTerm(`${found.name} (${found.slug || found.id})`)
           }
         })
         .catch(() => {
           // ignore
         })
+      return () => {
+        cancelled = true
+      }
     } else {
       setSearchTerm('')
     }
-  }, [value, session?.session.token])
+  }, [value])
 
   // Reset highlighting when results change
   useEffect(() => {
@@ -50,6 +51,7 @@ export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
   useEffect(() => {
     if (!isOpen || !searchTerm) {
       setResults([])
+      setSearchError(null)
       return
     }
 
@@ -60,13 +62,14 @@ export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
 
     const delayDebounceFn = setTimeout(() => {
       setLoading(true)
-      const authHeader = session?.session.token ? `Bearer ${session.session.token}` : ''
-      listAdminUsers(authHeader, searchTerm, 10, 0)
+      setSearchError(null)
+      searchUsers(searchTerm, 10)
         .then((res) => {
-          setResults(res.users)
+          setResults(res.users || [])
         })
-        .catch(() => {
+        .catch((cause) => {
           setResults([])
+          setSearchError(cause instanceof Error ? cause.message : 'Unable to search users')
         })
         .finally(() => {
           setLoading(false)
@@ -74,7 +77,7 @@ export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
     }, 250)
 
     return () => clearTimeout(delayDebounceFn)
-  }, [searchTerm, isOpen, value, session?.session.token])
+  }, [searchTerm, isOpen, value])
 
   // Handle click outside to close dropdown
   useEffect(() => {
@@ -87,7 +90,7 @@ export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  const handleSelect = (user: auth.UserProfile) => {
+  const handleSelect = (user: auth.UserSearchItem) => {
     onChange(user.id, user)
     setSearchTerm(`${user.name} (${user.slug || user.id})`)
     setIsOpen(false)
@@ -175,7 +178,7 @@ export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
         )}
       </div>
 
-      {isOpen && ((searchTerm && !value) || results.length > 0 || loading) && (
+      {isOpen && ((searchTerm && !value) || results.length > 0 || loading || searchError) && (
         <div
           style={{
             position: 'absolute',
@@ -198,7 +201,13 @@ export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
             </div>
           )}
 
-          {!loading && results.length === 0 && (
+          {!loading && searchError && (
+            <div style={{ padding: '8px 12px', color: 'var(--fgColor-danger, #d1242f)', fontSize: '12px' }}>
+              {searchError}
+            </div>
+          )}
+
+          {!loading && !searchError && results.length === 0 && (
             <div style={{ padding: '8px 12px', color: 'var(--fgColor-muted, #636c76)', fontSize: '12px' }}>
               No matches found
             </div>
@@ -222,7 +231,7 @@ export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
               >
                 <div style={{ fontWeight: 600, color: 'var(--fgColor-default, #1f2328)' }}>{user.name}</div>
                 <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
-                  @{user.slug || 'none'} · {user.email}
+                  @{user.slug || user.id}
                 </div>
               </div>
             ))}

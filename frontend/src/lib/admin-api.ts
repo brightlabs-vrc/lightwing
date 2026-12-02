@@ -1503,6 +1503,38 @@ export async function listAdminUsers(
   return { users, total }
 }
 
+export async function searchUsers(
+  search: string,
+  limit = 10,
+): Promise<{ users: auth.UserSearchItem[] }> {
+  if (!MOCK_MODE) {
+    return appClient.auth.SearchUsers({
+      Search: search,
+      Limit: limit,
+    })
+  }
+
+  let users = Array.from(mockUserProfiles.values())
+  if (search) {
+    const lower = search.toLowerCase()
+    users = users.filter((u) =>
+      u.name.toLowerCase().includes(lower) ||
+      (u.slug && u.slug.toLowerCase().includes(lower)) ||
+      (u.vrchatUsername && u.vrchatUsername.toLowerCase().includes(lower))
+    )
+  }
+  return {
+    users: users.slice(0, limit).map((u) => ({
+      id: u.id,
+      name: u.name,
+      slug: u.slug ?? '',
+      image: u.image ?? '',
+      vrchatUsername: u.vrchatUsername ?? '',
+      classTier: u.classTier ?? '',
+    })),
+  }
+}
+
 export async function getAdminUserProfile(userId: string): Promise<auth.UserProfile> {
   if (!MOCK_MODE) {
     return appClient.auth.GetUser(userId)

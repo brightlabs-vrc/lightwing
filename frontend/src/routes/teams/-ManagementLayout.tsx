@@ -34,10 +34,14 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
             }
           }
         }
-        const orgsRes = await listApprovedOrganizations()
-        for (const ao of orgsRes.organizations || []) {
-          if (!list.some((x) => x.id === ao.id)) {
-            list.push({ id: ao.id, name: ao.name, slug: ao.slug })
+        const isGlobalAdmin =
+          session?.user?.siteRole === 'SITE_ADMIN' || session?.user?.siteRole === 'EVENT_ADMIN'
+        if (isGlobalAdmin) {
+          const orgsRes = await listApprovedOrganizations()
+          for (const ao of orgsRes.organizations || []) {
+            if (!list.some((x) => x.id === ao.id)) {
+              list.push({ id: ao.id, name: ao.name, slug: ao.slug })
+            }
           }
         }
         setUserManagedOrgs(list)
