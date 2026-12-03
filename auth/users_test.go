@@ -214,6 +214,39 @@ func Test_listUsers(t *testing.T) {
 		}
 	})
 
+	t.Run("allows org admin with redacted email", func(t *testing.T) {
+		targetID := createUsersTestUser(t, ctx, "OrgAdmin Search Target", string(SiteRoleUser), "", "")
+		orgAdminID := createUsersTestUser(t, ctx, "OrgAdmin List Caller", string(SiteRoleUser), "", "")
+		orgID := "listusers-org-" + orgAdminID
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		if _, err := db.Exec(ctx,
+			`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, $2, $3, $4)`,
+			orgID, "ListUsers Org", orgID, now,
+		); err != nil {
+			t.Fatalf("failed to insert org: %v", err)
+		}
+		if _, err := db.Exec(ctx,
+			`INSERT INTO "member" (id, "organizationId", "userId", role, "createdAt") VALUES ($1, $2, $3, 'administrator', $4)`,
+			"mem-"+orgAdminID, orgID, orgAdminID, now,
+		); err != nil {
+			t.Fatalf("failed to insert member: %v", err)
+		}
+		orgAdmin := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, orgAdminID))
+
+		resp, err := listUsers(ctx, orgAdmin, ListUsersQuery{Search: "OrgAdmin Search Target"})
+		if err != nil {
+			t.Fatalf("listUsers failed for org admin: %v", err)
+		}
+		if !contains(resp.Users, targetID) {
+			t.Fatalf("expected target user %s in results: %+v", targetID, resp.Users)
+		}
+		for _, u := range resp.Users {
+			if u.Email != "" {
+				t.Errorf("expected redacted email for non-SITE_ADMIN, got %q", u.Email)
+			}
+		}
+	})
+
 	t.Run("filters by name or email", func(t *testing.T) {
 		aliceID := createUsersTestUser(t, ctx, "Alice Unique Doe", string(SiteRoleUser), "", "")
 		johnID := createUsersTestUser(t, ctx, "John Unique Doe", string(SiteRoleUser), "", "")

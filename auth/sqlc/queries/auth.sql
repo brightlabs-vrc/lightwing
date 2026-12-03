@@ -187,4 +187,31 @@ WHERE ($1::text = '' OR name ILIKE $1 ESCAPE '\' OR "vrchatUsername" ILIKE $1 ES
 ORDER BY "createdAt" ASC
 LIMIT $2::int;
 
+-- Check whether a user holds any org admin, org event admin, team admin, or explicit event admin role.
+-- name: HasAnyManagementRole :one
+SELECT (
+  EXISTS (
+    SELECT 1 FROM "member"
+    WHERE "userId" = $1
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin',
+        'eventadmin', 'event_admin', 'eventadministrator'
+      )
+  )
+  OR EXISTS (
+    SELECT 1 FROM "teamMember"
+    WHERE "userId" = $1
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin'
+      )
+  )
+  OR EXISTS (
+    SELECT 1 FROM "event_admin"
+    WHERE "userId" = $1
+  )
+)::boolean;
+
+
 

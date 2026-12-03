@@ -5,6 +5,9 @@ import { usePageHead } from '../../hooks/usePageHead'
 import { requireAuth } from '../../lib/auth-guard'
 import {
   getAdminTeam,
+  getAdminOrganization,
+  createAdminTeam,
+  deleteAdminTeam,
   listAdminTeams,
   updateAdminTeam,
   addAdminTeamMember,
@@ -140,14 +143,24 @@ function ManageOrgPage() {
   const [isLinkOrgModalOpen, setIsLinkOrgModalOpen] = useState(false)
   const [isApplyOrgModalOpen, setIsApplyOrgModalOpen] = useState(false)
   const [isCreateEventModalOpen, setIsCreateEventModalOpen] = useState(false)
+  const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false)
 
   // Metadata form state
   const [teamName, setTeamName] = useState('')
   const [teamSlug, setTeamSlug] = useState('')
   const [teamLogo, setTeamLogo] = useState('')
   const [teamDescription, setTeamDescription] = useState('')
+  const [orgDiscordInvite, setOrgDiscordInvite] = useState('')
+  const [orgVrchatGroupId, setOrgVrchatGroupId] = useState('')
   const [updatingTeam, setUpdatingTeam] = useState(false)
   const [teamError, setTeamError] = useState<string | null>(null)
+
+  // Create Affiliated Team form state
+  const [newTeamName, setNewTeamName] = useState('')
+  const [newTeamLogo, setNewTeamLogo] = useState('')
+  const [newTeamDescription, setNewTeamDescription] = useState('')
+  const [creatingTeam, setCreatingTeam] = useState(false)
+  const [createTeamError, setCreateTeamError] = useState<string | null>(null)
 
   // Add Member form state
   const [selectedUserId, setSelectedUserId] = useState('')
@@ -200,6 +213,21 @@ function ManageOrgPage() {
       setTeamSlug(loadedTeam.slug || '')
       setTeamLogo(loadedTeam.logo || '')
       setTeamDescription(loadedTeam.description || '')
+
+      const loadedIsOrg =
+        loadedTeam.isOrganization ?? (!loadedTeam.primaryOrganizationId || loadedTeam.primaryOrganizationId === loadedTeam.id)
+      if (loadedIsOrg) {
+        try {
+          const orgDetail = await getAdminOrganization(loadedTeam.id)
+          setOrgDiscordInvite(orgDetail.discordInvite || '')
+          setOrgVrchatGroupId(orgDetail.vrchatGroupId || '')
+        } catch {
+          // non-fatal if org detail metadata is unavailable
+        }
+      } else {
+        setOrgDiscordInvite('')
+        setOrgVrchatGroupId('')
+      }
 
       const orgsRes = await listApprovedOrganizations()
       setApprovedOrgs(orgsRes.organizations || [])
@@ -317,7 +345,17 @@ function ManageOrgPage() {
       let updated: teammanager.Team
       if (isOrg) {
         try {
-          await updateAdminOrganization(targetId, payload, authHeader)
+          const updatedOrg = await updateAdminOrganization(
+            targetId,
+            {
+              ...payload,
+              discordInvite: orgDiscordInvite.trim() || undefined,
+              vrchatGroupId: orgVrchatGroupId.trim() || undefined,
+            },
+            authHeader
+          )
+          setOrgDiscordInvite(updatedOrg.discordInvite || '')
+          setOrgVrchatGroupId(updatedOrg.vrchatGroupId || '')
           updated = await getAdminTeam(targetId)
         } catch {
           updated = await updateAdminTeam(targetId, payload, authHeader)
@@ -341,6 +379,54 @@ function ManageOrgPage() {
       setTeamError(cause instanceof Error ? cause.message : 'Failed to update metadata')
     } finally {
       setUpdatingTeam(false)
+    }
+  }
+
+  async function handleCreateAffiliatedTeam(evt: React.FormEvent) {
+    evt.preventDefault()
+    if (!authHeader || !newTeamName.trim()) return
+
+    setCreatingTeam(true)
+    setCreateTeamError(null)
+    try {
+      await createAdminTeam(
+        {
+          name: newTeamName.trim(),
+          logo: newTeamLogo.trim() || undefined,
+          description: newTeamDescription.trim() || undefined,
+          primaryOrganizationId: resolvedEntityId,
+        },
+        authHeader
+      )
+      setIsCreateTeamModalOpen(false)
+      setNewTeamName('')
+      setNewTeamLogo('')
+      setNewTeamDescription('')
+      setSuccess('Team created under organization.')
+      toast({ tone: 'green', title: 'Team created under organization.' })
+      void loadTeamData()
+    } catch (cause) {
+      setCreateTeamError(cause instanceof Error ? cause.message : 'Failed to create team')
+    } finally {
+      setCreatingTeam(false)
+    }
+  }
+
+  async function handleDeleteAffiliatedTeam(targetTeamId: string, targetTeamName: string) {
+    if (!authHeader) return
+    if (!confirm(`Are you sure you want to permanently delete team "${targetTeamName}"?`)) return
+
+    setError(null)
+    setSuccess(null)
+    try {
+      await deleteAdminTeam(targetTeamId, authHeader)
+      setSuccess(`Team "${targetTeamName}" deleted.`)
+      toast({ tone: 'green', title: `Team "${targetTeamName}" deleted.` })
+      void loadTeamData()
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : 'Failed to delete team'
+      setError(msg)
+      toast({ tone: 'red', title: msg })
     }
   }
 
@@ -713,6 +799,23 @@ function ManageOrgPage() {
                         value={teamLogo}
                         onChange={(e) => setTeamLogo(e.target.value)}
                       />
+
+                      {isOrg && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <PixelInput
+                            label="DISCORD INVITE URL"
+                            placeholder="https://discord.gg/..."
+                            value={orgDiscordInvite}
+                            onChange={(e) => setOrgDiscordInvite(e.target.value)}
+                          />
+                          <PixelInput
+                            label="VRCHAT GROUP ID"
+                            placeholder="grp_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                            value={orgVrchatGroupId}
+                            onChange={(e) => setOrgVrchatGroupId(e.target.value)}
+                          />
+                        </div>
+                      )}
                     </div>
 
                     {/* Live Branding Preview */}
@@ -923,6 +1026,71 @@ function ManageOrgPage() {
                       </PixelStack>
                     </PixelCard>
 
+                    {isOrg ? (
+                      <PixelCard className="bg-retro-surface">
+                        <PixelStack gap={4}>
+                          <PixelStack direction="row" align="center" justify="between">
+                            <PixelSectionHeader title={`AFFILIATED TEAMS (${(team.teams || []).length})`} size="sm" />
+                            <PixelButton
+                              variant="solid"
+                              tone="purple"
+                              size="sm"
+                              onClick={() => {
+                                setCreateTeamError(null)
+                                setIsCreateTeamModalOpen(true)
+                              }}
+                            >
+                              + CREATE TEAM
+                            </PixelButton>
+                          </PixelStack>
+
+                          <div className="flex flex-col gap-2">
+                            {(team.teams || []).map((affiliated) => (
+                              <div
+                                key={affiliated.id}
+                                className="flex justify-between items-center gap-2 p-3 rounded bg-retro-bg border border-retro-border"
+                              >
+                                <div className="flex flex-col min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-pixel text-xs text-retro-text font-bold truncate">
+                                      {affiliated.name}
+                                    </span>
+                                    {affiliated.isPrimary && <PixelBadge tone="green">PRIMARY</PixelBadge>}
+                                  </div>
+                                  <span className="text-xs font-sans text-retro-muted truncate">
+                                    @{affiliated.slug}
+                                    {typeof affiliated.memberCount === 'number' ? ` · ${affiliated.memberCount} members` : ''}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <PixelButton asChild variant="outline" tone="cyan" size="sm">
+                                    <Link to="/teams/manage/$id" params={{ id: affiliated.id }}>
+                                      MANAGE →
+                                    </Link>
+                                  </PixelButton>
+                                  {affiliated.isPrimary && (
+                                    <PixelButton
+                                      variant="ghost"
+                                      tone="red"
+                                      size="sm"
+                                      onClick={() => handleDeleteAffiliatedTeam(affiliated.id, affiliated.name)}
+                                    >
+                                      DELETE
+                                    </PixelButton>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            {(team.teams || []).length === 0 && (
+                              <span className="font-pixel text-xs text-retro-muted">
+                                NO AFFILIATED TEAMS YET. CREATE ONE OR APPROVE A TEAM APPLICATION.
+                              </span>
+                            )}
+                          </div>
+                        </PixelStack>
+                      </PixelCard>
+                    ) : (
                     <PixelCard className="bg-retro-surface">
                       <PixelStack gap={4}>
                         <PixelStack direction="row" align="center" justify="between">
@@ -990,6 +1158,7 @@ function ManageOrgPage() {
                         </PixelButton>
                       </PixelStack>
                     </PixelCard>
+                    )}
                   </div>
 
                   {/* Right Column: Roster Table */}
@@ -1429,6 +1598,56 @@ function ManageOrgPage() {
                   </PixelButton>
                   <PixelButton variant="solid" tone="purple" type="submit" loading={addingMember}>
                     ADD MEMBER
+                  </PixelButton>
+                </div>
+              </form>
+            </PixelModal>
+          )}
+
+          {/* CREATE AFFILIATED TEAM MODAL */}
+          {isCreateTeamModalOpen && isOrg && (
+            <PixelModal
+              open={isCreateTeamModalOpen}
+              onClose={() => setIsCreateTeamModalOpen(false)}
+              title="CREATE AFFILIATED TEAM"
+            >
+              <form onSubmit={handleCreateAffiliatedTeam} className="space-y-4">
+                {createTeamError && <PixelAlert tone="red" message={createTeamError} />}
+
+                <PixelInput
+                  label="TEAM NAME *"
+                  required
+                  placeholder="e.g., Racing Squad Alpha"
+                  value={newTeamName}
+                  onChange={(e) => setNewTeamName(e.target.value)}
+                />
+
+                <PixelInput
+                  label="TEAM LOGO URL (OPTIONAL)"
+                  type="url"
+                  placeholder="https://example.com/team-logo.png"
+                  value={newTeamLogo}
+                  onChange={(e) => setNewTeamLogo(e.target.value)}
+                />
+
+                <PixelInput
+                  label="DESCRIPTION (OPTIONAL)"
+                  placeholder="Short team summary..."
+                  value={newTeamDescription}
+                  onChange={(e) => setNewTeamDescription(e.target.value)}
+                />
+
+                <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
+                  <PixelButton
+                    type="button"
+                    variant="ghost"
+                    tone="neutral"
+                    onClick={() => setIsCreateTeamModalOpen(false)}
+                  >
+                    CANCEL
+                  </PixelButton>
+                  <PixelButton variant="solid" tone="purple" type="submit" loading={creatingTeam}>
+                    CREATE TEAM
                   </PixelButton>
                 </div>
               </form>

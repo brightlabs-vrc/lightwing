@@ -1142,6 +1142,16 @@ func TestOrgAdminWithoutSiteAdminPermissions(t *testing.T) {
 	if approvedTeam.Status != "APPROVED" {
 		t.Errorf("approved team status = %q, want APPROVED", approvedTeam.Status)
 	}
+
+	// 6. Primary Org Admin can delete a team under their own org; unrelated org admin cannot
+	if _, err := deleteAdminTeam(ctx, otherOrgAdminActor, createdTeam.ID); errs.Code(err) != errs.PermissionDenied {
+		t.Fatalf("expected permission_denied for unrelated org admin deleting team, got %v", err)
+	}
+	if delRes, err := deleteAdminTeam(ctx, orgAdminActor, createdTeam.ID); err != nil {
+		t.Fatalf("primary org admin deleteAdminTeam failed: %v", err)
+	} else if !delRes.Deleted {
+		t.Errorf("expected deleted = true")
+	}
 }
 
 

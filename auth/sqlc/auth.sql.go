@@ -636,6 +636,40 @@ func (q *Queries) SearchPublicUsers(ctx context.Context, arg SearchPublicUsersPa
 	return items, nil
 }
 
+const hasAnyManagementRole = `-- name: HasAnyManagementRole :one
+SELECT (
+  EXISTS (
+    SELECT 1 FROM "member"
+    WHERE "userId" = $1
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin',
+        'eventadmin', 'event_admin', 'eventadministrator'
+      )
+  )
+  OR EXISTS (
+    SELECT 1 FROM "teamMember"
+    WHERE "userId" = $1
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin'
+      )
+  )
+  OR EXISTS (
+    SELECT 1 FROM "event_admin"
+    WHERE "userId" = $1
+  )
+)::boolean
+`
+
+// Check whether a user holds any org admin, org event admin, team admin, or explicit event admin role.
+func (q *Queries) HasAnyManagementRole(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasAnyManagementRole, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const storeOAuthState = `-- name: StoreOAuthState :exec
 INSERT INTO "verification" ("id", "identifier", "value", "expiresAt", "createdAt", "updatedAt")
 VALUES ($1, $1, $2, $3, $4, $4)

@@ -1508,10 +1508,32 @@ export async function searchUsers(
   limit = 10,
 ): Promise<{ users: auth.UserSearchItem[] }> {
   if (!MOCK_MODE) {
-    return appClient.auth.SearchUsers({
-      Search: search,
-      Limit: limit,
-    })
+    try {
+      return await appClient.auth.SearchUsers({
+        Search: search,
+        Limit: limit,
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : ''
+      if (msg.includes('endpoint not found') || msg.includes('not_found') || msg.includes('404')) {
+        const fallback = await appClient.auth.ListUsers({
+          Search: search,
+          Limit: limit,
+          Offset: 0,
+        })
+        return {
+          users: (fallback.users || []).map((u) => ({
+            id: u.id,
+            name: u.name,
+            slug: u.slug ?? '',
+            image: u.image ?? '',
+            vrchatUsername: u.vrchatUsername ?? '',
+            classTier: u.classTier ?? '',
+          })),
+        }
+      }
+      throw err
+    }
   }
 
   let users = Array.from(mockUserProfiles.values())
@@ -2328,13 +2350,14 @@ export async function updateAdminDatasetStatus(
 }
 
 export async function createAdminTeam(
-  params: { name: string; logo?: string | null; primaryOrganizationId?: string | null },
+  params: { name: string; logo?: string | null; description?: string | null; primaryOrganizationId?: string | null },
   _authorization: string,
 ): Promise<teammanager.Team> {
   if (!MOCK_MODE) {
     return appClient.teammanager.CreateTeam({
       name: params.name,
       logo: params.logo ?? null,
+      description: params.description ?? null,
       primaryOrganizationId: params.primaryOrganizationId ?? null,
     } as unknown as teammanager.CreateTeamRequest)
   }

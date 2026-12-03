@@ -382,13 +382,24 @@ func likePattern(s string) string {
 }
 
 // listUsers returns paginated user profiles with optional case-insensitive
-// search across name, VRChat username, email, and slug. Gated on the caller
-// being a site administrator.
+// search across name, VRChat username, email, and slug. Accessible to
+// SITE_ADMIN, EVENT_ADMIN, and users holding org/team/event admin roles
+// (non-SITE_ADMIN callers receive redacted email fields).
 //
 // Mirrors ts-legacy/auth/users.ts listUsers
 func listUsers(ctx context.Context, actor *Actor, q ListUsersQuery) (*ListUsersResponse, error) {
-	if !isSiteAdmin(actor.SiteRole) {
-		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin required"}
+	if actor == nil {
+		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+	}
+	isGlobalSiteAdmin := isSiteAdmin(actor.SiteRole)
+	if !isGlobalSiteAdmin && !isEventAdmin(actor.SiteRole) {
+		hasMgmtRole, err := sqlc.New(db.Stdlib()).HasAnyManagementRole(ctx, actor.UserID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check management role: %w", err)
+		}
+		if !hasMgmtRole {
+			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required"}
+		}
 	}
 
 	pattern := ""
@@ -435,7 +446,11 @@ func listUsers(ctx context.Context, actor *Actor, q ListUsersQuery) (*ListUsersR
 		if teams == nil {
 			teams = []TeamAffiliation{}
 		}
-		resp.Users = append(resp.Users, *r.toProfile(teams))
+		profile := *r.toProfile(teams)
+		if !isGlobalSiteAdmin {
+			profile.Email = ""
+		}
+		resp.Users = append(resp.Users, profile)
 	}
 	return resp, nil
 }

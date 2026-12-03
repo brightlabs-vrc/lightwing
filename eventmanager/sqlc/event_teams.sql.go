@@ -44,12 +44,29 @@ func (q *Queries) IsUserInTeam(ctx context.Context, arg IsUserInTeamParams) (boo
 }
 
 const isUserTeamAdmin = `-- name: IsUserTeamAdmin :one
-SELECT EXISTS(
-  SELECT 1 FROM "teamMember"
-  WHERE "teamId" = $1
-    AND "userId" = $2
-    AND LOWER(COALESCE(role, '')) IN ('administrator', 'organizationadministrator')
-)
+SELECT (
+  EXISTS (
+    SELECT 1 FROM "teamMember"
+    WHERE "teamId" = $1
+      AND "userId" = $2
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin'
+      )
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM "teamOrganization" tor
+    JOIN "member" m ON m."organizationId" = tor."organizationId"
+    WHERE tor."teamId" = $1
+      AND tor."isPrimary" = true
+      AND m."userId" = $2
+      AND LOWER(TRIM(COALESCE(m.role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin'
+      )
+  )
+)::boolean
 `
 
 type IsUserTeamAdminParams struct {

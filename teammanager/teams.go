@@ -1001,9 +1001,6 @@ func deleteAdminTeam(ctx context.Context, actor *auth.Actor, id string) (*Delete
 	if actor == nil {
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
-	if !auth.IsSiteAdmin(actor.SiteRole) {
-		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin required"}
-	}
 
 	var existingID, existingSlug string
 	if row, err := q().GetTeamByID(ctx, id); err == nil {
@@ -1016,6 +1013,22 @@ func deleteAdminTeam(ctx context.Context, actor *auth.Actor, id string) (*Delete
 		return nil, &errs.Error{Code: errs.NotFound, Message: "team not found"}
 	}
 
+	primOrg, primOrgErr := q().GetPrimaryOrgForTeam(ctx, existingID)
+	if !auth.IsSiteAdmin(actor.SiteRole) {
+		authorized := false
+		if primOrgErr == nil && primOrg.ID != "" {
+			if role, rErr := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
+				OrganizationId: primOrg.ID,
+				UserId:         actor.UserID,
+			}); rErr == nil && auth.IsOrgAdminRole(role) {
+				authorized = true
+			}
+		}
+		if !authorized {
+			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin or primary organization administrator required"}
+		}
+	}
+
 	if err := q().DeleteTeam(ctx, existingID); err != nil {
 		return nil, err
 	}
@@ -1024,6 +1037,10 @@ func deleteAdminTeam(ctx context.Context, actor *auth.Actor, id string) (*Delete
 	invalidateTeamCache(ctx, existingID)
 	if existingSlug != "" {
 		invalidateTeamCache(ctx, existingSlug)
+	}
+	if primOrgErr == nil && primOrg.ID != "" {
+		invalidateTeamCache(ctx, primOrg.ID)
+		invalidateTeamCache(ctx, primOrg.Slug)
 	}
 	return &DeleteEntityResponse{Deleted: true}, nil
 }

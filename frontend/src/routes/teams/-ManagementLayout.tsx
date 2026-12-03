@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useAuth } from '../../hooks/useAuth'
-import { listApprovedOrganizations } from '../../lib/admin-api'
+import { listAdminTeams, listApprovedOrganizations } from '../../lib/admin-api'
 import {
   PixelContainer,
   PixelStack,
@@ -27,10 +27,26 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
     async function fetchOrgs() {
       try {
         const list: Array<{ id: string; name: string; slug: string }> = []
+        const adminOrgIds = new Set<string>()
+        const isAdminRole = (role?: string | null) => {
+          const r = (role || '').trim().toLowerCase()
+          return (
+            r === 'administrator' ||
+            r === 'organizationadministrator' ||
+            r === 'organization_administrator' ||
+            r === 'org_admin' ||
+            r === 'orgadmin' ||
+            r === 'owner' ||
+            r === 'admin'
+          )
+        }
         if (session?.user?.teams) {
           for (const t of session.user.teams) {
             if (!list.some((x) => x.id === t.organizationId)) {
               list.push({ id: t.organizationId, name: t.name, slug: t.slug })
+            }
+            if (isAdminRole(t.role)) {
+              adminOrgIds.add(t.organizationId)
             }
           }
         }
@@ -41,6 +57,15 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
           for (const ao of orgsRes.organizations || []) {
             if (!list.some((x) => x.id === ao.id)) {
               list.push({ id: ao.id, name: ao.name, slug: ao.slug })
+            }
+          }
+        } else if (adminOrgIds.size > 0) {
+          const teamsRes = await listAdminTeams('', 100, 0).catch(() => ({ teams: [], total: 0 }))
+          for (const t of teamsRes.teams || []) {
+            if (t.primaryOrganizationId && adminOrgIds.has(t.primaryOrganizationId)) {
+              if (!list.some((x) => x.id === t.id)) {
+                list.push({ id: t.id, name: t.name, slug: t.slug })
+              }
             }
           }
         }
