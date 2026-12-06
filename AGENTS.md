@@ -60,7 +60,7 @@ If deployed Encore Cloud, also register `encore-cloud` via `claude mcp add --tra
 `encore check` compiles, boots, health-checks app, optionally runs `curl` once healthy. Use instead of manual `encore run + healthz poll + curl`.
 
 ```bash
-encore check                                          # compile + boot only
+encore check </dev/null                               # compile + boot only (close stdin in non-TTY shells)
 encore check 'curl /ping'                             # GET a relative path
 encore check 'curl /orders -X POST -d "{\"customer_id\":\"c1\",\"amount_cents\":1999}"'   # POST with JSON body (flags after path)
 encore check 'curl /a; curl /b'                       # chain in one quoted string
@@ -69,6 +69,7 @@ encore check < commands.txt                           # one curl per line, piped
 ```
 
 Rules embedded curl DSL:
+- **Non-TTY shells:** bare `encore check` (with no positional spec) reads from stdin and will block waiting for EOF in non-interactive shells — pass `</dev/null` when doing a boot-only check.
 - **Paths relative** (start with `/`). Use `curl /orders/1`, **not** `curl http://localhost:4000/orders/1` — host/port supplied by `encore check`. Absolute URL fails with `curl path "http..." must be relative`.
 - **Path first, flags after.** `curl /orders -X POST -d '...'` works; `curl -X POST /orders ...` fails — parser reads first token after `curl` as path, rejects flags there (`curl path "-X" must be relative`).
 - One curl per quoted command. Chain `;` inside one quoted string, pass multiple quoted args, or pipe file one curl per line.
