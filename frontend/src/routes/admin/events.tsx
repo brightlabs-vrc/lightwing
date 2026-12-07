@@ -211,7 +211,14 @@ function AdminEventsListPage() {
           classRestriction: formClassRestriction ? (formClassRestriction as ClassTier) : null,
           granularParticipation: formGranularParticipation,
           scoringRulesMode: formScoringType === 1 ? formScoringRulesMode : null,
-          customScoringTables: formScoringType === 1 && formScoringRulesMode === 'CUSTOM' ? formCustomScoringTables : null,
+          customScoringTables:
+            formScoringType === 1
+              ? formScoringRulesMode === 'CUSTOM'
+                ? formCustomScoringTables
+                : (formCustomScoringTables as any)?.autoDeferEnabled === false
+                  ? { ...DEFAULT_SCORING_TABLES, autoDeferEnabled: false }
+                  : null
+              : null,
           scheduledAt: formScheduledAt ? new Date(formScheduledAt).toISOString() : null,
           participantLimit: !formGranularParticipation || formIsTeamEvent ? limitNum : null,
           maxConcurrentRaceParticipations: formGranularParticipation ? maxConcurrentNum : null,
@@ -465,9 +472,11 @@ function AdminEventsListPage() {
                   </Select>
                 </FormControl>
 
-                {formScoringRulesMode === 'CUSTOM' && (
-                  <EventScoringTablesEditor value={formCustomScoringTables} onChange={setFormCustomScoringTables} />
-                )}
+                <EventScoringTablesEditor
+                  mode={formScoringRulesMode}
+                  value={formCustomScoringTables}
+                  onChange={setFormCustomScoringTables}
+                />
               </div>
             )}
 

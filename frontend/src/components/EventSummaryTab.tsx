@@ -39,7 +39,12 @@ export function EventSummaryTab({ selectedEvent }: EventSummaryTabProps) {
             Mode: <strong>{selectedEvent.scoringTypeLabel}</strong> ({selectedEvent.scoringType === 1 ? 'Points aggregation' : 'Ladder Rating (ELO)'})
             {selectedEvent.scoringType === 1 && (
               <div style={{ marginTop: '2px', fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
-                Rules Source: <strong>{selectedEvent.scoringRulesMode || 'STANDARD'}</strong>
+                Rules Source: <strong>{selectedEvent.scoringRulesMode || 'STANDARD'}</strong> · Auto-Deferral:{' '}
+                <strong>
+                  {(selectedEvent.customScoringTables as { autoDeferEnabled?: boolean } | null)?.autoDeferEnabled === false
+                    ? 'Disabled'
+                    : 'Enabled'}
+                </strong>
               </div>
             )}
           </div>

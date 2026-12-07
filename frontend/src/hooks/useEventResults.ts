@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import {
   deleteRaceResult,
   assignRaceResult,
+  listRaceResults,
   replaceRaceResults,
   mergeRaceResults,
 } from '../lib/admin-api'
@@ -200,14 +201,15 @@ export function useEventResults({
         if (deletedCount === 1) {
           const deletedUserId = Array.from(pendingDeletions)[0]
           await deleteRaceResult(eventId, selectedRaceId, deletedUserId, authHeader)
-          nextResults = results.filter((r) => r.userId !== deletedUserId)
+          const refreshed = await listRaceResults(eventId, selectedRaceId)
+          nextResults = refreshed.results
           setResults(nextResults)
           setPendingDeletions(new Set())
           await reloadCurrentEvent()
           setGlobalSuccess('Successfully deleted participant result.')
         } else {
           const change = activeStagedChanges[0]
-          const updated = await assignRaceResult(
+          await assignRaceResult(
             eventId,
             selectedRaceId,
             change.userId,
@@ -220,13 +222,13 @@ export function useEventResults({
               passingOrder: change.passingOrder,
               final3F: change.final3F,
               resultStatus: change.resultStatus,
+              clearPosition: change.clearPosition,
+              clearStatus: change.clearStatus,
             },
             authHeader,
           )
-          const exists = results.some((r) => r.userId === change.userId)
-          nextResults = exists
-            ? results.map((r) => (r.userId === change.userId ? updated : r))
-            : [...results, updated]
+          const refreshed = await listRaceResults(eventId, selectedRaceId)
+          nextResults = refreshed.results
           setResults(nextResults)
           await reloadCurrentEvent()
           setGlobalSuccess('Successfully updated result in-place.')

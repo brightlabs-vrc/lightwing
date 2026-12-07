@@ -647,7 +647,7 @@ func CreateEventCore(ctx context.Context, actor *auth.Actor, p *CreateEventReque
 			if len(p.CustomScoringTables) > 0 && string(p.CustomScoringTables) != "null" {
 				var v any
 				if err := json.Unmarshal(p.CustomScoringTables, &v); err == nil {
-					if _, err := ValidateCustomScoringTables(v); err == nil {
+					if err := ValidateStandardCustomScoringTables(v); err == nil {
 						customTables = v
 					}
 				}

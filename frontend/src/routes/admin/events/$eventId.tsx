@@ -167,7 +167,10 @@ function AdminEventDetailPage() {
       setEditMaxBackupRosterSize(selectedEvent.maxBackupRosterSize !== null ? String(selectedEvent.maxBackupRosterSize) : '')
       setEditScoringRulesMode((selectedEvent.scoringRulesMode as 'STANDARD' | 'CUSTOM') || 'STANDARD')
       if (selectedEvent.customScoringTables) {
-        setEditCustomScoringTables(selectedEvent.customScoringTables as Record<string, Record<number, number>>)
+        setEditCustomScoringTables({
+          ...DEFAULT_SCORING_TABLES,
+          ...(selectedEvent.customScoringTables as Record<string, any>),
+        })
       } else {
         setEditCustomScoringTables(DEFAULT_SCORING_TABLES)
       }
@@ -207,7 +210,12 @@ function AdminEventDetailPage() {
       maxPrimaryRosterSize: selectedEvent?.isTeamEvent ? maxPrimaryNum : null,
       maxBackupRosterSize: selectedEvent?.isTeamEvent ? maxBackupNum : null,
       scoringRulesMode: editScoringRulesMode,
-      customScoringTables: editScoringRulesMode === 'CUSTOM' ? editCustomScoringTables : null,
+      customScoringTables:
+        editScoringRulesMode === 'CUSTOM'
+          ? editCustomScoringTables
+          : (editCustomScoringTables as any)?.autoDeferEnabled === false
+            ? { ...DEFAULT_SCORING_TABLES, autoDeferEnabled: false }
+            : null,
     })
     if (selectedEvent && editSignupsLocked !== selectedEvent.signupsLocked) {
       await handleSetSignupsLocked(editSignupsLocked)
@@ -241,10 +249,13 @@ function AdminEventDetailPage() {
       }
     }
 
+    const prevAutoDeferEnabled = (selectedEvent?.customScoringTables as any)?.autoDeferEnabled !== false
+    const nextAutoDeferEnabled = (editCustomScoringTables as any)?.autoDeferEnabled !== false
     const scoringRulesChanged =
       selectedEvent &&
       selectedEvent.scoringType === 1 &&
       (selectedEvent.scoringRulesMode !== editScoringRulesMode ||
+        prevAutoDeferEnabled !== nextAutoDeferEnabled ||
         (editScoringRulesMode === 'CUSTOM' &&
           JSON.stringify(selectedEvent.customScoringTables) !== JSON.stringify(editCustomScoringTables)))
 
@@ -773,9 +784,11 @@ function AdminEventDetailPage() {
                   </Select>
                 </FormControl>
 
-                {editScoringRulesMode === 'CUSTOM' && (
-                  <EventScoringTablesEditor value={editCustomScoringTables} onChange={setEditCustomScoringTables} />
-                )}
+                <EventScoringTablesEditor
+                  mode={editScoringRulesMode}
+                  value={editCustomScoringTables}
+                  onChange={setEditCustomScoringTables}
+                />
               </div>
             )}
 

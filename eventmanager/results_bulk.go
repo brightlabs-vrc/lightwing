@@ -86,13 +86,14 @@ func ReplaceRaceResultsCore(ctx context.Context, actor *auth.Actor, p *BulkResul
 			return nil, err
 		}
 	}
-	if err := SyncRacePoints(ctx, p.EventID, p.RaceID); err != nil {
+	syncedUsers, err := SyncRacePoints(ctx, p.EventID, p.RaceID)
+	if err != nil {
 		return nil, err
 	}
 	if err := ApplyAutoDeferralsForEvent(ctx, p.EventID, &p.RaceID); err != nil {
 		return nil, err
 	}
-	affected := append(append([]string{}, keysOf(payloadIDs)...), removed...)
+	affected := mergeUniqueUserIDs(append(append([]string{}, keysOf(payloadIDs)...), removed...), syncedUsers)
 	if err := submitCalcForUsers(ctx, p.EventID, affected); err != nil {
 		return nil, err
 	}
@@ -139,13 +140,14 @@ func MergeRaceResultsCore(ctx context.Context, actor *auth.Actor, p *BulkResults
 		}
 		affected = append(affected, entry.UserID)
 	}
-	if err := SyncRacePoints(ctx, p.EventID, p.RaceID); err != nil {
+	syncedUsers, err := SyncRacePoints(ctx, p.EventID, p.RaceID)
+	if err != nil {
 		return nil, err
 	}
 	if err := ApplyAutoDeferralsForEvent(ctx, p.EventID, &p.RaceID); err != nil {
 		return nil, err
 	}
-	if err := submitCalcForUsers(ctx, p.EventID, affected); err != nil {
+	if err := submitCalcForUsers(ctx, p.EventID, mergeUniqueUserIDs(affected, syncedUsers)); err != nil {
 		return nil, err
 	}
 	results, err := ListResultsCore(ctx, p.RaceID)

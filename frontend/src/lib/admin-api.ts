@@ -1050,6 +1050,8 @@ export async function assignRaceResult(
     passingOrder?: string | null
     final3F?: string | null
     resultStatus?: string | null
+    clearPosition?: boolean
+    clearStatus?: boolean
   },
   authorization: string,
 ): Promise<eventmanager.RaceResultView> {
@@ -1066,6 +1068,8 @@ export async function assignRaceResult(
       passingOrder: params.passingOrder,
       final3F: params.final3F,
       resultStatus: params.resultStatus ?? null,
+      clearPosition: params.clearPosition ?? false,
+      clearStatus: params.clearStatus ?? false,
     } as unknown as eventmanager.AssignRaceResultRequest)
   }
 

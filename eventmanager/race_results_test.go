@@ -657,6 +657,336 @@ func Test_ManualDeferredPreservedWhenAutoDeferDisabled(t *testing.T) {
 	}
 }
 
+func Test_SwitchStandardToCustomDisablesAutoDeferralAndUndefers(t *testing.T) {
+	f := newFixtures(t)
+	ctx := context.Background()
+
+	admin := f.createUser("swstdadmin", "Switch Std Admin", nil, "SITE_ADMIN")
+	adminActor := testActor(admin, "SITE_ADMIN")
+	u1 := f.createUser("swstdu1", "Ungraded Winner", nil, "USER")
+	u2 := f.createUser("swstdu2", "Manual Deferred User", nil, "USER")
+
+	eventID := f.createEventDirect(admin, "Switch Std to Custom Event", "UNOFFICIAL", nil, false)
+	f.addEventMemberDirect(eventID, u1)
+	f.addEventMemberDirect(eventID, u2)
+
+	race1, err := CreateRaceEventCore(ctx, adminActor, &CreateRaceEventRequest{
+		EventID: eventID, Name: "Race 1 OP", Sequence: intptr(1),
+		DistanceMeters: 1200, TrackType: "Turf", Location: "Kyoto", Grade: strptr("OP"),
+	})
+	if err != nil {
+		t.Fatalf("create race1: %v", err)
+	}
+	race2, err := CreateRaceEventCore(ctx, adminActor, &CreateRaceEventRequest{
+		EventID: eventID, Name: "Race 2 GIII", Sequence: intptr(2),
+		DistanceMeters: 1600, TrackType: "Dirt", Location: "Tokyo", Grade: strptr("GIII"),
+	})
+	if err != nil {
+		t.Fatalf("create race2: %v", err)
+	}
+
+	// Pre-populate Race 2 result for u1
+	if _, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race2.ID, UserID: u1, Position: intptr(2),
+	}); err != nil {
+		t.Fatalf("assign race2 u1: %v", err)
+	}
+
+	// u1 wins Race 1 (OP) under STANDARD rules -> auto-defers u1 in Race 2
+	if _, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race1.ID, UserID: u1, Position: intptr(1),
+	}); err != nil {
+		t.Fatalf("assign race1 u1 win: %v", err)
+	}
+
+	// Manually defer u2 in Race 2
+	if _, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race2.ID, UserID: u2, Position: intptr(3), ResultStatus: strptr("DEFERRED"),
+	}); err != nil {
+		t.Fatalf("assign race2 u2 manual deferred: %v", err)
+	}
+
+	r2Before, err := ListRaceResultsCore(ctx, &RaceResultsQuery{EventID: eventID, RaceID: race2.ID})
+	if err != nil {
+		t.Fatalf("list race2 before: %v", err)
+	}
+	u1Before := findResult(r2Before.Results, u1)
+	if u1Before == nil || u1Before.ResultStatus == nil || *u1Before.ResultStatus != "DEFERRED" {
+		t.Fatalf("expected u1 auto-deferred in race2 before switch, got %+v", u1Before)
+	}
+
+	// Switch to CUSTOM ruleset with autoDeferEnabled: false
+	customOff := `{"autoDeferEnabled":false,` +
+		`"OP":{"1":12,"2":10,"3":8,"4":7,"5":6,"6":5,"7":4,"8":3,"9":2,"10":1,"autoDefer":false},` +
+		`"GIII":{"1":15,"2":12,"3":10,"4":8,"5":6,"6":5,"7":4,"8":3,"9":2,"10":1,"autoDefer":false},` +
+		`"GII":{"1":19,"2":15,"3":12,"4":9,"5":8,"6":6,"7":5,"8":3,"9":2,"10":1,"autoDefer":false},` +
+		`"GI":{"1":25,"2":18,"3":15,"4":12,"5":10,"6":8,"7":6,"8":4,"9":2,"10":1,"autoDefer":false}}`
+	customMode := "CUSTOM"
+	if _, err := UpdateEventCore(ctx, adminActor, &UpdateEventRequest{
+		ID:                  eventID,
+		ScoringRulesMode:    &customMode,
+		CustomScoringTables: []byte(customOff),
+	}); err != nil {
+		t.Fatalf("UpdateEventCore to CUSTOM off: %v", err)
+	}
+
+	// u1's auto-deferred row in Race 2 must now be undeferred and points restored!
+	r2After, err := ListRaceResultsCore(ctx, &RaceResultsQuery{EventID: eventID, RaceID: race2.ID})
+	if err != nil {
+		t.Fatalf("list race2 after: %v", err)
+	}
+	u1After := findResult(r2After.Results, u1)
+	if u1After == nil || u1After.ResultStatus != nil {
+		t.Fatalf("expected u1 undeferred in race2 after switch, got %+v", u1After)
+	}
+	if u1After.Points != 12 {
+		t.Errorf("expected u1 restored points = 12 (GIII pos 2), got %d", u1After.Points)
+	}
+
+	// u2's manual DEFERRED row must still be preserved, and can be manually cleared with ClearStatus: true
+	u2After := findResult(r2After.Results, u2)
+	if u2After == nil || u2After.ResultStatus == nil || *u2After.ResultStatus != "DEFERRED" {
+		t.Fatalf("expected u2 manual DEFERRED preserved, got %+v", u2After)
+	}
+	cleared, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race2.ID, UserID: u2, Position: intptr(3), ClearStatus: true,
+	})
+	if err != nil {
+		t.Fatalf("manual ClearStatus on u2: %v", err)
+	}
+	if cleared.ResultStatus != nil {
+		t.Fatalf("expected u2 ResultStatus nil after ClearStatus, got %v", *cleared.ResultStatus)
+	}
+	if cleared.Points != 10 {
+		t.Errorf("expected u2 points = 10 (GIII pos 3) after ClearStatus, got %d", cleared.Points)
+	}
+}
+
+func Test_SwitchStandardToCustomPerGradeOffUndefers(t *testing.T) {
+	f := newFixtures(t)
+	ctx := context.Background()
+
+	admin := f.createUser("swpgadmin", "Switch PerGrade Admin", nil, "SITE_ADMIN")
+	adminActor := testActor(admin, "SITE_ADMIN")
+	u1 := f.createUser("swpgu1", "Ungraded Winner PG", nil, "USER")
+
+	eventID := f.createEventDirect(admin, "Switch PerGrade Event", "UNOFFICIAL", nil, false)
+	f.addEventMemberDirect(eventID, u1)
+
+	race1, err := CreateRaceEventCore(ctx, adminActor, &CreateRaceEventRequest{
+		EventID: eventID, Name: "Race 1 OP", Sequence: intptr(1),
+		DistanceMeters: 1200, TrackType: "Turf", Location: "Kyoto", Grade: strptr("OP"),
+	})
+	if err != nil {
+		t.Fatalf("create race1: %v", err)
+	}
+	race2, err := CreateRaceEventCore(ctx, adminActor, &CreateRaceEventRequest{
+		EventID: eventID, Name: "Race 2 GIII", Sequence: intptr(2),
+		DistanceMeters: 1600, TrackType: "Dirt", Location: "Tokyo", Grade: strptr("GIII"),
+	})
+	if err != nil {
+		t.Fatalf("create race2: %v", err)
+	}
+
+	if _, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race2.ID, UserID: u1, Position: intptr(2),
+	}); err != nil {
+		t.Fatalf("assign race2: %v", err)
+	}
+	if _, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race1.ID, UserID: u1, Position: intptr(1),
+	}); err != nil {
+		t.Fatalf("assign race1 win: %v", err)
+	}
+
+	// Switch to CUSTOM with autoDeferEnabled: true, but OP.autoDefer: false
+	customOPOff := `{"autoDeferEnabled":true,` +
+		`"OP":{"1":12,"2":10,"3":8,"4":7,"5":6,"6":5,"7":4,"8":3,"9":2,"10":1,"autoDefer":false},` +
+		`"GIII":{"1":15,"2":12,"3":10,"4":8,"5":6,"6":5,"7":4,"8":3,"9":2,"10":1,"autoDefer":false},` +
+		`"GII":{"1":19,"2":15,"3":12,"4":9,"5":8,"6":6,"7":5,"8":3,"9":2,"10":1,"autoDefer":false},` +
+		`"GI":{"1":25,"2":18,"3":15,"4":12,"5":10,"6":8,"7":6,"8":4,"9":2,"10":1,"autoDefer":false}}`
+	customMode := "CUSTOM"
+	if _, err := UpdateEventCore(ctx, adminActor, &UpdateEventRequest{
+		ID:                  eventID,
+		ScoringRulesMode:    &customMode,
+		CustomScoringTables: []byte(customOPOff),
+	}); err != nil {
+		t.Fatalf("UpdateEventCore: %v", err)
+	}
+
+	r2After, err := ListRaceResultsCore(ctx, &RaceResultsQuery{EventID: eventID, RaceID: race2.ID})
+	if err != nil {
+		t.Fatalf("list race2: %v", err)
+	}
+	u1After := findResult(r2After.Results, u1)
+	if u1After == nil || u1After.ResultStatus != nil || u1After.Points != 12 {
+		t.Fatalf("expected u1 undeferred with 12 pts, got %+v", u1After)
+	}
+}
+
+func Test_StandardModeToggleAutoDeferralOffAndPreservesManual(t *testing.T) {
+	f := newFixtures(t)
+	ctx := context.Background()
+
+	admin := f.createUser("stdtogadmin", "Std Toggle Admin", nil, "SITE_ADMIN")
+	adminActor := testActor(admin, "SITE_ADMIN")
+	u1 := f.createUser("stdtogu1", "Ungraded Std Toggle", nil, "USER")
+
+	eventID := f.createEventDirect(admin, "Standard Toggle AutoDefer Event", "UNOFFICIAL", nil, false)
+	f.addEventMemberDirect(eventID, u1)
+
+	race1, err := CreateRaceEventCore(ctx, adminActor, &CreateRaceEventRequest{
+		EventID: eventID, Name: "Race 1 OP", Sequence: intptr(1),
+		DistanceMeters: 1200, TrackType: "Turf", Location: "Kyoto", Grade: strptr("OP"),
+	})
+	if err != nil {
+		t.Fatalf("create race1: %v", err)
+	}
+	race2, err := CreateRaceEventCore(ctx, adminActor, &CreateRaceEventRequest{
+		EventID: eventID, Name: "Race 2 GIII", Sequence: intptr(2),
+		DistanceMeters: 1600, TrackType: "Dirt", Location: "Tokyo", Grade: strptr("GIII"),
+	})
+	if err != nil {
+		t.Fatalf("create race2: %v", err)
+	}
+
+	if _, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race1.ID, UserID: u1, Position: intptr(1),
+	}); err != nil {
+		t.Fatalf("assign race1 win: %v", err)
+	}
+
+	r2Before, err := ListRaceResultsCore(ctx, &RaceResultsQuery{EventID: eventID, RaceID: race2.ID})
+	if err != nil {
+		t.Fatalf("list race2 before: %v", err)
+	}
+	if u1b := findResult(r2Before.Results, u1); u1b == nil || u1b.ResultStatus == nil || *u1b.ResultStatus != "DEFERRED" {
+		t.Fatalf("expected u1 auto-deferred in race2, got %+v", u1b)
+	}
+
+	// Stay in STANDARD mode, send scoringRulesMode="STANDARD" + autoDeferEnabled=false (exactly as UI does)
+	stdMode := "STANDARD"
+	if _, err := UpdateEventCore(ctx, adminActor, &UpdateEventRequest{
+		ID:                  eventID,
+		ScoringRulesMode:    &stdMode,
+		CustomScoringTables: []byte(`{"autoDeferEnabled":false}`),
+	}); err != nil {
+		t.Fatalf("UpdateEventCore disable autoDefer in STANDARD: %v", err)
+	}
+
+	r2After, err := ListRaceResultsCore(ctx, &RaceResultsQuery{EventID: eventID, RaceID: race2.ID})
+	if err != nil {
+		t.Fatalf("list race2 after: %v", err)
+	}
+	if u1a := findResult(r2After.Results, u1); u1a != nil && u1a.ResultStatus != nil {
+		t.Fatalf("expected u1 undeferred in race2 after disabling autoDefer in STANDARD mode, got %+v", u1a)
+	}
+
+	// Assigning a result in Race 2 should now score normally with standard GIII points (pos 1 = 15)
+	res2, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race2.ID, UserID: u1, Position: intptr(1), ClearStatus: true,
+	})
+	if err != nil {
+		t.Fatalf("assign race2 pos 1: %v", err)
+	}
+	if res2.ResultStatus != nil || res2.Points != 15 {
+		t.Fatalf("expected race2 normal result with 15 pts, got %+v", res2)
+	}
+}
+
+func Test_ModifyAndClearAllPenaltyTypes(t *testing.T) {
+	f := newFixtures(t)
+	ctx := context.Background()
+
+	admin := f.createUser("penmodadmin", "Penalty Mod Admin", nil, "SITE_ADMIN")
+	adminActor := testActor(admin, "SITE_ADMIN")
+	u1 := f.createUser("penmodu1", "Penalty Racer 1", nil, "USER")
+	u2 := f.createUser("penmodu2", "Penalty Racer 2", nil, "USER")
+
+	eventID := f.createEventDirect(admin, "Penalty Modification Event", "UNOFFICIAL", nil, false)
+	f.addEventMemberDirect(eventID, u1)
+	f.addEventMemberDirect(eventID, u2)
+
+	race, err := CreateRaceEventCore(ctx, adminActor, &CreateRaceEventRequest{
+		EventID: eventID, Name: "Race 1 GIII", Sequence: intptr(1),
+		DistanceMeters: 1600, TrackType: "Turf", Location: "Tokyo", Grade: strptr("GIII"),
+	})
+	if err != nil {
+		t.Fatalf("create race: %v", err)
+	}
+
+	// Assign normal finishes: u1 = 1st (15 pts), u2 = 2nd (12 pts)
+	if _, err := MergeRaceResultsCore(ctx, adminActor, &BulkResultsRequest{
+		EventID: eventID, RaceID: race.ID,
+		Results: []*RaceResultInput{
+			{UserID: u1, Position: intptr(1)},
+			{UserID: u2, Position: intptr(2)},
+		},
+	}); err != nil {
+		t.Fatalf("initial merge: %v", err)
+	}
+
+	// Transition u1 through every penalty type via AssignRaceResultCore
+	for _, status := range []string{"DSQ", "DNF", "DNS", "PEN (POS-1)", "PEN (PTS-4)"} {
+		updated, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+			EventID: eventID, RaceID: race.ID, UserID: u1,
+			Position: intptr(1), ResultStatus: strptr(status),
+		})
+		if err != nil {
+			t.Fatalf("assign status %s: %v", status, err)
+		}
+		if updated.ResultStatus == nil || *updated.ResultStatus != status {
+			t.Fatalf("after assign %s: ResultStatus = %v, want %s", status, updated.ResultStatus, status)
+		}
+		// When u1 is DSQ, u2 must be promoted to 1st-place points (15)
+		if status == "DSQ" {
+			rows, err := ListRaceResultsCore(ctx, &RaceResultsQuery{EventID: eventID, RaceID: race.ID})
+			if err != nil {
+				t.Fatalf("list after DSQ: %v", err)
+			}
+			u2row := findResult(rows.Results, u2)
+			if u2row == nil || u2row.Points != 15 {
+				t.Fatalf("expected u2 promoted to 15 pts on u1 DSQ, got %+v", u2row)
+			}
+		}
+	}
+
+	// Clear penalty via ClearStatus: true
+	cleared, err := AssignRaceResultCore(ctx, adminActor, &AssignRaceResultRequest{
+		EventID: eventID, RaceID: race.ID, UserID: u1,
+		Position: intptr(1), ClearStatus: true,
+	})
+	if err != nil {
+		t.Fatalf("clear status: %v", err)
+	}
+	if cleared.ResultStatus != nil || cleared.Points != 15 {
+		t.Fatalf("expected cleared status nil and 15 pts, got %+v", cleared)
+	}
+
+	// Set DSQ via MergeRaceResultsCore then clear via empty string ResultStatus: ""
+	if _, err := MergeRaceResultsCore(ctx, adminActor, &BulkResultsRequest{
+		EventID: eventID, RaceID: race.ID,
+		Results: []*RaceResultInput{
+			{UserID: u1, Position: intptr(1), ResultStatus: strptr("DSQ")},
+		},
+	}); err != nil {
+		t.Fatalf("merge DSQ: %v", err)
+	}
+	mergedClear, err := MergeRaceResultsCore(ctx, adminActor, &BulkResultsRequest{
+		EventID: eventID, RaceID: race.ID,
+		Results: []*RaceResultInput{
+			{UserID: u1, Position: intptr(1), ResultStatus: strptr("")},
+		},
+	})
+	if err != nil {
+		t.Fatalf("merge empty status: %v", err)
+	}
+	u1After := findResult(mergedClear.Results, u1)
+	if u1After == nil || u1After.ResultStatus != nil || u1After.Points != 15 {
+		t.Fatalf("expected u1 cleared to nil status and 15 pts via empty string, got %+v", u1After)
+	}
+}
+
 // --- datasets.test.ts ---
 
 func Test_DatasetCreateListUpdate(t *testing.T) {

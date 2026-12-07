@@ -994,7 +994,7 @@ function PenaltyDialogue({
           </div>
 
           <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-            <PixelButton variant="ghost" tone="neutral" onClick={onClose}>
+            <PixelButton type="button" variant="ghost" tone="neutral" onClick={onClose}>
               CANCEL
             </PixelButton>
             <PixelButton variant="solid" tone="purple" type="submit">

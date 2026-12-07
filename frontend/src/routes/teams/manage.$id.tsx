@@ -530,7 +530,14 @@ function ManageOrgPage() {
           classRestriction: (eventClassRestriction as any) || null,
           granularParticipation: eventGranular,
           scoringRulesMode: eventScoringType === 1 ? eventScoringRulesMode : null,
-          customScoringTables: eventScoringType === 1 && eventScoringRulesMode === 'CUSTOM' ? eventCustomScoringTables : null,
+          customScoringTables:
+            eventScoringType === 1
+              ? eventScoringRulesMode === 'CUSTOM'
+                ? eventCustomScoringTables
+                : (eventCustomScoringTables as any)?.autoDeferEnabled === false
+                  ? { ...DEFAULT_SCORING_TABLES, autoDeferEnabled: false }
+                  : null
+              : null,
           scheduledAt: eventScheduledAt ? new Date(eventScheduledAt).toISOString() : null,
           participantLimit: !eventGranular || eventIsTeamEvent ? limitNum : null,
           maxConcurrentRaceParticipations: eventGranular ? maxConcurrentNum : null,
@@ -1725,14 +1732,14 @@ function ManageOrgPage() {
                       <option value="CUSTOM">Custom Event Tables (Configure below)</option>
                     </select>
 
-                    {eventScoringRulesMode === 'CUSTOM' && (
-                      <div className="mt-2">
-                        <EventScoringTablesEditor
-                          value={eventCustomScoringTables}
-                          onChange={setEventCustomScoringTables}
-                        />
-                      </div>
-                    )}
+                    <div className="mt-2">
+                      <EventScoringTablesEditor
+                        mode={eventScoringRulesMode}
+                        variant="pixel"
+                        value={eventCustomScoringTables}
+                        onChange={setEventCustomScoringTables}
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -2051,7 +2058,10 @@ function OrgEventDetailView({
       setEditSignupsLocked(selectedEvent.signupsLocked)
       setEditScoringRulesMode((selectedEvent.scoringRulesMode as 'STANDARD' | 'CUSTOM') || 'STANDARD')
       if (selectedEvent.customScoringTables) {
-        setEditCustomScoringTables(selectedEvent.customScoringTables as Record<string, Record<number, number>>)
+        setEditCustomScoringTables({
+          ...DEFAULT_SCORING_TABLES,
+          ...(selectedEvent.customScoringTables as Record<string, any>),
+        })
       } else {
         setEditCustomScoringTables(DEFAULT_SCORING_TABLES)
       }
@@ -2188,7 +2198,12 @@ function OrgEventDetailView({
       maxPrimaryRosterSize: selectedEvent?.isTeamEvent ? maxPrimaryNum : null,
       maxBackupRosterSize: selectedEvent?.isTeamEvent ? maxBackupNum : null,
       scoringRulesMode: editScoringRulesMode,
-      customScoringTables: editScoringRulesMode === 'CUSTOM' ? editCustomScoringTables : null,
+      customScoringTables:
+        editScoringRulesMode === 'CUSTOM'
+          ? editCustomScoringTables
+          : (editCustomScoringTables as any)?.autoDeferEnabled === false
+            ? { ...DEFAULT_SCORING_TABLES, autoDeferEnabled: false }
+            : null,
     })
     if (selectedEvent && editSignupsLocked !== selectedEvent.signupsLocked) {
       await handleSetSignupsLocked(editSignupsLocked)
@@ -2223,8 +2238,11 @@ function OrgEventDetailView({
       }
     }
 
+    const prevAutoDeferEnabled = (selectedEvent?.customScoringTables as any)?.autoDeferEnabled !== false
+    const nextAutoDeferEnabled = (editCustomScoringTables as any)?.autoDeferEnabled !== false
     const scoringRulesChanged = selectedEvent && selectedEvent.scoringType === 1 && (
       selectedEvent.scoringRulesMode !== editScoringRulesMode ||
+      prevAutoDeferEnabled !== nextAutoDeferEnabled ||
       (editScoringRulesMode === 'CUSTOM' && JSON.stringify(selectedEvent.customScoringTables) !== JSON.stringify(editCustomScoringTables))
     )
 
@@ -3454,14 +3472,14 @@ function OrgEventDetailView({
                   <option value="CUSTOM">Custom Event Tables</option>
                 </select>
 
-                {editScoringRulesMode === 'CUSTOM' && (
-                  <div className="mt-3">
-                    <EventScoringTablesEditor
-                      value={editCustomScoringTables}
-                      onChange={setEditCustomScoringTables}
-                    />
-                  </div>
-                )}
+                <div className="mt-3">
+                  <EventScoringTablesEditor
+                    mode={editScoringRulesMode}
+                    variant="pixel"
+                    value={editCustomScoringTables}
+                    onChange={setEditCustomScoringTables}
+                  />
+                </div>
               </div>
             )}
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"encore.app/auth"
@@ -261,6 +262,12 @@ func upsertRaceResult(ctx context.Context, raceID string, entry *RaceResultInput
 	if entry.GateNumber != nil {
 		gateNumber = sql.NullInt16{Int16: int16(*entry.GateNumber), Valid: true}
 	}
+	resultStatusPtr := entry.ResultStatus
+	clearStatus := entry.ClearStatus
+	if resultStatusPtr != nil && strings.TrimSpace(*resultStatusPtr) == "" {
+		resultStatusPtr = nil
+		clearStatus = true
+	}
 	upserted, err := q().UpsertRaceResult(ctx, sqlc.UpsertRaceResultParams{
 		ID: id, RaceEventId: raceID, UserId: entry.UserID, Position: position,
 		Points: int32(points), GateNumber: gateNumber,
@@ -268,7 +275,7 @@ func upsertRaceResult(ctx context.Context, raceID string, entry *RaceResultInput
 		Margin:       nullStringFromPtr(entry.Margin),
 		PassingOrder: nullStringFromPtr(entry.PassingOrder),
 		Final3F:      nullStringFromPtr(entry.Final3F),
-		ResultStatus: nullStringFromPtr(entry.ResultStatus),
+		ResultStatus: nullStringFromPtr(resultStatusPtr),
 		CreatedAt:    now,
 	})
 	if err != nil {
@@ -280,7 +287,7 @@ func upsertRaceResult(ctx context.Context, raceID string, entry *RaceResultInput
 		upserted.PassingOrder, upserted.Final3F, upserted.ResultStatus,
 		upserted.CreatedAt, upserted.UpdatedAt)
 	// Explicit clears (COALESCE keeps old values, so apply NULLs separately).
-	if entry.ClearPosition && entry.ClearStatus {
+	if entry.ClearPosition && clearStatus {
 		if err := q().ClearRaceResultPositionAndStatus(ctx, r.ID); err != nil {
 			return nil, err
 		}
@@ -291,7 +298,7 @@ func upsertRaceResult(ctx context.Context, raceID string, entry *RaceResultInput
 			return nil, err
 		}
 		r.Position = sql.NullInt64{}
-	} else if entry.ClearStatus {
+	} else if clearStatus {
 		if err := q().ClearRaceResultStatus(ctx, r.ID); err != nil {
 			return nil, err
 		}
@@ -387,13 +394,14 @@ func AssignRaceResultCore(ctx context.Context, actor *auth.Actor, p *AssignRaceR
 	if err != nil {
 		return nil, err
 	}
-	if err := SyncRacePoints(ctx, p.EventID, p.RaceID); err != nil {
+	syncedUsers, err := SyncRacePoints(ctx, p.EventID, p.RaceID)
+	if err != nil {
 		return nil, err
 	}
 	if err := ApplyAutoDeferralsForEvent(ctx, p.EventID, &p.RaceID); err != nil {
 		return nil, err
 	}
-	if err := submitCalcForUsers(ctx, p.EventID, []string{p.UserID}); err != nil {
+	if err := submitCalcForUsers(ctx, p.EventID, mergeUniqueUserIDs([]string{p.UserID}, syncedUsers)); err != nil {
 		return nil, err
 	}
 	updatedRows, err := ListResultsCore(ctx, p.RaceID)
@@ -445,13 +453,14 @@ func DeleteRaceResultCore(ctx context.Context, actor *auth.Actor, p *DeleteRaceR
 	if affected == 0 {
 		return nil, &errs.Error{Code: errs.NotFound, Message: "result not found"}
 	}
-	if err := SyncRacePoints(ctx, p.EventID, p.RaceID); err != nil {
+	syncedUsers, err := SyncRacePoints(ctx, p.EventID, p.RaceID)
+	if err != nil {
 		return nil, err
 	}
 	if err := ApplyAutoDeferralsForEvent(ctx, p.EventID, &p.RaceID); err != nil {
 		return nil, err
 	}
-	if err := submitCalcForUsers(ctx, p.EventID, []string{p.UserID}); err != nil {
+	if err := submitCalcForUsers(ctx, p.EventID, mergeUniqueUserIDs([]string{p.UserID}, syncedUsers)); err != nil {
 		return nil, err
 	}
 	return &DeleteRaceResultResponse{Deleted: true}, nil
@@ -822,16 +831,111 @@ func ApplyAutoDeferralsForEvent(ctx context.Context, eventID string, modifiedRac
 	return nil
 }
 
+// RevertAutoDeferralsOnDisable restores DEFERRED race results that were caused
+// by auto-deferral under the previous ruleset when auto-deferral is disabled on
+// an event, while preserving any manually assigned DEFERRED rows.
+func RevertAutoDeferralsOnDisable(ctx context.Context, eventID string, prevMode string, prevCustom any) error {
+	scoringType, mode, custom, err := eventScoringRules(ctx, eventID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if scoringType != ScoringPoints {
+		return nil
+	}
+
+	grows, err := q().ListEligibleRaces(ctx, eventID)
+	if err != nil {
+		return err
+	}
+	raceGrades := map[string]string{}
+	raceSeqs := map[string]int{}
+	allOP := len(grows) > 0
+	for _, gr := range grows {
+		g := ""
+		if gr.Grade.Valid {
+			g = gr.Grade.String
+			raceGrades[gr.ID] = g
+		}
+		if g != string(RaceGradeOP) {
+			allOP = false
+		}
+		raceSeqs[gr.ID] = int(gr.Sequence)
+	}
+	// If auto-deferral was not active under the previous rules, nothing to revert.
+	if !IsAutoDeferEnabled(prevMode, prevCustom) || (prevMode != "CUSTOM" && allOP) {
+		return nil
+	}
+
+	rows, err := q().ListAutoDeferralInputs(ctx, eventID)
+	if err != nil {
+		return err
+	}
+	isUngraded := func(tier sql.NullString) bool {
+		return !tier.Valid || tier.String == "PRE_OP" || tier.String == "OP"
+	}
+	gradeStr := func(g sql.NullString) string {
+		if g.Valid {
+			return g.String
+		}
+		return ""
+	}
+	isTerminal := func(status sql.NullString) bool {
+		return status.Valid && (status.String == "DSQ" || status.String == "DNF" || status.String == "DNS")
+	}
+
+	earliestWinSeq := map[string]int{}
+	for _, r := range rows {
+		if !r.Position.Valid || r.Position.Int32 != 1 || isTerminal(r.ResultStatus) {
+			continue
+		}
+		if !IsAutoDeferGrade(prevMode, prevCustom, gradeStr(r.Grade)) {
+			continue
+		}
+		if isUngraded(nullStringFromAny(r.ClassTier)) {
+			seq := raceSeqs[r.RaceEventId]
+			if minSeq, ok := earliestWinSeq[r.UserId]; !ok || seq < minSeq {
+				earliestWinSeq[r.UserId] = seq
+			}
+		}
+	}
+
+	for _, r := range rows {
+		if !r.ResultStatus.Valid || r.ResultStatus.String != "DEFERRED" {
+			continue
+		}
+		winSeq, hasWin := earliestWinSeq[r.UserId]
+		if !hasWin || raceSeqs[r.RaceEventId] <= winSeq {
+			continue
+		}
+		var pos *int
+		if r.Position.Valid {
+			n := int(r.Position.Int32)
+			pos = &n
+		}
+		restored := ResolvePoints(mode, custom, raceGrades[r.RaceEventId], pos, "")
+		if err := q().RestoreDeferredResult(ctx, sqlc.RestoreDeferredResultParams{
+			Points: int32(restored), ID: r.ID,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SyncRacePoints re-calculates effective points for all participants in a race
-// accounting for position demotion penalties and promotions.
-func SyncRacePoints(ctx context.Context, eventID, raceID string) error {
+// accounting for position demotion penalties and promotions. Returns user IDs
+// whose persisted points changed.
+func SyncRacePoints(ctx context.Context, eventID, raceID string) ([]string, error) {
 	scoringType, mode, custom, err := eventScoringRules(ctx, eventID)
 	if err != nil || scoringType != ScoringPoints {
-		return nil
+		return nil, nil
 	}
 	race, err := RequireRace(ctx, eventID, raceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	grade := ""
 	if race.Grade.Valid {
@@ -839,10 +943,10 @@ func SyncRacePoints(ctx context.Context, eventID, raceID string) error {
 	}
 	rows, err := q().ListRaceResults(ctx, raceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(rows) == 0 {
-		return nil
+		return nil, nil
 	}
 	items := make([]*RaceResultItem, len(rows))
 	for i, r := range rows {
@@ -862,17 +966,37 @@ func SyncRacePoints(ctx context.Context, eventID, raceID string) error {
 		}
 	}
 	pointsMap := ResolveRacePoints(mode, custom, grade, items)
+	var updatedUsers []string
 	for _, r := range rows {
 		calculated := pointsMap[r.UserId]
 		if int(r.Points) != calculated {
 			if err := q().UpdateRaceResultPoints(ctx, sqlc.UpdateRaceResultPointsParams{
 				Points: int32(calculated), ID: r.ID,
 			}); err != nil {
-				return err
+				return nil, err
 			}
+			updatedUsers = append(updatedUsers, r.UserId)
 		}
 	}
-	return nil
+	return updatedUsers, nil
+}
+
+func mergeUniqueUserIDs(a, b []string) []string {
+	seen := make(map[string]bool, len(a)+len(b))
+	out := make([]string, 0, len(a)+len(b))
+	for _, id := range a {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range b {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // raceIDsForEvent returns all race ids of an event.

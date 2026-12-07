@@ -215,6 +215,23 @@ func IsAutoDeferEnabled(scoringRulesMode string, customScoringTables any) bool {
 	return true
 }
 
+// ValidateStandardCustomScoringTables validates an optional customScoringTables
+// override stored alongside STANDARD scoring mode. Accepts either a full valid
+// custom scoring tables payload or a minimal object containing autoDeferEnabled.
+func ValidateStandardCustomScoringTables(input any) error {
+	obj, ok := input.(map[string]any)
+	if !ok || obj == nil {
+		return &errs.Error{Code: errs.InvalidArgument, Message: "customScoringTables must be an object"}
+	}
+	if _, err := ValidateCustomScoringTables(obj); err == nil {
+		return nil
+	}
+	if _, ok := obj["autoDeferEnabled"].(bool); ok {
+		return nil
+	}
+	return &errs.Error{Code: errs.InvalidArgument, Message: "customScoringTables in STANDARD mode must be valid scoring tables or include boolean autoDeferEnabled"}
+}
+
 // IsAutoDeferGrade reports whether a grade auto-defers under an event config.
 func IsAutoDeferGrade(scoringRulesMode string, customScoringTables any, grade string) bool {
 	if !validGrade(grade) {
@@ -224,7 +241,7 @@ func IsAutoDeferGrade(scoringRulesMode string, customScoringTables any, grade st
 		return false
 	}
 	g := RaceGrade(grade)
-	if truthy(customScoringTables) {
+	if scoringRulesMode == "CUSTOM" && truthy(customScoringTables) {
 		if m := asCustomMap(customScoringTables); m != nil {
 			if gm, ok := m[string(g)].(map[string]any); ok {
 				if b, ok := gm["autoDefer"].(bool); ok {

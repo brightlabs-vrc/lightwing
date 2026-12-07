@@ -544,18 +544,20 @@ export function inferFinishTimes(
 
 // Convert a single edited row into the API payload shape.
 export function editedToRaceResultInput(userId: string, edit: EditedResult): eventmanager.RaceResultInput {
+  const trimmedPos = edit.position.trim()
+  const trimmedStatus = edit.resultStatus.trim()
   return {
     userId,
-    position: edit.position.trim() !== '' ? Number(edit.position) : null,
+    position: trimmedPos !== '' ? Number(trimmedPos) : null,
     points: Number(edit.points) || 0,
     gateNumber: edit.gateNumber.trim() !== '' ? Number(edit.gateNumber) : null,
     finishTime: edit.finishTime.trim() !== '' ? edit.finishTime.trim() : null,
     margin: edit.margin.trim() !== '' ? edit.margin.trim() : null,
     passingOrder: edit.passingOrder.trim() !== '' ? edit.passingOrder.trim() : null,
     final3F: edit.final3F.trim() !== '' ? edit.final3F.trim() : null,
-    resultStatus: edit.resultStatus.trim() !== '' ? edit.resultStatus.trim() : null,
-    clearPosition: false,
-    clearStatus: false,
+    resultStatus: trimmedStatus !== '' ? trimmedStatus : null,
+    clearPosition: trimmedPos === '',
+    clearStatus: trimmedStatus === '',
   } as unknown as eventmanager.RaceResultInput
 }
 

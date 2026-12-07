@@ -184,6 +184,18 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 		}
 	}
 
+	prevMode := ""
+	if existing.ScoringRulesMode.Valid {
+		prevMode = existing.ScoringRulesMode.String
+	}
+	var prevCustom any
+	if len(existing.CustomScoringTables) > 0 {
+		var pv any
+		if err := json.Unmarshal(existing.CustomScoringTables, &pv); err == nil {
+			prevCustom = pv
+		}
+	}
+
 	var updatedScoringRulesMode *string
 	var updatedCustomTables []byte
 	var clearCustomTables bool
@@ -217,7 +229,7 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 					if err := json.Unmarshal(p.CustomScoringTables, &v); err != nil {
 						return nil, &errs.Error{Code: errs.InvalidArgument, Message: "customScoringTables must be an object"}
 					}
-					if _, err := ValidateCustomScoringTables(v); err != nil {
+					if err := ValidateStandardCustomScoringTables(v); err != nil {
 						return nil, err
 					}
 					updatedCustomTables = p.CustomScoringTables
@@ -226,23 +238,32 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 				}
 			}
 			updatedScoringRulesMode = &mode
-			if !existing.ScoringRulesMode.Valid || existing.ScoringRulesMode.String != mode {
-				triggerRecomputation = true
-			}
 		}
 		if len(p.CustomScoringTables) > 0 && updatedCustomTables == nil && !clearCustomTables {
 			var v any
 			if err := json.Unmarshal(p.CustomScoringTables, &v); err != nil {
 				return nil, &errs.Error{Code: errs.InvalidArgument, Message: "customScoringTables must be an object"}
 			}
-			if _, err := ValidateCustomScoringTables(v); err != nil {
-				return nil, err
+			if prevMode == "CUSTOM" {
+				if _, err := ValidateCustomScoringTables(v); err != nil {
+					return nil, err
+				}
+			} else {
+				if err := ValidateStandardCustomScoringTables(v); err != nil {
+					return nil, err
+				}
 			}
 			updatedCustomTables = p.CustomScoringTables
 			clearCustomTables = false
-			if !jsonEqual(existing.CustomScoringTables, updatedCustomTables) {
-				triggerRecomputation = true
-			}
+		}
+		if updatedScoringRulesMode != nil && (!existing.ScoringRulesMode.Valid || existing.ScoringRulesMode.String != *updatedScoringRulesMode) {
+			triggerRecomputation = true
+		}
+		if updatedCustomTables != nil && !jsonEqual(existing.CustomScoringTables, updatedCustomTables) {
+			triggerRecomputation = true
+		}
+		if clearCustomTables && len(existing.CustomScoringTables) > 0 && string(existing.CustomScoringTables) != "null" {
+			triggerRecomputation = true
 		}
 	}
 
@@ -348,10 +369,30 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 	}
 
 	if triggerRecomputation {
-		if err := recomputeEventPoints(ctx, p.ID); err != nil {
-			return nil, err
+		newMode := prevMode
+		if updatedScoringRulesMode != nil {
+			newMode = *updatedScoringRulesMode
 		}
-		if err := ApplyAutoDeferralsForEvent(ctx, p.ID, nil); err != nil {
+		var newCustom any = prevCustom
+		if clearCustomTables {
+			newCustom = nil
+		} else if updatedCustomTables != nil {
+			var nv any
+			if err := json.Unmarshal(updatedCustomTables, &nv); err == nil {
+				newCustom = nv
+			}
+		}
+
+		if IsAutoDeferEnabled(prevMode, prevCustom) && !IsAutoDeferEnabled(newMode, newCustom) {
+			if err := RevertAutoDeferralsOnDisable(ctx, p.ID, prevMode, prevCustom); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := ApplyAutoDeferralsForEvent(ctx, p.ID, nil); err != nil {
+				return nil, err
+			}
+		}
+		if err := recomputeEventPoints(ctx, p.ID); err != nil {
 			return nil, err
 		}
 	}
