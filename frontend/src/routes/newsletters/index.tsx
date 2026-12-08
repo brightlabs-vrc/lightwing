@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
-  PixelBadge,
   PixelCard,
   PixelContainer,
   PixelEmptyState,
@@ -14,6 +13,7 @@ import { listPublicNewsletters } from '../../lib/public-api'
 import { usePageHead } from '../../hooks/usePageHead'
 import { buildSeoMeta } from '../../lib/seo'
 import { formatLocalDateTime } from '../../lib/datetime'
+import { OrgAvatar } from '../../components/OrgAvatar'
 import { Pagination } from '../../components/Pagination'
 import { PixelSkeletonList } from '../../components/LoadingSkeleton'
 
@@ -113,9 +113,19 @@ function NewslettersFeedPage() {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <PixelBadge tone="cyan">{nl.organizationName}</PixelBadge>
-                      <span className="font-sans text-[11px] text-retro-muted">
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <OrgAvatar
+                          name={nl.organizationName}
+                          logo={nl.organizationLogo}
+                          size="md"
+                          className="group-hover:border-retro-primary transition-colors"
+                        />
+                        <span className="font-pixel text-[10px] text-retro-primary truncate">
+                          {nl.organizationName}
+                        </span>
+                      </div>
+                      <span className="font-sans text-[11px] text-retro-muted shrink-0">
                         {nl.publishedAt
                           ? formatLocalDateTime(nl.publishedAt)
                           : formatLocalDateTime(nl.createdAt)}

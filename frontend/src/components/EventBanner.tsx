@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 
 export interface EventBannerProps {
   id: string
@@ -10,6 +10,10 @@ export interface EventBannerProps {
   ownerLogo?: string | null
   /** 'hero' for homepage carousel backdrop, 'card' for event list cards */
   variant?: 'hero' | 'card'
+  /** Suppress internal top-right owner badge when parent renders it alongside navigation controls */
+  hideOwnerBadge?: boolean
+  /** Notifies parent when custom bannerUrl fails to load and falls back to generated banner */
+  onBannerImageError?: () => void
   className?: string
 }
 
@@ -98,9 +102,15 @@ export const EventBanner: React.FC<EventBannerProps> = ({
   ownerName,
   ownerLogo,
   variant = 'hero',
+  hideOwnerBadge = false,
+  onBannerImageError,
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [id, bannerUrl])
 
   const seed = useMemo(() => hashString(`${id}:${name}`), [id, name])
   const palette = useMemo(() => getPalette(classRestriction, tag), [classRestriction, tag])
@@ -143,7 +153,10 @@ export const EventBanner: React.FC<EventBannerProps> = ({
         <img
           src={bannerUrl!}
           alt={name}
-          onError={() => setImgFailed(true)}
+          onError={() => {
+            setImgFailed(true)
+            onBannerImageError?.()
+          }}
           className="w-full h-full object-cover"
         />
       ) : (
@@ -244,8 +257,8 @@ export const EventBanner: React.FC<EventBannerProps> = ({
       )}
 
       {/* Optional organizer logo watermark in top-right corner when generated */}
-      {!showBannerImg && ownerLogo && variant === 'hero' && (
-        <div className="absolute top-4 right-4 z-10 flex items-center gap-2 bg-black/45 backdrop-blur-xs border border-white/15 px-2.5 py-1.5 rounded">
+      {!hideOwnerBadge && !showBannerImg && ownerLogo && variant === 'hero' && (
+        <div className="absolute top-5 right-5 sm:top-6 sm:right-6 z-10 flex items-center gap-2 bg-black/50 backdrop-blur-xs border border-white/15 px-2.5 py-1.5 rounded">
           <img
             src={ownerLogo}
             alt={ownerName || initials}

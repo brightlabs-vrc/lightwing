@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -19,6 +19,7 @@ import { formatLocalDateTime } from '../lib/datetime'
 import { usePageHead } from '../hooks/usePageHead'
 import { buildSeoMeta } from '../lib/seo'
 import { EventBanner } from '../components/EventBanner'
+import { OrgAvatar } from '../components/OrgAvatar'
 import { PixelSkeletonInlineRows } from '../components/LoadingSkeleton'
 
 export const Route = createFileRoute('/')({
@@ -82,8 +83,9 @@ function selectFeaturedEvents(
 }
 
 const NEWS_PAGE_SIZE = 5
+export const CAROUSEL_INTERVAL_MS = 6000
 
-function HomePage() {
+export function HomePage() {
   usePageHead({
     title: 'Home',
     description: 'UmaKeiba — Competitive VR Racing events, seasonal standings, and community dispatches.',
@@ -93,7 +95,9 @@ function HomePage() {
   const currentYear = new Date().getUTCFullYear()
 
   const [slideIndex, setSlideIndex] = useState(0)
-  const [carouselPaused, setCarouselPaused] = useState(false)
+  const [carouselHovered, setCarouselHovered] = useState(false)
+  const [carouselStopped, setCarouselStopped] = useState(false)
+  const [failedBannerIds, setFailedBannerIds] = useState<Record<string, boolean>>({})
   const [newsPage, setNewsPage] = useState(1)
   const [lbSort, setLbSort] = useState<'rating' | 'points'>('rating')
 
@@ -153,16 +157,39 @@ function HomePage() {
 
   const slideCount = featured.length
   const safeSlideIndex = slideCount > 0 ? slideIndex % slideCount : 0
+  const isAutoAdvancing = slideCount > 1 && !carouselHovered && !carouselStopped
 
   useEffect(() => {
-    if (slideCount <= 1 || carouselPaused) return
+    if (!isAutoAdvancing) return
     const timer = setInterval(() => {
       setSlideIndex((prev) => (prev + 1) % slideCount)
-    }, 6000)
+    }, CAROUSEL_INTERVAL_MS)
     return () => clearInterval(timer)
-  }, [slideCount, carouselPaused])
+  }, [slideCount, isAutoAdvancing])
+
+  const handlePrevSlide = useCallback(() => {
+    if (slideCount <= 1) return
+    setCarouselStopped(true)
+    setSlideIndex((prev) => (prev - 1 + slideCount) % slideCount)
+  }, [slideCount])
+
+  const handleNextSlide = useCallback(() => {
+    if (slideCount <= 1) return
+    setCarouselStopped(true)
+    setSlideIndex((prev) => (prev + 1) % slideCount)
+  }, [slideCount])
+
+  const handleSelectSlide = useCallback((idx: number) => {
+    setCarouselStopped(true)
+    setSlideIndex(idx)
+  }, [])
 
   const activeSlide = featured[safeSlideIndex] ?? null
+  const showHeroAuthorBadge = Boolean(
+    activeSlide &&
+      activeSlide.ownerLogo &&
+      (!activeSlide.bannerUrl || failedBannerIds[activeSlide.id]),
+  )
 
   const newsletters = newslettersData?.newsletters ?? []
   const newslettersTotal = newslettersData?.total ?? 0
@@ -177,8 +204,18 @@ function HomePage() {
         {/* Featured Event Hero Carousel */}
         <div
           className="lg:col-span-7 xl:col-span-8 flex flex-col"
-          onMouseEnter={() => setCarouselPaused(true)}
-          onMouseLeave={() => setCarouselPaused(false)}
+          onMouseEnter={() => setCarouselHovered(true)}
+          onMouseLeave={() => setCarouselHovered(false)}
+          onKeyDown={(e) => {
+            if (slideCount <= 1) return
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault()
+              handlePrevSlide()
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault()
+              handleNextSlide()
+            }
+          }}
         >
           <div className="relative w-full min-h-[340px] sm:min-h-[400px] lg:h-full rounded overflow-hidden border-2 border-retro-border-strong bg-retro-surface shadow-md flex flex-col justify-end">
             {loadingEvents ? (
@@ -188,7 +225,7 @@ function HomePage() {
             ) : activeSlide ? (
               <>
                 {/* Backdrop image or deterministic generated banner */}
-                <div className="absolute inset-0">
+                <div key={`backdrop-${activeSlide.id}`} className="absolute inset-0 hero-slide-enter">
                   <EventBanner
                     id={activeSlide.id}
                     name={activeSlide.name}
@@ -198,12 +235,18 @@ function HomePage() {
                     ownerName={activeSlide.ownerName}
                     ownerLogo={activeSlide.ownerLogo}
                     variant="hero"
+                    hideOwnerBadge
+                    onBannerImageError={() =>
+                      setFailedBannerIds((prev) =>
+                        prev[activeSlide.id] ? prev : { ...prev, [activeSlide.id]: true },
+                      )
+                    }
                   />
                   {/* Scrim gradient for readable typography */}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
                 </div>
 
-                {/* Top badges */}
+                {/* Top badges, repositioned author badge, and carousel navigation */}
                 <div className="relative z-10 p-5 sm:p-6 pb-0 flex items-center justify-between gap-2 flex-wrap mb-auto">
                   <div className="flex items-center gap-2 flex-wrap">
                     <PixelBadge
@@ -231,32 +274,58 @@ function HomePage() {
                     )}
                   </div>
 
-                  {slideCount > 1 && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label="Previous featured event"
-                        onClick={() =>
-                          setSlideIndex((prev) => (prev - 1 + slideCount) % slideCount)
-                        }
-                        className="w-8 h-8 rounded bg-black/60 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <i className="hn hn-angle-left text-sm" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Next featured event"
-                        onClick={() => setSlideIndex((prev) => (prev + 1) % slideCount)}
-                        className="w-8 h-8 rounded bg-black/60 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <i className="hn hn-angle-right text-sm" aria-hidden="true" />
-                      </button>
+                  {(showHeroAuthorBadge || slideCount > 1) && (
+                    <div className="flex items-center gap-2 ml-auto shrink-0">
+                      {showHeroAuthorBadge && activeSlide.ownerLogo && (
+                        <div
+                          data-testid="hero-author-badge"
+                          className="flex items-center gap-2 h-8 px-2.5 rounded bg-black/55 backdrop-blur-xs border border-white/15 max-w-[180px] sm:max-w-[220px]"
+                        >
+                          <img
+                            src={activeSlide.ownerLogo}
+                            alt={activeSlide.ownerName || activeSlide.name}
+                            className="w-5 h-5 rounded object-cover shrink-0"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none'
+                            }}
+                          />
+                          {activeSlide.ownerName && (
+                            <span className="font-pixel text-[10px] text-white/90 tracking-wide uppercase truncate">
+                              {activeSlide.ownerName}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {slideCount > 1 && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            aria-label="Previous featured event"
+                            onClick={handlePrevSlide}
+                            className="w-8 h-8 rounded bg-black/60 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <i className="hn hn-angle-left text-sm" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Next featured event"
+                            onClick={handleNextSlide}
+                            className="w-8 h-8 rounded bg-black/60 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <i className="hn hn-angle-right text-sm" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
 
                 {/* Bottom content overlay */}
-                <div className="relative z-10 p-5 sm:p-6 pt-12 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div
+                  key={`content-${activeSlide.id}`}
+                  className="relative z-10 p-5 sm:p-6 pt-12 flex flex-col sm:flex-row sm:items-end justify-between gap-4 hero-slide-enter"
+                >
                   <div className="min-w-0 max-w-xl">
                     {activeSlide.ownerName && (
                       <div className="font-pixel text-[11px] text-emerald-300 tracking-wider uppercase mb-1">
@@ -288,19 +357,32 @@ function HomePage() {
                 {/* Slide indicators */}
                 {slideCount > 1 && (
                   <div className="relative z-10 px-6 pb-4 flex items-center gap-2">
-                    {featured.map((slide, idx) => (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        aria-label={`Go to slide ${idx + 1}: ${slide.name}`}
-                        onClick={() => setSlideIndex(idx)}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
-                          idx === safeSlideIndex
-                            ? 'w-7 bg-emerald-400'
-                            : 'w-2 bg-white/40 hover:bg-white/70'
-                        }`}
-                      />
-                    ))}
+                    {featured.map((slide, idx) => {
+                      const isActive = idx === safeSlideIndex
+                      return (
+                        <button
+                          key={slide.id}
+                          type="button"
+                          aria-label={`Go to slide ${idx + 1}: ${slide.name}`}
+                          aria-current={isActive ? 'true' : undefined}
+                          onClick={() => handleSelectSlide(idx)}
+                          className={`h-2 rounded-full transition-all cursor-pointer overflow-hidden ${
+                            isActive
+                              ? 'w-8 bg-white/30'
+                              : 'w-2 bg-white/40 hover:bg-white/70'
+                          }`}
+                        >
+                          {isActive && (
+                            <span
+                              key={isAutoAdvancing ? `${slide.id}-progress` : `${slide.id}-static`}
+                              className={`block h-full w-full rounded-full bg-emerald-400 ${
+                                isAutoAdvancing ? 'hero-slide-progress' : ''
+                              }`}
+                            />
+                          )}
+                        </button>
+                      )
+                    })}
                   </div>
                 )}
               </>
@@ -474,10 +556,13 @@ function HomePage() {
       </div>
 
       {/* BOTTOM ROW: Latest Newsletters Card (left) + Top Racers Preview Card (right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6 items-stretch">
+      <div
+        data-testid="home-bottom-grid"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6 items-start"
+      >
         {/* Latest Newsletters Card */}
-        <div className="lg:col-span-7 flex flex-col">
-          <PixelCard className="h-full bg-retro-surface border-2 border-retro-border-strong flex flex-col justify-between">
+        <div className="lg:col-span-7">
+          <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
             <div>
               <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap pb-3 border-b-2 border-retro-border">
                 <div>
@@ -504,33 +589,38 @@ function HomePage() {
                   />
                 </div>
               ) : (
-                <div className="divide-y divide-retro-border">
+                <div data-testid="home-news-list" className="divide-y divide-retro-border">
                   {newsletters.map((nl) => (
                     <Link
                       key={nl.id}
                       to="/newsletters/$newsletterId"
                       params={{ newsletterId: nl.id }}
-                      className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-3 py-3.5 hover:bg-retro-bg/60 -mx-2 px-2 rounded transition-colors group"
+                      className="flex items-start gap-3.5 py-3.5 hover:bg-retro-bg/60 -mx-2 px-2 rounded transition-colors group"
                     >
-                      <div className="flex items-start gap-3 min-w-0">
-                        <i className="hn hn-star-solid text-sm text-retro-primary shrink-0 mt-1" aria-hidden="true" />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-sans text-sm font-semibold text-retro-text group-hover:text-retro-primary transition-colors">
-                              {nl.title}
-                            </span>
-                            <PixelBadge tone="cyan">{nl.organizationName}</PixelBadge>
-                          </div>
-                          {nl.summary && (
-                            <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-1">
-                              {nl.summary}
-                            </p>
-                          )}
+                      <OrgAvatar
+                        name={nl.organizationName}
+                        logo={nl.organizationLogo}
+                        size="lg"
+                        className="mt-0.5 group-hover:border-retro-primary transition-colors"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-pixel text-[10px] sm:text-[11px] text-retro-primary tracking-wide truncate">
+                            {nl.organizationName}
+                          </span>
+                          <span className="shrink-0 font-sans text-[11px] text-retro-muted whitespace-nowrap">
+                            {formatLocalDateTime(nl.publishedAt || nl.createdAt)}
+                          </span>
                         </div>
+                        <div className="font-sans text-sm font-bold text-retro-text group-hover:text-retro-primary transition-colors leading-snug mt-1">
+                          {nl.title}
+                        </div>
+                        {nl.summary && (
+                          <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2 leading-relaxed">
+                            {nl.summary}
+                          </p>
+                        )}
                       </div>
-                      <span className="shrink-0 font-sans text-[11px] text-retro-muted whitespace-nowrap pl-7 sm:pl-0 sm:mt-0.5">
-                        {formatLocalDateTime(nl.publishedAt || nl.createdAt)}
-                      </span>
                     </Link>
                   ))}
                 </div>
@@ -567,8 +657,11 @@ function HomePage() {
         </div>
 
         {/* Top Racers / Season Leaderboard Preview Card */}
-        <div className="lg:col-span-5 flex flex-col">
-          <PixelCard className="h-full bg-retro-surface border-2 border-retro-border-strong flex flex-col justify-between">
+        <div className="lg:col-span-5">
+          <PixelCard
+            data-testid="home-leaderboard-card"
+            className="bg-retro-surface border-2 border-retro-border-strong"
+          >
             <div>
               <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap pb-3 border-b-2 border-retro-border">
                 <div>
