@@ -212,6 +212,23 @@ describe('HomePage', () => {
     expect(newsList.querySelector('.hn-star-solid')).toBeNull()
   })
 
+  it('cross-fades between mounted slide layers using opacity transitions', async () => {
+    renderHome()
+    await flushQueries()
+
+    const slide0 = screen.getByTestId('hero-slide-backdrop-0')
+    const slide1 = screen.getByTestId('hero-slide-backdrop-1')
+
+    expect(slide0.className).toContain('transition-opacity')
+    expect(slide0.className).toContain('opacity-100')
+    expect(slide1.className).toContain('opacity-0')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next featured event' }))
+
+    expect(slide0.className).toContain('opacity-0')
+    expect(slide1.className).toContain('opacity-100')
+  })
+
   it('uses items-start on the bottom grid so the leaderboard card does not stretch to create excess whitespace', async () => {
     renderHome()
     await flushQueries()

@@ -217,61 +217,89 @@ export function HomePage() {
             }
           }}
         >
-          <div className="relative w-full min-h-[340px] sm:min-h-[400px] lg:h-full rounded overflow-hidden border-2 border-retro-border-strong bg-retro-surface shadow-md flex flex-col justify-end">
+          <div className="relative w-full min-h-[340px] sm:min-h-[400px] lg:h-full rounded overflow-hidden border-2 border-retro-border-strong bg-[#0f172a] shadow-md flex flex-col justify-end">
             {loadingEvents ? (
               <div className="absolute inset-0 bg-retro-surface animate-pulse flex items-center justify-center">
                 <span className="font-pixel text-xs text-retro-muted">LOADING FEATURED EVENTS...</span>
               </div>
             ) : activeSlide ? (
               <>
-                {/* Backdrop image or deterministic generated banner */}
-                <div key={`backdrop-${activeSlide.id}`} className="absolute inset-0 hero-slide-enter">
-                  <EventBanner
-                    id={activeSlide.id}
-                    name={activeSlide.name}
-                    bannerUrl={activeSlide.bannerUrl}
-                    classRestriction={activeSlide.classRestriction}
-                    tag={activeSlide.tag}
-                    ownerName={activeSlide.ownerName}
-                    ownerLogo={activeSlide.ownerLogo}
-                    variant="hero"
-                    hideOwnerBadge
-                    onBannerImageError={() =>
-                      setFailedBannerIds((prev) =>
-                        prev[activeSlide.id] ? prev : { ...prev, [activeSlide.id]: true },
-                      )
-                    }
-                  />
+                {/* Cross-fading backdrop stack */}
+                <div className="absolute inset-0">
+                  {featured.map((slide, idx) => {
+                    const isActive = idx === safeSlideIndex
+                    return (
+                      <div
+                        key={slide.id}
+                        data-testid={`hero-slide-backdrop-${idx}`}
+                        data-active={isActive ? 'true' : 'false'}
+                        aria-hidden={!isActive}
+                        className={`absolute inset-0 transition-opacity duration-500 ease-in-out motion-reduce:transition-none ${
+                          isActive ? 'opacity-100 z-[1]' : 'opacity-0 z-0 pointer-events-none'
+                        }`}
+                      >
+                        <EventBanner
+                          id={slide.id}
+                          name={slide.name}
+                          bannerUrl={slide.bannerUrl}
+                          classRestriction={slide.classRestriction}
+                          tag={slide.tag}
+                          ownerName={slide.ownerName}
+                          ownerLogo={slide.ownerLogo}
+                          variant="hero"
+                          hideOwnerBadge
+                          onBannerImageError={() =>
+                            setFailedBannerIds((prev) =>
+                              prev[slide.id] ? prev : { ...prev, [slide.id]: true },
+                            )
+                          }
+                        />
+                      </div>
+                    )
+                  })}
                   {/* Scrim gradient for readable typography */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
+                  <div className="absolute inset-0 z-[2] bg-gradient-to-t from-black/90 via-black/45 to-black/15 pointer-events-none" />
                 </div>
 
                 {/* Top badges, repositioned author badge, and carousel navigation */}
                 <div className="relative z-10 p-5 sm:p-6 pb-0 flex items-center justify-between gap-2 flex-wrap mb-auto">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <PixelBadge
-                      tone={
-                        activeSlide.status === 'ONGOING'
-                          ? 'green'
-                          : activeSlide.status === 'PENDING'
-                            ? 'cyan'
-                            : 'pink'
-                      }
-                    >
-                      {activeSlide.status === 'ONGOING'
-                        ? 'LIVE NOW'
-                        : activeSlide.status === 'PENDING'
-                          ? 'UPCOMING'
-                          : 'RECENT EVENT'}
-                    </PixelBadge>
-                    <PixelBadge tone={activeSlide.tag === 'OFFICIAL' ? 'purple' : 'cyan'}>
-                      {activeSlide.tag || 'COMMUNITY'}
-                    </PixelBadge>
-                    {formatClassBadge(activeSlide.classRestriction) && (
-                      <PixelBadge tone="gold">
-                        {formatClassBadge(activeSlide.classRestriction)}
-                      </PixelBadge>
-                    )}
+                  <div className="grid">
+                    {featured.map((slide, idx) => {
+                      const isActive = idx === safeSlideIndex
+                      return (
+                        <div
+                          key={slide.id}
+                          aria-hidden={!isActive}
+                          className={`col-start-1 row-start-1 flex items-center gap-2 flex-wrap transition-opacity duration-500 ease-in-out motion-reduce:transition-none ${
+                            isActive ? 'opacity-100 z-[1]' : 'opacity-0 z-0 pointer-events-none'
+                          }`}
+                        >
+                          <PixelBadge
+                            tone={
+                              slide.status === 'ONGOING'
+                                ? 'green'
+                                : slide.status === 'PENDING'
+                                  ? 'cyan'
+                                  : 'pink'
+                            }
+                          >
+                            {slide.status === 'ONGOING'
+                              ? 'LIVE NOW'
+                              : slide.status === 'PENDING'
+                                ? 'UPCOMING'
+                                : 'RECENT EVENT'}
+                          </PixelBadge>
+                          <PixelBadge tone={slide.tag === 'OFFICIAL' ? 'purple' : 'cyan'}>
+                            {slide.tag || 'COMMUNITY'}
+                          </PixelBadge>
+                          {formatClassBadge(slide.classRestriction) && (
+                            <PixelBadge tone="gold">
+                              {formatClassBadge(slide.classRestriction)}
+                            </PixelBadge>
+                          )}
+                        </div>
+                      )
+                    })}
                   </div>
 
                   {(showHeroAuthorBadge || slideCount > 1) && (
@@ -279,7 +307,7 @@ export function HomePage() {
                       {showHeroAuthorBadge && activeSlide.ownerLogo && (
                         <div
                           data-testid="hero-author-badge"
-                          className="flex items-center gap-2 h-8 px-2.5 rounded bg-black/55 backdrop-blur-xs border border-white/15 max-w-[180px] sm:max-w-[220px]"
+                          className="flex items-center gap-2 h-8 px-2.5 rounded bg-black/55 backdrop-blur-xs border border-white/15 max-w-[180px] sm:max-w-[220px] transition-opacity duration-500 ease-in-out"
                         >
                           <img
                             src={activeSlide.ownerLogo}
@@ -321,37 +349,57 @@ export function HomePage() {
                   )}
                 </div>
 
-                {/* Bottom content overlay */}
-                <div
-                  key={`content-${activeSlide.id}`}
-                  className="relative z-10 p-5 sm:p-6 pt-12 flex flex-col sm:flex-row sm:items-end justify-between gap-4 hero-slide-enter"
-                >
-                  <div className="min-w-0 max-w-xl">
-                    {activeSlide.ownerName && (
-                      <div className="font-pixel text-[11px] text-emerald-300 tracking-wider uppercase mb-1">
-                        {activeSlide.ownerName}
-                        {activeSlide.scheduledAt
-                          ? ` • ${formatLocalDateTime(activeSlide.scheduledAt)}`
-                          : ''}
-                      </div>
-                    )}
-                    <h1 className="font-pixel text-2xl sm:text-3xl font-bold text-white tracking-wide leading-tight drop-shadow">
-                      {activeSlide.name}
-                    </h1>
-                    {activeSlide.description && (
-                      <p className="font-sans text-sm text-gray-200 mt-2 line-clamp-2 leading-relaxed">
-                        {activeSlide.description}
-                      </p>
-                    )}
-                  </div>
+                {/* Bottom content overlay with cross-fade */}
+                <div className="relative z-10 p-5 sm:p-6 pt-12 grid">
+                  {featured.map((slide, idx) => {
+                    const isActive = idx === safeSlideIndex
+                    return (
+                      <div
+                        key={slide.id}
+                        aria-hidden={!isActive}
+                        className={`col-start-1 row-start-1 flex flex-col sm:flex-row sm:items-end justify-between gap-4 transition-opacity duration-500 ease-in-out motion-reduce:transition-none ${
+                          isActive ? 'opacity-100 z-[1]' : 'opacity-0 z-0 pointer-events-none'
+                        }`}
+                      >
+                        <div className="min-w-0 max-w-xl">
+                          {slide.ownerName && (
+                            <div className="font-pixel text-[11px] text-emerald-300 tracking-wider uppercase mb-1">
+                              {slide.ownerName}
+                              {slide.scheduledAt
+                                ? ` • ${formatLocalDateTime(slide.scheduledAt)}`
+                                : ''}
+                            </div>
+                          )}
+                          {isActive ? (
+                            <h1 className="font-pixel text-2xl sm:text-3xl font-bold text-white tracking-wide leading-tight drop-shadow">
+                              {slide.name}
+                            </h1>
+                          ) : (
+                            <div className="font-pixel text-2xl sm:text-3xl font-bold text-white tracking-wide leading-tight drop-shadow">
+                              {slide.name}
+                            </div>
+                          )}
+                          {slide.description && (
+                            <p className="font-sans text-sm text-gray-200 mt-2 line-clamp-2 leading-relaxed">
+                              {slide.description}
+                            </p>
+                          )}
+                        </div>
 
-                  <div className="shrink-0 flex flex-col items-start sm:items-end gap-3">
-                    <PixelButton asChild variant="solid" tone="green" size="md">
-                      <Link to="/events/$eventId" params={{ eventId: activeSlide.id }}>
-                        VIEW EVENT DETAILS
-                      </Link>
-                    </PixelButton>
-                  </div>
+                        <div className="shrink-0 flex flex-col items-start sm:items-end gap-3">
+                          <PixelButton asChild variant="solid" tone="green" size="md">
+                            <Link
+                              to="/events/$eventId"
+                              params={{ eventId: slide.id }}
+                              tabIndex={isActive ? undefined : -1}
+                            >
+                              VIEW EVENT DETAILS
+                            </Link>
+                          </PixelButton>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
 
                 {/* Slide indicators */}
