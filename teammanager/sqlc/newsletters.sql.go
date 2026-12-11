@@ -11,13 +11,59 @@ import (
 	"time"
 )
 
+const countAdminNewsletters = `-- name: CountAdminNewsletters :one
+SELECT COUNT(*)
+FROM "organization_newsletter" n
+LEFT JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "team" t ON t.id = n."teamId"
+JOIN "user" u ON u.id = n."authorId"
+WHERE ($1::text = '' OR n.status = $1::text)
+  AND (
+    $2::text = ''
+    OR ($2::text = 'TEAM' AND n."teamId" IS NOT NULL)
+    OR ($2::text = 'ORGANIZATION' AND n."organizationId" IS NOT NULL)
+  )
+  AND (
+    $3::text = ''
+    OR n."organizationId" = $3::text
+    OR n."teamId" = $3::text
+  )
+  AND (
+    $4::text = ''
+    OR n.title ILIKE '%' || $4::text || '%'
+    OR COALESCE(n.summary, '') ILIKE '%' || $4::text || '%'
+    OR COALESCE(o.name, t.name, '') ILIKE '%' || $4::text || '%'
+    OR u.name ILIKE '%' || $4::text || '%'
+    OR COALESCE(u."vrchatUsername", '') ILIKE '%' || $4::text || '%'
+  )
+`
+
+type CountAdminNewslettersParams struct {
+	Status    string
+	OwnerType string
+	OwnerID   string
+	Search    string
+}
+
+func (q *Queries) CountAdminNewsletters(ctx context.Context, arg CountAdminNewslettersParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAdminNewsletters,
+		arg.Status,
+		arg.OwnerType,
+		arg.OwnerID,
+		arg.Search,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOrgNewsletters = `-- name: CountOrgNewsletters :one
 SELECT COUNT(*)
 FROM "organization_newsletter"
-WHERE "organizationId" = $1
+WHERE "organizationId" = $1 OR "teamId" = $1
 `
 
-func (q *Queries) CountOrgNewsletters(ctx context.Context, organizationid string) (int64, error) {
+func (q *Queries) CountOrgNewsletters(ctx context.Context, organizationid sql.NullString) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countOrgNewsletters, organizationid)
 	var count int64
 	err := row.Scan(&count)
@@ -27,14 +73,19 @@ func (q *Queries) CountOrgNewsletters(ctx context.Context, organizationid string
 const countPublishedNewsletters = `-- name: CountPublishedNewsletters :one
 SELECT COUNT(*)
 FROM "organization_newsletter" n
-JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "team" t ON t.id = n."teamId"
 WHERE n.status = 'PUBLISHED'
-  AND ($1::text = '' OR n."organizationId" = $1::text)
+  AND (
+    $1::text = ''
+    OR n."organizationId" = $1::text
+    OR n."teamId" = $1::text
+  )
   AND (
     $2::text = ''
     OR n.title ILIKE '%' || $2::text || '%'
     OR COALESCE(n.summary, '') ILIKE '%' || $2::text || '%'
-    OR o.name ILIKE '%' || $2::text || '%'
+    OR COALESCE(o.name, t.name, '') ILIKE '%' || $2::text || '%'
   )
 `
 
@@ -51,18 +102,20 @@ func (q *Queries) CountPublishedNewsletters(ctx context.Context, arg CountPublis
 }
 
 const createNewsletter = `-- name: CreateNewsletter :one
+
 INSERT INTO "organization_newsletter" (
-    id, "organizationId", "authorId", title, slug, summary, "thumbnailUrl", content, status, "publishedAt", "createdAt", "updatedAt"
+    id, "organizationId", "teamId", "authorId", title, slug, summary, "thumbnailUrl", content, status, "publishedAt", "createdAt", "updatedAt"
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
 )
 RETURNING id
 `
 
 type CreateNewsletterParams struct {
 	ID             string
-	OrganizationId string
+	OrganizationId sql.NullString
+	TeamId         sql.NullString
 	AuthorId       string
 	Title          string
 	Slug           string
@@ -73,10 +126,12 @@ type CreateNewsletterParams struct {
 	PublishedAt    sql.NullTime
 }
 
+// Organization & Team Newsletters
 func (q *Queries) CreateNewsletter(ctx context.Context, arg CreateNewsletterParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, createNewsletter,
 		arg.ID,
 		arg.OrganizationId,
+		arg.TeamId,
 		arg.AuthorId,
 		arg.Title,
 		arg.Slug,
@@ -102,19 +157,27 @@ func (q *Queries) DeleteNewsletter(ctx context.Context, id string) error {
 
 const getNewsletterByID = `-- name: GetNewsletterByID :one
 SELECT
-    n.id, n."organizationId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
-    n.content, n.status, n."publishedAt", n."createdAt", n."updatedAt",
-    o.name AS org_name, o.slug AS org_slug, o.logo AS org_logo,
-    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image
+    n.id, n."organizationId", n."teamId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
+    n.content, n.status, n."publishedAt", n."editedAt", n."editedByUserId", n."createdAt", n."updatedAt",
+    COALESCE(o.id, t.id, '')::text AS owner_id,
+    COALESCE(o.name, t.name, '')::text AS owner_name,
+    COALESCE(o.slug, t.slug, '')::text AS owner_slug,
+    COALESCE(o.logo, t.logo) AS owner_logo,
+    (CASE WHEN n."teamId" IS NOT NULL THEN 'TEAM' ELSE 'ORGANIZATION' END)::text AS owner_type,
+    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image,
+    eu.name AS editor_name, eu."vrchatUsername" AS editor_vrc, eu.slug AS editor_slug
 FROM "organization_newsletter" n
-JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "team" t ON t.id = n."teamId"
 JOIN "user" u ON u.id = n."authorId"
+LEFT JOIN "user" eu ON eu.id = n."editedByUserId"
 WHERE n.id = $1
 `
 
 type GetNewsletterByIDRow struct {
 	ID             string
-	OrganizationId string
+	OrganizationId sql.NullString
+	TeamId         sql.NullString
 	AuthorId       string
 	Title          string
 	Slug           string
@@ -123,15 +186,22 @@ type GetNewsletterByIDRow struct {
 	Content        string
 	Status         string
 	PublishedAt    sql.NullTime
+	EditedAt       sql.NullTime
+	EditedByUserId sql.NullString
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
-	OrgName        string
-	OrgSlug        string
-	OrgLogo        sql.NullString
+	OwnerID        string
+	OwnerName      string
+	OwnerSlug      string
+	OwnerLogo      sql.NullString
+	OwnerType      string
 	AuthorName     string
 	AuthorVrc      sql.NullString
 	AuthorSlug     sql.NullString
 	AuthorImage    sql.NullString
+	EditorName     sql.NullString
+	EditorVrc      sql.NullString
+	EditorSlug     sql.NullString
 }
 
 func (q *Queries) GetNewsletterByID(ctx context.Context, id string) (GetNewsletterByIDRow, error) {
@@ -140,6 +210,7 @@ func (q *Queries) GetNewsletterByID(ctx context.Context, id string) (GetNewslett
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationId,
+		&i.TeamId,
 		&i.AuthorId,
 		&i.Title,
 		&i.Slug,
@@ -148,35 +219,50 @@ func (q *Queries) GetNewsletterByID(ctx context.Context, id string) (GetNewslett
 		&i.Content,
 		&i.Status,
 		&i.PublishedAt,
+		&i.EditedAt,
+		&i.EditedByUserId,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.OrgName,
-		&i.OrgSlug,
-		&i.OrgLogo,
+		&i.OwnerID,
+		&i.OwnerName,
+		&i.OwnerSlug,
+		&i.OwnerLogo,
+		&i.OwnerType,
 		&i.AuthorName,
 		&i.AuthorVrc,
 		&i.AuthorSlug,
 		&i.AuthorImage,
+		&i.EditorName,
+		&i.EditorVrc,
+		&i.EditorSlug,
 	)
 	return i, err
 }
 
 const getPublishedNewsletterByIDOrSlug = `-- name: GetPublishedNewsletterByIDOrSlug :one
 SELECT
-    n.id, n."organizationId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
-    n.content, n.status, n."publishedAt", n."createdAt", n."updatedAt",
-    o.name AS org_name, o.slug AS org_slug, o.logo AS org_logo,
-    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image
+    n.id, n."organizationId", n."teamId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
+    n.content, n.status, n."publishedAt", n."editedAt", n."editedByUserId", n."createdAt", n."updatedAt",
+    COALESCE(o.id, t.id, '')::text AS owner_id,
+    COALESCE(o.name, t.name, '')::text AS owner_name,
+    COALESCE(o.slug, t.slug, '')::text AS owner_slug,
+    COALESCE(o.logo, t.logo) AS owner_logo,
+    (CASE WHEN n."teamId" IS NOT NULL THEN 'TEAM' ELSE 'ORGANIZATION' END)::text AS owner_type,
+    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image,
+    eu.name AS editor_name, eu."vrchatUsername" AS editor_vrc, eu.slug AS editor_slug
 FROM "organization_newsletter" n
-JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "team" t ON t.id = n."teamId"
 JOIN "user" u ON u.id = n."authorId"
+LEFT JOIN "user" eu ON eu.id = n."editedByUserId"
 WHERE n.status = 'PUBLISHED' AND (n.id = $1 OR n.slug = $1)
 LIMIT 1
 `
 
 type GetPublishedNewsletterByIDOrSlugRow struct {
 	ID             string
-	OrganizationId string
+	OrganizationId sql.NullString
+	TeamId         sql.NullString
 	AuthorId       string
 	Title          string
 	Slug           string
@@ -185,15 +271,22 @@ type GetPublishedNewsletterByIDOrSlugRow struct {
 	Content        string
 	Status         string
 	PublishedAt    sql.NullTime
+	EditedAt       sql.NullTime
+	EditedByUserId sql.NullString
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
-	OrgName        string
-	OrgSlug        string
-	OrgLogo        sql.NullString
+	OwnerID        string
+	OwnerName      string
+	OwnerSlug      string
+	OwnerLogo      sql.NullString
+	OwnerType      string
 	AuthorName     string
 	AuthorVrc      sql.NullString
 	AuthorSlug     sql.NullString
 	AuthorImage    sql.NullString
+	EditorName     sql.NullString
+	EditorVrc      sql.NullString
+	EditorSlug     sql.NullString
 }
 
 func (q *Queries) GetPublishedNewsletterByIDOrSlug(ctx context.Context, id string) (GetPublishedNewsletterByIDOrSlugRow, error) {
@@ -202,6 +295,7 @@ func (q *Queries) GetPublishedNewsletterByIDOrSlug(ctx context.Context, id strin
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationId,
+		&i.TeamId,
 		&i.AuthorId,
 		&i.Title,
 		&i.Slug,
@@ -210,42 +304,78 @@ func (q *Queries) GetPublishedNewsletterByIDOrSlug(ctx context.Context, id strin
 		&i.Content,
 		&i.Status,
 		&i.PublishedAt,
+		&i.EditedAt,
+		&i.EditedByUserId,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.OrgName,
-		&i.OrgSlug,
-		&i.OrgLogo,
+		&i.OwnerID,
+		&i.OwnerName,
+		&i.OwnerSlug,
+		&i.OwnerLogo,
+		&i.OwnerType,
 		&i.AuthorName,
 		&i.AuthorVrc,
 		&i.AuthorSlug,
 		&i.AuthorImage,
+		&i.EditorName,
+		&i.EditorVrc,
+		&i.EditorSlug,
 	)
 	return i, err
 }
 
-const listOrgNewsletters = `-- name: ListOrgNewsletters :many
+const listAdminNewsletters = `-- name: ListAdminNewsletters :many
 SELECT
-    n.id, n."organizationId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
-    n.content, n.status, n."publishedAt", n."createdAt", n."updatedAt",
-    o.name AS org_name, o.slug AS org_slug, o.logo AS org_logo,
-    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image
+    n.id, n."organizationId", n."teamId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
+    n.content, n.status, n."publishedAt", n."editedAt", n."editedByUserId", n."createdAt", n."updatedAt",
+    COALESCE(o.id, t.id, '')::text AS owner_id,
+    COALESCE(o.name, t.name, '')::text AS owner_name,
+    COALESCE(o.slug, t.slug, '')::text AS owner_slug,
+    COALESCE(o.logo, t.logo) AS owner_logo,
+    (CASE WHEN n."teamId" IS NOT NULL THEN 'TEAM' ELSE 'ORGANIZATION' END)::text AS owner_type,
+    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image,
+    eu.name AS editor_name, eu."vrchatUsername" AS editor_vrc, eu.slug AS editor_slug
 FROM "organization_newsletter" n
-JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "team" t ON t.id = n."teamId"
 JOIN "user" u ON u.id = n."authorId"
-WHERE n."organizationId" = $1
+LEFT JOIN "user" eu ON eu.id = n."editedByUserId"
+WHERE ($1::text = '' OR n.status = $1::text)
+  AND (
+    $2::text = ''
+    OR ($2::text = 'TEAM' AND n."teamId" IS NOT NULL)
+    OR ($2::text = 'ORGANIZATION' AND n."organizationId" IS NOT NULL)
+  )
+  AND (
+    $3::text = ''
+    OR n."organizationId" = $3::text
+    OR n."teamId" = $3::text
+  )
+  AND (
+    $4::text = ''
+    OR n.title ILIKE '%' || $4::text || '%'
+    OR COALESCE(n.summary, '') ILIKE '%' || $4::text || '%'
+    OR COALESCE(o.name, t.name, '') ILIKE '%' || $4::text || '%'
+    OR u.name ILIKE '%' || $4::text || '%'
+    OR COALESCE(u."vrchatUsername", '') ILIKE '%' || $4::text || '%'
+  )
 ORDER BY n."updatedAt" DESC, n."createdAt" DESC
-LIMIT $2::int OFFSET $3::int
+LIMIT $6::int OFFSET $5::int
 `
 
-type ListOrgNewslettersParams struct {
-	OrganizationID string
-	LimitVal       int32
-	OffsetVal      int32
+type ListAdminNewslettersParams struct {
+	Status    string
+	OwnerType string
+	OwnerID   string
+	Search    string
+	OffsetVal int32
+	LimitVal  int32
 }
 
-type ListOrgNewslettersRow struct {
+type ListAdminNewslettersRow struct {
 	ID             string
-	OrganizationId string
+	OrganizationId sql.NullString
+	TeamId         sql.NullString
 	AuthorId       string
 	Title          string
 	Slug           string
@@ -254,19 +384,142 @@ type ListOrgNewslettersRow struct {
 	Content        string
 	Status         string
 	PublishedAt    sql.NullTime
+	EditedAt       sql.NullTime
+	EditedByUserId sql.NullString
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
-	OrgName        string
-	OrgSlug        string
-	OrgLogo        sql.NullString
+	OwnerID        string
+	OwnerName      string
+	OwnerSlug      string
+	OwnerLogo      sql.NullString
+	OwnerType      string
 	AuthorName     string
 	AuthorVrc      sql.NullString
 	AuthorSlug     sql.NullString
 	AuthorImage    sql.NullString
+	EditorName     sql.NullString
+	EditorVrc      sql.NullString
+	EditorSlug     sql.NullString
+}
+
+func (q *Queries) ListAdminNewsletters(ctx context.Context, arg ListAdminNewslettersParams) ([]ListAdminNewslettersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAdminNewsletters,
+		arg.Status,
+		arg.OwnerType,
+		arg.OwnerID,
+		arg.Search,
+		arg.OffsetVal,
+		arg.LimitVal,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminNewslettersRow
+	for rows.Next() {
+		var i ListAdminNewslettersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationId,
+			&i.TeamId,
+			&i.AuthorId,
+			&i.Title,
+			&i.Slug,
+			&i.Summary,
+			&i.ThumbnailUrl,
+			&i.Content,
+			&i.Status,
+			&i.PublishedAt,
+			&i.EditedAt,
+			&i.EditedByUserId,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerSlug,
+			&i.OwnerLogo,
+			&i.OwnerType,
+			&i.AuthorName,
+			&i.AuthorVrc,
+			&i.AuthorSlug,
+			&i.AuthorImage,
+			&i.EditorName,
+			&i.EditorVrc,
+			&i.EditorSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrgNewsletters = `-- name: ListOrgNewsletters :many
+SELECT
+    n.id, n."organizationId", n."teamId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
+    n.content, n.status, n."publishedAt", n."editedAt", n."editedByUserId", n."createdAt", n."updatedAt",
+    COALESCE(o.id, t.id, '')::text AS owner_id,
+    COALESCE(o.name, t.name, '')::text AS owner_name,
+    COALESCE(o.slug, t.slug, '')::text AS owner_slug,
+    COALESCE(o.logo, t.logo) AS owner_logo,
+    (CASE WHEN n."teamId" IS NOT NULL THEN 'TEAM' ELSE 'ORGANIZATION' END)::text AS owner_type,
+    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image,
+    eu.name AS editor_name, eu."vrchatUsername" AS editor_vrc, eu.slug AS editor_slug
+FROM "organization_newsletter" n
+LEFT JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "team" t ON t.id = n."teamId"
+JOIN "user" u ON u.id = n."authorId"
+LEFT JOIN "user" eu ON eu.id = n."editedByUserId"
+WHERE n."organizationId" = $1::text
+   OR n."teamId" = $1::text
+ORDER BY n."updatedAt" DESC, n."createdAt" DESC
+LIMIT $3::int OFFSET $2::int
+`
+
+type ListOrgNewslettersParams struct {
+	OrganizationID string
+	OffsetVal      int32
+	LimitVal       int32
+}
+
+type ListOrgNewslettersRow struct {
+	ID             string
+	OrganizationId sql.NullString
+	TeamId         sql.NullString
+	AuthorId       string
+	Title          string
+	Slug           string
+	Summary        sql.NullString
+	ThumbnailUrl   sql.NullString
+	Content        string
+	Status         string
+	PublishedAt    sql.NullTime
+	EditedAt       sql.NullTime
+	EditedByUserId sql.NullString
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	OwnerID        string
+	OwnerName      string
+	OwnerSlug      string
+	OwnerLogo      sql.NullString
+	OwnerType      string
+	AuthorName     string
+	AuthorVrc      sql.NullString
+	AuthorSlug     sql.NullString
+	AuthorImage    sql.NullString
+	EditorName     sql.NullString
+	EditorVrc      sql.NullString
+	EditorSlug     sql.NullString
 }
 
 func (q *Queries) ListOrgNewsletters(ctx context.Context, arg ListOrgNewslettersParams) ([]ListOrgNewslettersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOrgNewsletters, arg.OrganizationID, arg.LimitVal, arg.OffsetVal)
+	rows, err := q.db.QueryContext(ctx, listOrgNewsletters, arg.OrganizationID, arg.OffsetVal, arg.LimitVal)
 	if err != nil {
 		return nil, err
 	}
@@ -277,6 +530,7 @@ func (q *Queries) ListOrgNewsletters(ctx context.Context, arg ListOrgNewsletters
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrganizationId,
+			&i.TeamId,
 			&i.AuthorId,
 			&i.Title,
 			&i.Slug,
@@ -285,15 +539,22 @@ func (q *Queries) ListOrgNewsletters(ctx context.Context, arg ListOrgNewsletters
 			&i.Content,
 			&i.Status,
 			&i.PublishedAt,
+			&i.EditedAt,
+			&i.EditedByUserId,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.OrgName,
-			&i.OrgSlug,
-			&i.OrgLogo,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerSlug,
+			&i.OwnerLogo,
+			&i.OwnerType,
 			&i.AuthorName,
 			&i.AuthorVrc,
 			&i.AuthorSlug,
 			&i.AuthorImage,
+			&i.EditorName,
+			&i.EditorVrc,
+			&i.EditorSlug,
 		); err != nil {
 			return nil, err
 		}
@@ -310,35 +571,47 @@ func (q *Queries) ListOrgNewsletters(ctx context.Context, arg ListOrgNewsletters
 
 const listPublishedNewsletters = `-- name: ListPublishedNewsletters :many
 SELECT
-    n.id, n."organizationId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
-    n.content, n.status, n."publishedAt", n."createdAt", n."updatedAt",
-    o.name AS org_name, o.slug AS org_slug, o.logo AS org_logo,
-    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image
+    n.id, n."organizationId", n."teamId", n."authorId", n.title, n.slug, n.summary, n."thumbnailUrl",
+    n.content, n.status, n."publishedAt", n."editedAt", n."editedByUserId", n."createdAt", n."updatedAt",
+    COALESCE(o.id, t.id, '')::text AS owner_id,
+    COALESCE(o.name, t.name, '')::text AS owner_name,
+    COALESCE(o.slug, t.slug, '')::text AS owner_slug,
+    COALESCE(o.logo, t.logo) AS owner_logo,
+    (CASE WHEN n."teamId" IS NOT NULL THEN 'TEAM' ELSE 'ORGANIZATION' END)::text AS owner_type,
+    u.name AS author_name, u."vrchatUsername" AS author_vrc, u.slug AS author_slug, u.image AS author_image,
+    eu.name AS editor_name, eu."vrchatUsername" AS editor_vrc, eu.slug AS editor_slug
 FROM "organization_newsletter" n
-JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "organization" o ON o.id = n."organizationId"
+LEFT JOIN "team" t ON t.id = n."teamId"
 JOIN "user" u ON u.id = n."authorId"
+LEFT JOIN "user" eu ON eu.id = n."editedByUserId"
 WHERE n.status = 'PUBLISHED'
-  AND ($1::text = '' OR n."organizationId" = $1::text)
+  AND (
+    $1::text = ''
+    OR n."organizationId" = $1::text
+    OR n."teamId" = $1::text
+  )
   AND (
     $2::text = ''
     OR n.title ILIKE '%' || $2::text || '%'
     OR COALESCE(n.summary, '') ILIKE '%' || $2::text || '%'
-    OR o.name ILIKE '%' || $2::text || '%'
+    OR COALESCE(o.name, t.name, '') ILIKE '%' || $2::text || '%'
   )
 ORDER BY COALESCE(n."publishedAt", n."createdAt") DESC, n."createdAt" DESC
-LIMIT $3::int OFFSET $4::int
+LIMIT $4::int OFFSET $3::int
 `
 
 type ListPublishedNewslettersParams struct {
 	OrganizationID string
 	Search         string
-	LimitVal       int32
 	OffsetVal      int32
+	LimitVal       int32
 }
 
 type ListPublishedNewslettersRow struct {
 	ID             string
-	OrganizationId string
+	OrganizationId sql.NullString
+	TeamId         sql.NullString
 	AuthorId       string
 	Title          string
 	Slug           string
@@ -347,19 +620,31 @@ type ListPublishedNewslettersRow struct {
 	Content        string
 	Status         string
 	PublishedAt    sql.NullTime
+	EditedAt       sql.NullTime
+	EditedByUserId sql.NullString
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
-	OrgName        string
-	OrgSlug        string
-	OrgLogo        sql.NullString
+	OwnerID        string
+	OwnerName      string
+	OwnerSlug      string
+	OwnerLogo      sql.NullString
+	OwnerType      string
 	AuthorName     string
 	AuthorVrc      sql.NullString
 	AuthorSlug     sql.NullString
 	AuthorImage    sql.NullString
+	EditorName     sql.NullString
+	EditorVrc      sql.NullString
+	EditorSlug     sql.NullString
 }
 
 func (q *Queries) ListPublishedNewsletters(ctx context.Context, arg ListPublishedNewslettersParams) ([]ListPublishedNewslettersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPublishedNewsletters, arg.OrganizationID, arg.Search, arg.LimitVal, arg.OffsetVal)
+	rows, err := q.db.QueryContext(ctx, listPublishedNewsletters,
+		arg.OrganizationID,
+		arg.Search,
+		arg.OffsetVal,
+		arg.LimitVal,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -370,6 +655,7 @@ func (q *Queries) ListPublishedNewsletters(ctx context.Context, arg ListPublishe
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrganizationId,
+			&i.TeamId,
 			&i.AuthorId,
 			&i.Title,
 			&i.Slug,
@@ -378,15 +664,22 @@ func (q *Queries) ListPublishedNewsletters(ctx context.Context, arg ListPublishe
 			&i.Content,
 			&i.Status,
 			&i.PublishedAt,
+			&i.EditedAt,
+			&i.EditedByUserId,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.OrgName,
-			&i.OrgSlug,
-			&i.OrgLogo,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerSlug,
+			&i.OwnerLogo,
+			&i.OwnerType,
 			&i.AuthorName,
 			&i.AuthorVrc,
 			&i.AuthorSlug,
 			&i.AuthorImage,
+			&i.EditorName,
+			&i.EditorVrc,
+			&i.EditorSlug,
 		); err != nil {
 			return nil, err
 		}
@@ -401,20 +694,49 @@ func (q *Queries) ListPublishedNewsletters(ctx context.Context, arg ListPublishe
 	return items, nil
 }
 
-const newsletterSlugExistsForOrg = `-- name: NewsletterSlugExistsForOrg :one
+const migrateTeamNewslettersToOrg = `-- name: MigrateTeamNewslettersToOrg :exec
+UPDATE "organization_newsletter"
+SET
+    "organizationId" = $1::text,
+    "teamId" = NULL
+WHERE "teamId" = $2::text
+`
+
+type MigrateTeamNewslettersToOrgParams struct {
+	OrganizationID string
+	TeamID         string
+}
+
+func (q *Queries) MigrateTeamNewslettersToOrg(ctx context.Context, arg MigrateTeamNewslettersToOrgParams) error {
+	_, err := q.db.ExecContext(ctx, migrateTeamNewslettersToOrg, arg.OrganizationID, arg.TeamID)
+	return err
+}
+
+const newsletterSlugExistsForOwner = `-- name: NewsletterSlugExistsForOwner :one
 SELECT id FROM "organization_newsletter"
-WHERE "organizationId" = $1 AND slug = $2 AND id != $3
+WHERE (
+    ($1::text = 'ORGANIZATION' AND "organizationId" = $2::text)
+    OR ($1::text = 'TEAM' AND "teamId" = $2::text)
+)
+AND slug = $3::text
+AND id != $4::text
 LIMIT 1
 `
 
-type NewsletterSlugExistsForOrgParams struct {
-	OrganizationId string
-	Slug           string
-	ID             string
+type NewsletterSlugExistsForOwnerParams struct {
+	OwnerType string
+	OwnerID   string
+	Slug      string
+	ExcludeID string
 }
 
-func (q *Queries) NewsletterSlugExistsForOrg(ctx context.Context, arg NewsletterSlugExistsForOrgParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, newsletterSlugExistsForOrg, arg.OrganizationId, arg.Slug, arg.ID)
+func (q *Queries) NewsletterSlugExistsForOwner(ctx context.Context, arg NewsletterSlugExistsForOwnerParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, newsletterSlugExistsForOwner,
+		arg.OwnerType,
+		arg.OwnerID,
+		arg.Slug,
+		arg.ExcludeID,
+	)
 	var id string
 	err := row.Scan(&id)
 	return id, err
@@ -430,21 +752,23 @@ SET
     content = $5,
     status = $6,
     "publishedAt" = $7,
-    "authorId" = $8,
+    "editedAt" = $8,
+    "editedByUserId" = $9,
     "updatedAt" = CURRENT_TIMESTAMP
-WHERE id = $9
+WHERE id = $10
 `
 
 type UpdateNewsletterParams struct {
-	Title        string
-	Slug         string
-	Summary      sql.NullString
-	ThumbnailUrl sql.NullString
-	Content      string
-	Status       string
-	PublishedAt  sql.NullTime
-	AuthorID     string
-	ID           string
+	Title          string
+	Slug           string
+	Summary        sql.NullString
+	ThumbnailUrl   sql.NullString
+	Content        string
+	Status         string
+	PublishedAt    sql.NullTime
+	EditedAt       sql.NullTime
+	EditedByUserID sql.NullString
+	ID             string
 }
 
 func (q *Queries) UpdateNewsletter(ctx context.Context, arg UpdateNewsletterParams) error {
@@ -456,7 +780,8 @@ func (q *Queries) UpdateNewsletter(ctx context.Context, arg UpdateNewsletterPara
 		arg.Content,
 		arg.Status,
 		arg.PublishedAt,
-		arg.AuthorID,
+		arg.EditedAt,
+		arg.EditedByUserID,
 		arg.ID,
 	)
 	return err

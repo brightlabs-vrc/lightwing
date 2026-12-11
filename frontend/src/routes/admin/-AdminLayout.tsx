@@ -15,6 +15,7 @@ import {
 } from '@primer/react'
 import {
   ArrowLeftIcon,
+  BookIcon,
   CalendarIcon,
   ChecklistIcon,
   HomeIcon,
@@ -134,6 +135,17 @@ export function AdminLayout({
               <CounterLabel scheme="primary">{pendingApprovalsCount}</CounterLabel>
             </NavList.TrailingVisual>
           )}
+        </NavList.Item>
+
+        <NavList.Item
+          as={Link}
+          to="/admin/newsletters"
+          aria-current={isCurrent('/admin/newsletters') ? 'page' : undefined}
+        >
+          <NavList.LeadingVisual>
+            <BookIcon />
+          </NavList.LeadingVisual>
+          Newsletters
         </NavList.Item>
       </NavList.Group>
 

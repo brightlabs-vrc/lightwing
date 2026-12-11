@@ -323,13 +323,23 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                     thumbnailUrl={thumbnailUrl}
                     content={markdownBody}
                     status={status}
+                    ownerType={
+                      (organization.isOrganization ?? (!organization.primaryOrganizationId || organization.primaryOrganizationId === organization.id))
+                        ? 'ORGANIZATION'
+                        : 'TEAM'
+                    }
                     organizationId={organization.id}
                     organizationName={organization.name}
                     organizationSlug={organization.slug}
                     organizationLogo={organization.logo}
-                    authorName={authorName}
-                    authorImage={authorImage}
-                    publishedAt={status === 'PUBLISHED' ? new Date().toISOString() : null}
+                    authorId={editingNewsletter?.authorId}
+                    authorName={editingNewsletter?.authorName || authorName}
+                    authorImage={editingNewsletter?.authorImage || authorImage}
+                    publishedAt={editingNewsletter?.publishedAt || (status === 'PUBLISHED' ? new Date().toISOString() : null)}
+                    editedAt={editingNewsletter?.editedAt}
+                    editedByUserId={editingNewsletter?.editedByUserId}
+                    editedByName={editingNewsletter?.editedByName}
+                    editedBySlug={editingNewsletter?.editedBySlug}
                   />
                 )}
               />
@@ -373,12 +383,20 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
     )
   }
 
+  const isOrgEntity =
+    organization.isOrganization ??
+    (!organization.primaryOrganizationId || organization.primaryOrganizationId === organization.id)
+
   return (
     <PixelStack gap={6}>
       <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
         <PixelStack direction="row" align="center" justify="between" wrap gap={3}>
           <div>
-            <PixelSectionHeader title="ORGANIZATION NEWSLETTERS" titleTone="purple" size="sm" />
+            <PixelSectionHeader
+              title={isOrgEntity ? 'ORGANIZATION NEWSLETTERS' : 'TEAM NEWSLETTERS'}
+              titleTone="purple"
+              size="sm"
+            />
             <p className="font-sans text-xs text-retro-muted mt-1">
               Publish updates, announcements, and community dispatches in Markdown.
             </p>
@@ -400,7 +418,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
           <PixelStack gap={3} align="center">
             <div className="font-pixel text-sm text-retro-text">NO NEWSLETTERS YET</div>
             <p className="font-sans text-xs text-retro-muted max-w-md">
-              Create your organization&apos;s first newsletter to share race recaps, schedule updates, and community news.
+              Create your {isOrgEntity ? 'organization' : 'team'}&apos;s first newsletter to share race recaps, schedule updates, and community news.
             </p>
             <PixelButton variant="solid" tone="purple" size="sm" onClick={openNewComposer}>
               + CREATE FIRST NEWSLETTER
@@ -431,11 +449,20 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                       <PixelBadge tone={nl.status === 'PUBLISHED' ? 'green' : 'gold'}>
                         {nl.status}
                       </PixelBadge>
+                      {nl.editedAt && (
+                        <PixelBadge tone="gold">EDITED</PixelBadge>
+                      )}
                       <span className="font-sans text-xs text-retro-muted">
                         {nl.publishedAt
                           ? `Published ${formatLocalDateTime(nl.publishedAt)}`
                           : `Updated ${formatLocalDateTime(nl.updatedAt)}`}
                       </span>
+                      {nl.editedAt && (
+                        <span className="font-sans text-xs text-retro-muted">
+                          • Edited {formatLocalDateTime(nl.editedAt)}
+                          {nl.editedByName ? ` by ${nl.editedByName}` : ''}
+                        </span>
+                      )}
                     </div>
                     <h3 className="font-pixel text-sm text-retro-text font-bold truncate">
                       {nl.title}
@@ -445,6 +472,9 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                         {nl.summary}
                       </p>
                     )}
+                    <div className="font-sans text-[11px] text-retro-muted mt-1">
+                      By {nl.authorName}
+                    </div>
                   </div>
                 </div>
 

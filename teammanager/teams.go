@@ -406,12 +406,8 @@ func convertTeamToOrg(ctx context.Context, actor *auth.Actor, teamID string) (*A
 	// 1. Fetch team roster before removing team records
 	roster, _ := q().ListRosterForTeam(ctx, targetTeamID)
 
-	// 2. Delete team links and team record, freeing targetSlug in the team table
-	_ = q().DeleteTeamOrganizationsForTeam(ctx, targetTeamID)
-	_ = q().DeleteTeamMembersForTeam(ctx, targetTeamID)
-	_ = q().DeleteTeam(ctx, targetTeamID)
-
-	// 3. Create or update organization record
+	// 2. Create or update organization record BEFORE deleting the team row so
+	//    any team-owned newsletters can be migrated before ON DELETE CASCADE runs.
 	orgID := targetTeamID
 	existingOrg, errOrg := q().GetOrgByID(ctx, targetTeamID)
 	if errOrg == nil {
@@ -464,6 +460,15 @@ func convertTeamToOrg(ctx context.Context, actor *auth.Actor, teamID string) (*A
 			orgID = newOrgID
 		}
 	}
+
+	// 3. Migrate team newsletters to the organization, then delete team records
+	_ = q().MigrateTeamNewslettersToOrg(ctx, sqlc.MigrateTeamNewslettersToOrgParams{
+		OrganizationID: orgID,
+		TeamID:         targetTeamID,
+	})
+	_ = q().DeleteTeamOrganizationsForTeam(ctx, targetTeamID)
+	_ = q().DeleteTeamMembersForTeam(ctx, targetTeamID)
+	_ = q().DeleteTeam(ctx, targetTeamID)
 
 	// 4. Migrate roster into member table
 	for _, m := range roster {

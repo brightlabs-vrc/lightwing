@@ -14,6 +14,7 @@ import { formatLocalDateTime } from '../lib/datetime'
 import { UserLink } from './UserLink'
 import { MarkdownView } from './MarkdownView'
 import { PixelSkeletonInlineRows } from './LoadingSkeleton'
+import { isNewsletterEditedPostPublish } from './NewsletterArticleView'
 import { useAuth } from '../hooks/useAuth'
 import { usePageHead } from '../hooks/usePageHead'
 
@@ -29,6 +30,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
   const isOrg =
     team.isOrganization ??
     (!team.primaryOrganizationId || team.primaryOrganizationId === team.id)
+  const canHaveNewsletters = isOrg || team.status === 'APPROVED'
 
   const currentYear = new Date().getUTCFullYear()
   const initialStatsYear = team.stats?.year ?? currentYear
@@ -61,7 +63,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
   const [loadingNewsletters, setLoadingNewsletters] = useState(false)
 
   useEffect(() => {
-    if (!isOrg) return
+    if (!canHaveNewsletters) return
     let active = true
     setLoadingNewsletters(true)
     listPublicNewsletters({ OrganizationID: team.id, Search: '', Limit: 5, Offset: 0 })
@@ -77,7 +79,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
     return () => {
       active = false
     }
-  }, [isOrg, team.id])
+  }, [canHaveNewsletters, team.id])
 
   usePageHead({
     title: team.name,
@@ -585,8 +587,8 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
               </PixelCard>
             )}
 
-            {/* Organization Newsletters */}
-            {isOrg && (
+            {/* Organization / Team Newsletters */}
+            {canHaveNewsletters && (
               <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
                 <div className="flex items-center justify-between gap-2">
                   <PixelSectionHeader
@@ -604,43 +606,49 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                   </div>
                 ) : orgNewsletters.length > 0 ? (
                   <div className="mt-3 flex flex-col gap-3">
-                    {orgNewsletters.map((nl) => (
-                      <Link
-                        key={nl.id}
-                        to="/newsletters/$newsletterId"
-                        params={{ newsletterId: nl.id }}
-                        className="block p-3 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
-                      >
-                        <div className="flex items-start gap-3">
-                          {nl.thumbnailUrl && (
-                            <img
-                              src={nl.thumbnailUrl}
-                              alt={nl.title}
-                              className="w-20 h-14 rounded border border-retro-border object-cover bg-retro-bg shrink-0"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none'
-                              }}
-                            />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="font-pixel text-xs text-retro-text font-bold truncate">
-                              {nl.title}
-                            </div>
-                            {nl.summary && (
-                              <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2">
-                                {nl.summary}
-                              </p>
+                    {orgNewsletters.map((nl) => {
+                      const isEdited = isNewsletterEditedPostPublish(nl.editedAt, nl.publishedAt)
+                      return (
+                        <Link
+                          key={nl.id}
+                          to="/newsletters/$newsletterId"
+                          params={{ newsletterId: nl.id }}
+                          className="block p-3 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
+                        >
+                          <div className="flex items-start gap-3">
+                            {nl.thumbnailUrl && (
+                              <img
+                                src={nl.thumbnailUrl}
+                                alt={nl.title}
+                                className="w-20 h-14 rounded border border-retro-border object-cover bg-retro-bg shrink-0"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none'
+                                }}
+                              />
                             )}
-                            <div className="font-sans text-[11px] text-retro-muted mt-1.5">
-                              By {nl.authorName} •{' '}
-                              {nl.publishedAt
-                                ? formatLocalDateTime(nl.publishedAt)
-                                : formatLocalDateTime(nl.createdAt)}
+                            <div className="min-w-0 flex-1">
+                              <div className="font-pixel text-xs text-retro-text font-bold truncate">
+                                {nl.title}
+                              </div>
+                              {nl.summary && (
+                                <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2">
+                                  {nl.summary}
+                                </p>
+                              )}
+                              <div className="font-sans text-[11px] text-retro-muted mt-1.5 flex items-center gap-1.5 flex-wrap">
+                                <span>
+                                  By {nl.authorName} •{' '}
+                                  {nl.publishedAt
+                                    ? formatLocalDateTime(nl.publishedAt)
+                                    : formatLocalDateTime(nl.createdAt)}
+                                </span>
+                                {isEdited && <PixelBadge tone="gold">EDITED</PixelBadge>}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </Link>
-                    ))}
+                        </Link>
+                      )
+                    })}
                   </div>
                 ) : (
                   <div className="mt-3 font-sans text-xs text-retro-muted italic">

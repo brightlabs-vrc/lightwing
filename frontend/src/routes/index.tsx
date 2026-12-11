@@ -20,6 +20,7 @@ import { usePageHead } from '../hooks/usePageHead'
 import { buildSeoMeta } from '../lib/seo'
 import { EventBanner } from '../components/EventBanner'
 import { OrgAvatar } from '../components/OrgAvatar'
+import { isNewsletterEditedPostPublish } from '../components/NewsletterArticleView'
 import { PixelSkeletonInlineRows } from '../components/LoadingSkeleton'
 
 export const Route = createFileRoute('/')({
@@ -633,44 +634,55 @@ export function HomePage() {
                 <div className="py-6">
                   <PixelEmptyState
                     title="No Newsletters Yet"
-                    description="Organizations have not published any community dispatches yet."
+                    description="Organizations and teams have not published any community dispatches yet."
                   />
                 </div>
               ) : (
                 <div data-testid="home-news-list" className="divide-y divide-retro-border">
-                  {newsletters.map((nl) => (
-                    <Link
-                      key={nl.id}
-                      to="/newsletters/$newsletterId"
-                      params={{ newsletterId: nl.id }}
-                      className="flex items-start gap-3.5 py-3.5 hover:bg-retro-bg/60 -mx-2 px-2 rounded transition-colors group"
-                    >
-                      <OrgAvatar
-                        name={nl.organizationName}
-                        logo={nl.organizationLogo}
-                        size="lg"
-                        className="mt-0.5 group-hover:border-retro-primary transition-colors"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-pixel text-[10px] sm:text-[11px] text-retro-primary tracking-wide truncate">
-                            {nl.organizationName}
-                          </span>
-                          <span className="shrink-0 font-sans text-[11px] text-retro-muted whitespace-nowrap">
-                            {formatLocalDateTime(nl.publishedAt || nl.createdAt)}
-                          </span>
+                  {newsletters.map((nl) => {
+                    const isEdited = isNewsletterEditedPostPublish(nl.editedAt, nl.publishedAt)
+                    return (
+                      <Link
+                        key={nl.id}
+                        to="/newsletters/$newsletterId"
+                        params={{ newsletterId: nl.id }}
+                        className="flex items-start gap-3.5 py-3.5 hover:bg-retro-bg/60 -mx-2 px-2 rounded transition-colors group"
+                      >
+                        <OrgAvatar
+                          name={nl.organizationName}
+                          logo={nl.organizationLogo}
+                          size="lg"
+                          className="mt-0.5 group-hover:border-retro-primary transition-colors"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-pixel text-[10px] sm:text-[11px] text-retro-primary tracking-wide truncate">
+                                {nl.organizationName}
+                              </span>
+                              {nl.ownerType === 'TEAM' && (
+                                <PixelBadge tone="cyan">TEAM</PixelBadge>
+                              )}
+                              {isEdited && (
+                                <PixelBadge tone="gold">EDITED</PixelBadge>
+                              )}
+                            </div>
+                            <span className="shrink-0 font-sans text-[11px] text-retro-muted whitespace-nowrap">
+                              {formatLocalDateTime(nl.publishedAt || nl.createdAt)}
+                            </span>
+                          </div>
+                          <div className="font-sans text-sm font-bold text-retro-text group-hover:text-retro-primary transition-colors leading-snug mt-1">
+                            {nl.title}
+                          </div>
+                          {nl.summary && (
+                            <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2 leading-relaxed">
+                              {nl.summary}
+                            </p>
+                          )}
                         </div>
-                        <div className="font-sans text-sm font-bold text-retro-text group-hover:text-retro-primary transition-colors leading-snug mt-1">
-                          {nl.title}
-                        </div>
-                        {nl.summary && (
-                          <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2 leading-relaxed">
-                            {nl.summary}
-                          </p>
-                        )}
-                      </div>
-                    </Link>
-                  ))}
+                      </Link>
+                    )
+                  })}
                 </div>
               )}
             </div>

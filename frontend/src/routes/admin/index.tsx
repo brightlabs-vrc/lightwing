@@ -3,6 +3,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { Avatar, Button, CounterLabel, Flash, Label } from '@primer/react'
 import {
   ArrowRightIcon,
+  BookIcon,
   CalendarIcon,
   CheckIcon,
   ChecklistIcon,
@@ -18,6 +19,7 @@ import { requireAdminPanel } from '../../lib/auth-guard'
 import {
   listAdminApplications,
   listAdminEvents,
+  listAdminNewsletters,
   listAdminOrganizations,
   listAdminTeams,
   listAdminUsers,
@@ -59,6 +61,7 @@ function AdminPage() {
 
   const [loadingMetrics, setLoadingMetrics] = useState(true)
   const [totalEvents, setTotalEvents] = useState(0)
+  const [totalNewsletters, setTotalNewsletters] = useState<number | null>(null)
   const [recentEvents, setRecentEvents] = useState<eventmanager.EventListItem[]>([])
   const [totalUsers, setTotalUsers] = useState<number | null>(null)
   const [totalOrgs, setTotalOrgs] = useState<number | null>(null)
@@ -75,16 +78,18 @@ function AdminPage() {
   async function loadDashboard() {
     setLoadingMetrics(true)
     try {
-      const [eventsRes, appsRes] = await Promise.all([
+      const [eventsRes, appsRes, newslettersRes] = await Promise.all([
         listAdminEvents(undefined, undefined, 6, 0),
         authHeader
           ? listAdminApplications(authHeader).catch(() => ({ organizations: [], teams: [] }))
           : Promise.resolve({ organizations: [], teams: [] }),
+        listAdminNewsletters({ Limit: 1, Offset: 0 }).catch(() => ({ newsletters: [], total: 0 })),
       ])
       setTotalEvents(eventsRes.total)
       setRecentEvents(eventsRes.events)
       setPendingOrgs(appsRes.organizations ?? [])
       setPendingTeams(appsRes.teams ?? [])
+      setTotalNewsletters(newslettersRes.total)
 
       if (isSiteAdmin && authHeader) {
         const [usersRes, orgsRes, teamsRes] = await Promise.all([
@@ -151,6 +156,13 @@ function AdminPage() {
       icon: ChecklistIcon,
       to: '/admin/approvals',
       highlight: pendingTotal > 0,
+    },
+    {
+      label: 'Newsletters',
+      value: loadingMetrics || totalNewsletters === null ? '—' : String(totalNewsletters),
+      icon: BookIcon,
+      to: '/admin/newsletters',
+      highlight: false,
     },
     ...(isSiteAdmin
       ? [

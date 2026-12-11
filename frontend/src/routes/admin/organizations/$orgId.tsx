@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, CounterLabel, Dialog, FormControl, Label, Select, TextInput } from '@primer/react'
-import { ArrowLeftIcon, PencilIcon, PersonAddIcon, PlusIcon, SearchIcon, TrashIcon } from '@primer/octicons-react'
+import { ArrowLeftIcon, BookIcon, PencilIcon, PersonAddIcon, PlusIcon, SearchIcon, TrashIcon } from '@primer/octicons-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { requireAdminPanel } from '../../../lib/auth-guard'
 import {
@@ -263,6 +263,13 @@ function AdminOrgDetailPage() {
               >
                 Edit Details
               </Button>
+              <Link
+                to="/admin/newsletters"
+                search={{ ownerId: org.id }}
+                style={{ textDecoration: 'none' }}
+              >
+                <Button leadingVisual={BookIcon}>Newsletters</Button>
+              </Link>
               <Button
                 type="button"
                 variant="primary"

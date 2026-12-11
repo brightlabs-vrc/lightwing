@@ -2555,6 +2555,8 @@ let mockOrgNewsletters: teammanager.Newsletter[] = [
     organizationName: 'Uma Racing Society',
     organizationSlug: 'urs',
     organizationLogo: '',
+    ownerType: 'ORGANIZATION',
+    teamId: '',
     authorId: 'mock-admin-1',
     authorName: 'Mock Admin',
     authorSlug: 'mock-admin',
@@ -2566,6 +2568,10 @@ let mockOrgNewsletters: teammanager.Newsletter[] = [
     content: '# Season 4 Grand Prix\n\nWelcome racers! Here is everything you need to know for **Season 4**.',
     status: 'PUBLISHED',
     publishedAt: now,
+    editedAt: '',
+    editedByUserId: '',
+    editedByName: '',
+    editedBySlug: '',
     createdAt: now,
     updatedAt: now,
   },
@@ -2579,11 +2585,62 @@ export async function listOrgNewsletters(
   if (!MOCK_MODE) {
     return appClient.teammanager.ListOrgNewsletters({ OrganizationID: organizationId, Limit: limit, Offset: offset })
   }
-  const items = mockOrgNewsletters.filter((n) => n.organizationId === organizationId)
+  const items = mockOrgNewsletters.filter((n) => n.organizationId === organizationId || n.teamId === organizationId)
   return {
     newsletters: items.slice(offset, offset + limit),
     total: items.length,
   }
+}
+
+export async function listAdminNewsletters(
+  params: Partial<teammanager.ListAdminNewslettersRequest> = {},
+): Promise<teammanager.ListNewslettersResponse> {
+  const req: teammanager.ListAdminNewslettersRequest = {
+    Search: params.Search ?? '',
+    Status: params.Status ?? '',
+    OwnerType: params.OwnerType ?? '',
+    OwnerID: params.OwnerID ?? '',
+    Limit: params.Limit ?? 20,
+    Offset: params.Offset ?? 0,
+  }
+  if (!MOCK_MODE) {
+    return appClient.teammanager.ListAdminNewsletters(req)
+  }
+  let items = [...mockOrgNewsletters]
+  if (req.Status) {
+    items = items.filter((n) => n.status === req.Status)
+  }
+  if (req.OwnerType) {
+    items = items.filter((n) => n.ownerType === req.OwnerType)
+  }
+  if (req.OwnerID) {
+    items = items.filter((n) => n.organizationId === req.OwnerID || n.teamId === req.OwnerID)
+  }
+  if (req.Search.trim()) {
+    const q = req.Search.trim().toLowerCase()
+    items = items.filter(
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        (n.summary ?? '').toLowerCase().includes(q) ||
+        n.organizationName.toLowerCase().includes(q) ||
+        n.authorName.toLowerCase().includes(q),
+    )
+  }
+  return {
+    newsletters: items.slice(req.Offset, req.Offset + req.Limit),
+    total: items.length,
+  }
+}
+
+export async function getAdminNewsletter(id: string): Promise<teammanager.Newsletter> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.GetAdminNewsletter(id)
+  }
+  const found = mockOrgNewsletters.find((n) => n.id === id)
+  if (!found) {
+    throw new Error('Newsletter not found')
+  }
+  return found
 }
 
 export async function createNewsletter(
@@ -2599,6 +2656,8 @@ export async function createNewsletter(
     organizationName: 'Organization',
     organizationSlug: params.organizationId,
     organizationLogo: '',
+    ownerType: 'ORGANIZATION',
+    teamId: '',
     authorId: 'mock-admin-1',
     authorName: 'Mock Admin',
     authorSlug: 'mock-admin',
@@ -2610,6 +2669,10 @@ export async function createNewsletter(
     content: params.content,
     status: params.status || 'DRAFT',
     publishedAt: params.status === 'PUBLISHED' ? timestamp : '',
+    editedAt: '',
+    editedByUserId: '',
+    editedByName: '',
+    editedBySlug: '',
     createdAt: timestamp,
     updatedAt: timestamp,
   }
@@ -2629,15 +2692,27 @@ export async function updateNewsletter(
   }
   const existing = mockOrgNewsletters[idx]
   const nextStatus = params.status ?? existing.status
+  const nextTitle = params.title ?? existing.title
+  const nextSummary = params.clearSummary ? '' : (params.summary !== undefined ? params.summary : existing.summary)
+  const nextThumb = params.clearThumbnail ? '' : (params.thumbnailUrl !== undefined ? params.thumbnailUrl : existing.thumbnailUrl)
+  const nextContent = params.content ?? existing.content
+  const contentChanged =
+    nextTitle !== existing.title ||
+    nextSummary !== existing.summary ||
+    nextThumb !== existing.thumbnailUrl ||
+    nextContent !== existing.content
   const timestamp = new Date().toISOString()
   const updated: teammanager.Newsletter = {
     ...existing,
-    title: params.title ?? existing.title,
-    summary: params.clearSummary ? '' : (params.summary !== undefined ? params.summary : existing.summary),
-    thumbnailUrl: params.clearThumbnail ? '' : (params.thumbnailUrl !== undefined ? params.thumbnailUrl : existing.thumbnailUrl),
-    content: params.content ?? existing.content,
+    title: nextTitle,
+    summary: nextSummary,
+    thumbnailUrl: nextThumb,
+    content: nextContent,
     status: nextStatus,
     publishedAt: nextStatus === 'PUBLISHED' ? (existing.publishedAt || timestamp) : '',
+    editedAt: contentChanged ? timestamp : existing.editedAt,
+    editedByUserId: contentChanged ? 'mock-admin-1' : existing.editedByUserId,
+    editedByName: contentChanged ? 'Mock Admin' : existing.editedByName,
     updatedAt: timestamp,
   }
   mockOrgNewsletters[idx] = updated

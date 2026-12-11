@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
+  PixelBadge,
   PixelCard,
   PixelContainer,
   PixelEmptyState,
@@ -14,6 +15,7 @@ import { usePageHead } from '../../hooks/usePageHead'
 import { buildSeoMeta } from '../../lib/seo'
 import { formatLocalDateTime } from '../../lib/datetime'
 import { OrgAvatar } from '../../components/OrgAvatar'
+import { isNewsletterEditedPostPublish } from '../../components/NewsletterArticleView'
 import { Pagination } from '../../components/Pagination'
 import { PixelSkeletonList } from '../../components/LoadingSkeleton'
 
@@ -22,7 +24,7 @@ export const Route = createFileRoute('/newsletters/')({
   head: () => ({
     meta: buildSeoMeta({
       title: 'Community Newsletters',
-      description: 'Read announcements, updates, and dispatches from organizations on UmaKeiba.',
+      description: 'Read announcements, updates, and dispatches from organizations and teams on UmaKeiba.',
     }),
   }),
   component: NewslettersFeedPage,
@@ -31,7 +33,7 @@ export const Route = createFileRoute('/newsletters/')({
 function NewslettersFeedPage() {
   usePageHead({
     title: 'Community Newsletters',
-    description: 'Read announcements, updates, and dispatches from organizations on UmaKeiba.',
+    description: 'Read announcements, updates, and dispatches from organizations and teams on UmaKeiba.',
   })
 
   const [page, setPage] = useState(1)
@@ -63,7 +65,7 @@ function NewslettersFeedPage() {
           />
           <div className="w-full sm:w-80">
             <PixelInput
-              placeholder="Search newsletters or organizations..."
+              placeholder="Search newsletters, orgs, or teams..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value)
@@ -86,73 +88,84 @@ function NewslettersFeedPage() {
             description={
               search.trim()
                 ? `No published newsletters matched "${search}".`
-                : 'Organizations have not published any newsletters yet.'
+                : 'Organizations and teams have not published any newsletters yet.'
             }
           />
         ) : (
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {newsletters.map((nl) => (
-                <Link
-                  key={nl.id}
-                  to="/newsletters/$newsletterId"
-                  params={{ newsletterId: nl.id }}
-                  className="block group"
-                >
-                  <PixelCard className="h-full bg-retro-surface border-2 border-retro-border-strong group-hover:border-retro-primary transition-colors overflow-hidden flex flex-col">
-                    {nl.thumbnailUrl && (
-                      <div className="-mx-4 -mt-4 mb-4 border-b-2 border-retro-border bg-retro-bg">
-                        <img
-                          src={nl.thumbnailUrl}
-                          alt={nl.title}
-                          className="w-full h-44 object-cover"
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none'
-                          }}
-                        />
-                      </div>
-                    )}
+              {newsletters.map((nl) => {
+                const isEdited = isNewsletterEditedPostPublish(nl.editedAt, nl.publishedAt)
+                return (
+                  <Link
+                    key={nl.id}
+                    to="/newsletters/$newsletterId"
+                    params={{ newsletterId: nl.id }}
+                    className="block group"
+                  >
+                    <PixelCard className="h-full bg-retro-surface border-2 border-retro-border-strong group-hover:border-retro-primary transition-colors overflow-hidden flex flex-col">
+                      {nl.thumbnailUrl && (
+                        <div className="-mx-4 -mt-4 mb-4 border-b-2 border-retro-border bg-retro-bg">
+                          <img
+                            src={nl.thumbnailUrl}
+                            alt={nl.title}
+                            className="w-full h-44 object-cover"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none'
+                            }}
+                          />
+                        </div>
+                      )}
 
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <OrgAvatar
-                          name={nl.organizationName}
-                          logo={nl.organizationLogo}
-                          size="md"
-                          className="group-hover:border-retro-primary transition-colors"
-                        />
-                        <span className="font-pixel text-[10px] text-retro-primary truncate">
-                          {nl.organizationName}
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <OrgAvatar
+                            name={nl.organizationName}
+                            logo={nl.organizationLogo}
+                            size="md"
+                            className="group-hover:border-retro-primary transition-colors"
+                          />
+                          <span className="font-pixel text-[10px] text-retro-primary truncate">
+                            {nl.organizationName}
+                          </span>
+                          {nl.ownerType === 'TEAM' && (
+                            <PixelBadge tone="cyan">TEAM</PixelBadge>
+                          )}
+                        </div>
+                        <span className="font-sans text-[11px] text-retro-muted shrink-0">
+                          {nl.publishedAt
+                            ? formatLocalDateTime(nl.publishedAt)
+                            : formatLocalDateTime(nl.createdAt)}
                         </span>
                       </div>
-                      <span className="font-sans text-[11px] text-retro-muted shrink-0">
-                        {nl.publishedAt
-                          ? formatLocalDateTime(nl.publishedAt)
-                          : formatLocalDateTime(nl.createdAt)}
-                      </span>
-                    </div>
 
-                    <h2 className="font-pixel text-sm text-retro-text font-bold group-hover:text-retro-primary transition-colors line-clamp-2">
-                      {nl.title}
-                    </h2>
+                      <h2 className="font-pixel text-sm text-retro-text font-bold group-hover:text-retro-primary transition-colors line-clamp-2">
+                        {nl.title}
+                      </h2>
 
-                    {nl.summary && (
-                      <p className="font-sans text-xs text-retro-muted mt-2 line-clamp-3 flex-1">
-                        {nl.summary}
-                      </p>
-                    )}
+                      {nl.summary && (
+                        <p className="font-sans text-xs text-retro-muted mt-2 line-clamp-3 flex-1">
+                          {nl.summary}
+                        </p>
+                      )}
 
-                    <div className="mt-4 pt-3 border-t border-retro-border flex items-center justify-between">
-                      <span className="font-sans text-xs text-retro-muted">
-                        By {nl.authorName}
-                      </span>
-                      <span className="font-pixel text-[10px] text-retro-primary">
-                        READ MORE →
-                      </span>
-                    </div>
-                  </PixelCard>
-                </Link>
-              ))}
+                      <div className="mt-4 pt-3 border-t border-retro-border flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-sans text-xs text-retro-muted truncate">
+                            By {nl.authorName}
+                          </span>
+                          {isEdited && (
+                            <PixelBadge tone="gold">EDITED</PixelBadge>
+                          )}
+                        </div>
+                        <span className="font-pixel text-[10px] text-retro-primary shrink-0">
+                          READ MORE →
+                        </span>
+                      </div>
+                    </PixelCard>
+                  </Link>
+                )
+              })}
             </div>
 
             <Pagination

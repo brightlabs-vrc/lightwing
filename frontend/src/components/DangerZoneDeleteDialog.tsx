@@ -6,8 +6,8 @@ interface DangerZoneDeleteDialogProps {
   /** Controlled open state. When omitted, renders a Danger Zone card with an internal trigger button. */
   isOpen?: boolean
   onClose?: () => void
-  /** Entity kind label, e.g., "user", "organization", "team" */
-  entityType: 'user' | 'organization' | 'team'
+  /** Entity kind label, e.g., "user", "organization", "team", "newsletter" */
+  entityType: 'user' | 'organization' | 'team' | 'newsletter'
   /** Human-readable display name of the entity */
   entityName: string
   /** Exact string the admin must type to unlock deletion (e.g., slug or username) */

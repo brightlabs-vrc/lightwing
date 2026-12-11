@@ -106,6 +106,7 @@ function NewsletterDetailPage() {
           thumbnailUrl={newsletter.thumbnailUrl}
           content={newsletter.content}
           status={newsletter.status}
+          ownerType={newsletter.ownerType}
           organizationId={newsletter.organizationId}
           organizationName={newsletter.organizationName}
           organizationSlug={newsletter.organizationSlug}
@@ -115,6 +116,10 @@ function NewsletterDetailPage() {
           authorSlug={newsletter.authorSlug}
           authorImage={newsletter.authorImage}
           publishedAt={newsletter.publishedAt}
+          editedAt={newsletter.editedAt}
+          editedByUserId={newsletter.editedByUserId}
+          editedByName={newsletter.editedByName}
+          editedBySlug={newsletter.editedBySlug}
           createdAt={newsletter.createdAt}
         />
       </PixelStack>

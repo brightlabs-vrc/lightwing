@@ -19,15 +19,20 @@ import (
 const (
 	NewsletterStatusDraft     = "DRAFT"
 	NewsletterStatusPublished = "PUBLISHED"
+
+	NewsletterOwnerTypeOrganization = "ORGANIZATION"
+	NewsletterOwnerTypeTeam         = "TEAM"
 )
 
-// Newsletter is an organization's community newsletter post.
+// Newsletter is an organization or team's community newsletter post.
 type Newsletter struct {
 	ID               string  `json:"id"`
 	OrganizationID   string  `json:"organizationId"`
 	OrganizationName string  `json:"organizationName"`
 	OrganizationSlug string  `json:"organizationSlug"`
 	OrganizationLogo *string `json:"organizationLogo,omitempty"`
+	OwnerType        string  `json:"ownerType"`
+	TeamID           *string `json:"teamId,omitempty"`
 	AuthorID         string  `json:"authorId"`
 	AuthorName       string  `json:"authorName"`
 	AuthorSlug       *string `json:"authorSlug,omitempty"`
@@ -39,6 +44,10 @@ type Newsletter struct {
 	Content          string  `json:"content"`
 	Status           string  `json:"status"`
 	PublishedAt      *string `json:"publishedAt,omitempty"`
+	EditedAt         *string `json:"editedAt,omitempty"`
+	EditedByUserID   *string `json:"editedByUserId,omitempty"`
+	EditedByName     *string `json:"editedByName,omitempty"`
+	EditedBySlug     *string `json:"editedBySlug,omitempty"`
 	CreatedAt        string  `json:"createdAt"`
 	UpdatedAt        string  `json:"updatedAt"`
 }
@@ -66,22 +75,48 @@ func nullTimeToRFC3339Ptr(n sql.NullTime) *string {
 }
 
 func newsletterFromFields(
-	id, orgID, orgName, orgSlug string,
-	orgLogo sql.NullString,
+	id string,
+	teamID sql.NullString,
+	ownerID, ownerName, ownerSlug string,
+	ownerLogo sql.NullString,
+	ownerType string,
 	authorID, authorName string,
 	authorVRC, authorSlug, authorImage sql.NullString,
 	title, slug string,
 	summary, thumbnailURL sql.NullString,
 	content, status string,
-	publishedAt sql.NullTime,
+	publishedAt, editedAt sql.NullTime,
+	editedByUserID, editorName, editorVRC, editorSlug sql.NullString,
 	createdAt, updatedAt time.Time,
 ) Newsletter {
+	if ownerType == "" {
+		if teamID.Valid && teamID.String != "" {
+			ownerType = NewsletterOwnerTypeTeam
+		} else {
+			ownerType = NewsletterOwnerTypeOrganization
+		}
+	}
+
+	var editedByName *string
+	if editedByUserID.Valid && editedByUserID.String != "" {
+		nameStr := ""
+		if editorName.Valid {
+			nameStr = editorName.String
+		}
+		resolved := displayName(nameStr, editorVRC)
+		if resolved != "" {
+			editedByName = &resolved
+		}
+	}
+
 	return Newsletter{
 		ID:               id,
-		OrganizationID:   orgID,
-		OrganizationName: orgName,
-		OrganizationSlug: orgSlug,
-		OrganizationLogo: nullStrToPtr(orgLogo),
+		OrganizationID:   ownerID,
+		OrganizationName: ownerName,
+		OrganizationSlug: ownerSlug,
+		OrganizationLogo: nullStrToPtr(ownerLogo),
+		OwnerType:        ownerType,
+		TeamID:           nullStrToPtr(teamID),
 		AuthorID:         authorID,
 		AuthorName:       displayName(authorName, authorVRC),
 		AuthorSlug:       nullStrToPtr(authorSlug),
@@ -93,6 +128,10 @@ func newsletterFromFields(
 		Content:          content,
 		Status:           status,
 		PublishedAt:      nullTimeToRFC3339Ptr(publishedAt),
+		EditedAt:         nullTimeToRFC3339Ptr(editedAt),
+		EditedByUserID:   nullStrToPtr(editedByUserID),
+		EditedByName:     editedByName,
+		EditedBySlug:     nullStrToPtr(editorSlug),
 		CreatedAt:        createdAt.UTC().Format(time.RFC3339),
 		UpdatedAt:        updatedAt.UTC().Format(time.RFC3339),
 	}
@@ -112,17 +151,32 @@ func normalizeNewsletterStatus(s string) (string, error) {
 	return u, nil
 }
 
-func uniqueNewsletterSlug(ctx context.Context, orgID, title, excludeID string) string {
+func normalizeNewsletterOwnerTypeFilter(s string) (string, error) {
+	u := strings.ToUpper(strings.TrimSpace(s))
+	if u == "" {
+		return "", nil
+	}
+	if u != NewsletterOwnerTypeOrganization && u != NewsletterOwnerTypeTeam {
+		return "", &errs.Error{
+			Code:    errs.InvalidArgument,
+			Message: "ownerType must be ORGANIZATION or TEAM",
+		}
+	}
+	return u, nil
+}
+
+func uniqueNewsletterSlug(ctx context.Context, ownerType, ownerID, title, excludeID string) string {
 	base := slugifyTeamName(title)
 	if base == "" {
 		base = "newsletter"
 	}
 	candidate := base
 	for i := 2; i <= 50; i++ {
-		_, err := q().NewsletterSlugExistsForOrg(ctx, sqlc.NewsletterSlugExistsForOrgParams{
-			OrganizationId: orgID,
-			Slug:           candidate,
-			ID:             excludeID,
+		_, err := q().NewsletterSlugExistsForOwner(ctx, sqlc.NewsletterSlugExistsForOwnerParams{
+			OwnerType: ownerType,
+			OwnerID:   ownerID,
+			Slug:      candidate,
+			ExcludeID: excludeID,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return candidate
@@ -132,25 +186,98 @@ func uniqueNewsletterSlug(ctx context.Context, orgID, title, excludeID string) s
 	return fmt.Sprintf("%s-%s", base, shared.NewID()[:8])
 }
 
-func requireOrganizationExists(ctx context.Context, orgID string) (string, error) {
-	org, err := q().GetOrgByID(ctx, orgID)
-	if errors.Is(err, sql.ErrNoRows) {
-		orgSlug, sErr := q().GetOrgBySlug(ctx, orgID)
-		if sErr != nil {
-			return "", &errs.Error{Code: errs.NotFound, Message: "organization not found"}
+type resolvedNewsletterOwner struct {
+	ID        string
+	OwnerType string // "ORGANIZATION" | "TEAM"
+	Status    string // "APPROVED" | "PENDING" | "REJECTED"
+}
+
+func resolveNewsletterOwner(ctx context.Context, idOrSlug string) (*resolvedNewsletterOwner, error) {
+	key := strings.TrimSpace(idOrSlug)
+	if key == "" {
+		return nil, &errs.Error{Code: errs.InvalidArgument, Message: "organization or team ID is required"}
+	}
+
+	if org, err := q().GetOrgByID(ctx, key); err == nil {
+		status := "APPROVED"
+		if org.Status.Valid && org.Status.String != "" {
+			status = org.Status.String
 		}
-		if orgSlug.OrgType.Valid && orgSlug.OrgType.String != "" && orgSlug.OrgType.String != "ORGANIZATION" {
-			return "", &errs.Error{Code: errs.InvalidArgument, Message: "only organizations can publish newsletters"}
+		return &resolvedNewsletterOwner{
+			ID:        org.ID,
+			OwnerType: NewsletterOwnerTypeOrganization,
+			Status:    status,
+		}, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	if orgSlug, err := q().GetOrgBySlug(ctx, key); err == nil {
+		status := "APPROVED"
+		if orgSlug.Status.Valid && orgSlug.Status.String != "" {
+			status = orgSlug.Status.String
 		}
-		return orgSlug.ID, nil
+		return &resolvedNewsletterOwner{
+			ID:        orgSlug.ID,
+			OwnerType: NewsletterOwnerTypeOrganization,
+			Status:    status,
+		}, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
-	if err != nil {
-		return "", err
+
+	if teamRow, err := q().GetTeamByID(ctx, key); err == nil {
+		return &resolvedNewsletterOwner{
+			ID:        teamRow.ID,
+			OwnerType: NewsletterOwnerTypeTeam,
+			Status:    teamRow.Status,
+		}, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
-	if org.OrgType.Valid && org.OrgType.String != "" && org.OrgType.String != "ORGANIZATION" {
-		return "", &errs.Error{Code: errs.InvalidArgument, Message: "only organizations can publish newsletters"}
+
+	if teamSlug, err := q().GetTeamBySlug(ctx, key); err == nil {
+		return &resolvedNewsletterOwner{
+			ID:        teamSlug.ID,
+			OwnerType: NewsletterOwnerTypeTeam,
+			Status:    teamSlug.Status,
+		}, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
-	return org.ID, nil
+
+	return nil, &errs.Error{Code: errs.NotFound, Message: "organization or team not found"}
+}
+
+func requireNewsletterOwnerPermission(ctx context.Context, actor *auth.Actor, ownerType, ownerID string, action auth.Action) error {
+	if actor == nil {
+		return &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+	}
+	if ownerType == NewsletterOwnerTypeTeam {
+		allowed, err := hasTeamAdminPermission(ctx, actor, ownerID)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return &errs.Error{
+				Code:    errs.PermissionDenied,
+				Message: "role is not permitted to " + string(action) + " newsletter",
+			}
+		}
+		return nil
+	}
+	_, _, err := auth.RequirePermission(ctx, actor, ownerID, auth.ResourceNewsletter, action)
+	return err
+}
+
+func requireAdminNewsletterAccess(actor *auth.Actor) error {
+	if actor == nil {
+		return &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+	}
+	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
+		return &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required"}
+	}
+	return nil
 }
 
 // --- Core handlers ---
@@ -163,17 +290,17 @@ func listPublicNewsletters(ctx context.Context, orgID, search string, limit, off
 		offset = 0
 	}
 
-	resolvedOrgID := strings.TrimSpace(orgID)
-	if resolvedOrgID != "" {
-		if id, err := requireOrganizationExists(ctx, resolvedOrgID); err == nil {
-			resolvedOrgID = id
+	resolvedOwnerID := strings.TrimSpace(orgID)
+	if resolvedOwnerID != "" {
+		if owner, err := resolveNewsletterOwner(ctx, resolvedOwnerID); err == nil {
+			resolvedOwnerID = owner.ID
 		}
 	}
 
 	search = strings.TrimSpace(search)
 
 	total, err := q().CountPublishedNewsletters(ctx, sqlc.CountPublishedNewslettersParams{
-		OrganizationID: resolvedOrgID,
+		OrganizationID: resolvedOwnerID,
 		Search:         search,
 	})
 	if err != nil {
@@ -181,7 +308,7 @@ func listPublicNewsletters(ctx context.Context, orgID, search string, limit, off
 	}
 
 	rows, err := q().ListPublishedNewsletters(ctx, sqlc.ListPublishedNewslettersParams{
-		OrganizationID: resolvedOrgID,
+		OrganizationID: resolvedOwnerID,
 		Search:         search,
 		LimitVal:       int32(limit),
 		OffsetVal:      int32(offset),
@@ -193,10 +320,11 @@ func listPublicNewsletters(ctx context.Context, orgID, search string, limit, off
 	items := make([]Newsletter, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, newsletterFromFields(
-			r.ID, r.OrganizationId, r.OrgName, r.OrgSlug, r.OrgLogo,
+			r.ID, r.TeamId, r.OwnerID, r.OwnerName, r.OwnerSlug, r.OwnerLogo, r.OwnerType,
 			r.AuthorId, r.AuthorName, r.AuthorVrc, r.AuthorSlug, r.AuthorImage,
 			r.Title, r.Slug, r.Summary, r.ThumbnailUrl, r.Content, r.Status,
-			r.PublishedAt, r.CreatedAt, r.UpdatedAt,
+			r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
+			r.CreatedAt, r.UpdatedAt,
 		))
 	}
 
@@ -215,10 +343,11 @@ func getPublicNewsletter(ctx context.Context, idOrSlug string) (*Newsletter, err
 		return nil, err
 	}
 	n := newsletterFromFields(
-		r.ID, r.OrganizationId, r.OrgName, r.OrgSlug, r.OrgLogo,
+		r.ID, r.TeamId, r.OwnerID, r.OwnerName, r.OwnerSlug, r.OwnerLogo, r.OwnerType,
 		r.AuthorId, r.AuthorName, r.AuthorVrc, r.AuthorSlug, r.AuthorImage,
 		r.Title, r.Slug, r.Summary, r.ThumbnailUrl, r.Content, r.Status,
-		r.PublishedAt, r.CreatedAt, r.UpdatedAt,
+		r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
+		r.CreatedAt, r.UpdatedAt,
 	)
 	return &n, nil
 }
@@ -227,11 +356,11 @@ func listOrgNewsletters(ctx context.Context, actor *auth.Actor, orgID string, li
 	if actor == nil {
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
-	resolvedOrgID, err := requireOrganizationExists(ctx, strings.TrimSpace(orgID))
+	owner, err := resolveNewsletterOwner(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := auth.RequirePermission(ctx, actor, resolvedOrgID, auth.ResourceNewsletter, auth.ActionCreate); err != nil {
+	if err := requireNewsletterOwnerPermission(ctx, actor, owner.OwnerType, owner.ID, auth.ActionCreate); err != nil {
 		return nil, err
 	}
 
@@ -242,12 +371,12 @@ func listOrgNewsletters(ctx context.Context, actor *auth.Actor, orgID string, li
 		offset = 0
 	}
 
-	total, err := q().CountOrgNewsletters(ctx, resolvedOrgID)
+	total, err := q().CountOrgNewsletters(ctx, sql.NullString{String: owner.ID, Valid: true})
 	if err != nil {
 		return nil, err
 	}
 	rows, err := q().ListOrgNewsletters(ctx, sqlc.ListOrgNewslettersParams{
-		OrganizationID: resolvedOrgID,
+		OrganizationID: owner.ID,
 		LimitVal:       int32(limit),
 		OffsetVal:      int32(offset),
 	})
@@ -258,10 +387,11 @@ func listOrgNewsletters(ctx context.Context, actor *auth.Actor, orgID string, li
 	items := make([]Newsletter, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, newsletterFromFields(
-			r.ID, r.OrganizationId, r.OrgName, r.OrgSlug, r.OrgLogo,
+			r.ID, r.TeamId, r.OwnerID, r.OwnerName, r.OwnerSlug, r.OwnerLogo, r.OwnerType,
 			r.AuthorId, r.AuthorName, r.AuthorVrc, r.AuthorSlug, r.AuthorImage,
 			r.Title, r.Slug, r.Summary, r.ThumbnailUrl, r.Content, r.Status,
-			r.PublishedAt, r.CreatedAt, r.UpdatedAt,
+			r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
+			r.CreatedAt, r.UpdatedAt,
 		))
 	}
 
@@ -269,6 +399,96 @@ func listOrgNewsletters(ctx context.Context, actor *auth.Actor, orgID string, li
 		Newsletters: items,
 		Total:       int(total),
 	}, nil
+}
+
+func listAdminNewsletters(ctx context.Context, actor *auth.Actor, search, status, ownerType, ownerID string, limit, offset int) (*ListNewslettersResponse, error) {
+	if err := requireAdminNewsletterAccess(actor); err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	statusFilter := strings.ToUpper(strings.TrimSpace(status))
+	if statusFilter != "" && statusFilter != NewsletterStatusDraft && statusFilter != NewsletterStatusPublished {
+		return nil, &errs.Error{Code: errs.InvalidArgument, Message: "status must be DRAFT or PUBLISHED"}
+	}
+
+	ownerTypeFilter, err := normalizeNewsletterOwnerTypeFilter(ownerType)
+	if err != nil {
+		return nil, err
+	}
+
+	resolvedOwnerID := strings.TrimSpace(ownerID)
+	if resolvedOwnerID != "" {
+		if owner, oErr := resolveNewsletterOwner(ctx, resolvedOwnerID); oErr == nil {
+			resolvedOwnerID = owner.ID
+		}
+	}
+
+	search = strings.TrimSpace(search)
+
+	total, err := q().CountAdminNewsletters(ctx, sqlc.CountAdminNewslettersParams{
+		Status:    statusFilter,
+		OwnerType: ownerTypeFilter,
+		OwnerID:   resolvedOwnerID,
+		Search:    search,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := q().ListAdminNewsletters(ctx, sqlc.ListAdminNewslettersParams{
+		Status:    statusFilter,
+		OwnerType: ownerTypeFilter,
+		OwnerID:   resolvedOwnerID,
+		Search:    search,
+		LimitVal:  int32(limit),
+		OffsetVal: int32(offset),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]Newsletter, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, newsletterFromFields(
+			r.ID, r.TeamId, r.OwnerID, r.OwnerName, r.OwnerSlug, r.OwnerLogo, r.OwnerType,
+			r.AuthorId, r.AuthorName, r.AuthorVrc, r.AuthorSlug, r.AuthorImage,
+			r.Title, r.Slug, r.Summary, r.ThumbnailUrl, r.Content, r.Status,
+			r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
+			r.CreatedAt, r.UpdatedAt,
+		))
+	}
+
+	return &ListNewslettersResponse{
+		Newsletters: items,
+		Total:       int(total),
+	}, nil
+}
+
+func getAdminNewsletter(ctx context.Context, actor *auth.Actor, id string) (*Newsletter, error) {
+	if err := requireAdminNewsletterAccess(actor); err != nil {
+		return nil, err
+	}
+	r, err := q().GetNewsletterByID(ctx, strings.TrimSpace(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "newsletter not found"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	n := newsletterFromFields(
+		r.ID, r.TeamId, r.OwnerID, r.OwnerName, r.OwnerSlug, r.OwnerLogo, r.OwnerType,
+		r.AuthorId, r.AuthorName, r.AuthorVrc, r.AuthorSlug, r.AuthorImage,
+		r.Title, r.Slug, r.Summary, r.ThumbnailUrl, r.Content, r.Status,
+		r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
+		r.CreatedAt, r.UpdatedAt,
+	)
+	return &n, nil
 }
 
 type createNewsletterParams struct {
@@ -284,12 +504,19 @@ func createNewsletter(ctx context.Context, actor *auth.Actor, p *createNewslette
 	if actor == nil {
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
-	resolvedOrgID, err := requireOrganizationExists(ctx, strings.TrimSpace(p.OrganizationID))
+	owner, err := resolveNewsletterOwner(ctx, p.OrganizationID)
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := auth.RequirePermission(ctx, actor, resolvedOrgID, auth.ResourceNewsletter, auth.ActionCreate); err != nil {
+	if err := requireNewsletterOwnerPermission(ctx, actor, owner.OwnerType, owner.ID, auth.ActionCreate); err != nil {
 		return nil, err
+	}
+
+	if owner.Status != "APPROVED" && !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
+		if owner.OwnerType == NewsletterOwnerTypeTeam {
+			return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "only approved teams can publish newsletters"}
+		}
+		return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "only approved organizations can publish newsletters"}
 	}
 
 	title := strings.TrimSpace(p.Title)
@@ -306,7 +533,7 @@ func createNewsletter(ctx context.Context, actor *auth.Actor, p *createNewslette
 	}
 
 	id := shared.NewID()
-	slug := uniqueNewsletterSlug(ctx, resolvedOrgID, title, id)
+	slug := uniqueNewsletterSlug(ctx, owner.OwnerType, owner.ID, title, id)
 
 	var summaryVal, thumbVal sql.NullString
 	if p.Summary != nil && strings.TrimSpace(*p.Summary) != "" {
@@ -321,9 +548,17 @@ func createNewsletter(ctx context.Context, actor *auth.Actor, p *createNewslette
 		publishedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
 	}
 
+	var orgIDParam, teamIDParam sql.NullString
+	if owner.OwnerType == NewsletterOwnerTypeTeam {
+		teamIDParam = sql.NullString{String: owner.ID, Valid: true}
+	} else {
+		orgIDParam = sql.NullString{String: owner.ID, Valid: true}
+	}
+
 	_, err = q().CreateNewsletter(ctx, sqlc.CreateNewsletterParams{
 		ID:             id,
-		OrganizationId: resolvedOrgID,
+		OrganizationId: orgIDParam,
+		TeamId:         teamIDParam,
 		AuthorId:       actor.UserID,
 		Title:          title,
 		Slug:           slug,
@@ -342,10 +577,11 @@ func createNewsletter(ctx context.Context, actor *auth.Actor, p *createNewslette
 		return nil, err
 	}
 	n := newsletterFromFields(
-		r.ID, r.OrganizationId, r.OrgName, r.OrgSlug, r.OrgLogo,
+		r.ID, r.TeamId, r.OwnerID, r.OwnerName, r.OwnerSlug, r.OwnerLogo, r.OwnerType,
 		r.AuthorId, r.AuthorName, r.AuthorVrc, r.AuthorSlug, r.AuthorImage,
 		r.Title, r.Slug, r.Summary, r.ThumbnailUrl, r.Content, r.Status,
-		r.PublishedAt, r.CreatedAt, r.UpdatedAt,
+		r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
+		r.CreatedAt, r.UpdatedAt,
 	)
 	return &n, nil
 }
@@ -373,7 +609,7 @@ func updateNewsletter(ctx context.Context, actor *auth.Actor, p *updateNewslette
 		return nil, err
 	}
 
-	if _, _, err := auth.RequirePermission(ctx, actor, existing.OrganizationId, auth.ResourceNewsletter, auth.ActionUpdate); err != nil {
+	if err := requireNewsletterOwnerPermission(ctx, actor, existing.OwnerType, existing.OwnerID, auth.ActionUpdate); err != nil {
 		return nil, err
 	}
 
@@ -389,7 +625,7 @@ func updateNewsletter(ctx context.Context, actor *auth.Actor, p *updateNewslette
 		}
 		if trimmed != existing.Title {
 			title = trimmed
-			slug = uniqueNewsletterSlug(ctx, existing.OrganizationId, title, existing.ID)
+			slug = uniqueNewsletterSlug(ctx, existing.OwnerType, existing.OwnerID, title, existing.ID)
 		}
 	}
 
@@ -429,6 +665,14 @@ func updateNewsletter(ctx context.Context, actor *auth.Actor, p *updateNewslette
 		if sErr != nil {
 			return nil, sErr
 		}
+		if nextStatus == NewsletterStatusPublished && !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
+			if owner, oErr := resolveNewsletterOwner(ctx, existing.OwnerID); oErr == nil && owner.Status != "APPROVED" {
+				if owner.OwnerType == NewsletterOwnerTypeTeam {
+					return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "only approved teams can publish newsletters"}
+				}
+				return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "only approved organizations can publish newsletters"}
+			}
+		}
 		status = nextStatus
 		if status == NewsletterStatusPublished && !publishedAt.Valid {
 			publishedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
@@ -437,16 +681,31 @@ func updateNewsletter(ctx context.Context, actor *auth.Actor, p *updateNewslette
 		}
 	}
 
+	// Only mark as edited when content/metadata actually changes; pure status toggles
+	// (e.g. publishing a draft or unpublishing) do not overwrite edit metadata.
+	contentChanged := title != existing.Title ||
+		summary != existing.Summary ||
+		thumb != existing.ThumbnailUrl ||
+		content != existing.Content
+
+	editedAt := existing.EditedAt
+	editedByUserID := existing.EditedByUserId
+	if contentChanged {
+		editedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
+		editedByUserID = sql.NullString{String: actor.UserID, Valid: true}
+	}
+
 	err = q().UpdateNewsletter(ctx, sqlc.UpdateNewsletterParams{
-		ID:           existing.ID,
-		Title:        title,
-		Slug:         slug,
-		Summary:      summary,
-		ThumbnailUrl: thumb,
-		Content:      content,
-		Status:       status,
-		PublishedAt:  publishedAt,
-		AuthorID:     actor.UserID,
+		ID:             existing.ID,
+		Title:          title,
+		Slug:           slug,
+		Summary:        summary,
+		ThumbnailUrl:   thumb,
+		Content:        content,
+		Status:         status,
+		PublishedAt:    publishedAt,
+		EditedAt:       editedAt,
+		EditedByUserID: editedByUserID,
 	})
 	if err != nil {
 		return nil, err
@@ -457,10 +716,11 @@ func updateNewsletter(ctx context.Context, actor *auth.Actor, p *updateNewslette
 		return nil, err
 	}
 	n := newsletterFromFields(
-		r.ID, r.OrganizationId, r.OrgName, r.OrgSlug, r.OrgLogo,
+		r.ID, r.TeamId, r.OwnerID, r.OwnerName, r.OwnerSlug, r.OwnerLogo, r.OwnerType,
 		r.AuthorId, r.AuthorName, r.AuthorVrc, r.AuthorSlug, r.AuthorImage,
 		r.Title, r.Slug, r.Summary, r.ThumbnailUrl, r.Content, r.Status,
-		r.PublishedAt, r.CreatedAt, r.UpdatedAt,
+		r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
+		r.CreatedAt, r.UpdatedAt,
 	)
 	return &n, nil
 }
@@ -476,7 +736,7 @@ func deleteNewsletter(ctx context.Context, actor *auth.Actor, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, _, err := auth.RequirePermission(ctx, actor, existing.OrganizationId, auth.ResourceNewsletter, auth.ActionDelete); err != nil {
+	if err := requireNewsletterOwnerPermission(ctx, actor, existing.OwnerType, existing.OwnerID, auth.ActionDelete); err != nil {
 		return err
 	}
 	return q().DeleteNewsletter(ctx, existing.ID)
@@ -511,6 +771,27 @@ type ListOrgNewslettersRequest struct {
 func (s *Service) ListOrgNewsletters(ctx context.Context, p *ListOrgNewslettersRequest) (*ListNewslettersResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return listOrgNewsletters(ctx, actor, p.OrganizationID, p.Limit, p.Offset)
+}
+
+type ListAdminNewslettersRequest struct {
+	Search    string `query:"search"`
+	Status    string `query:"status"`
+	OwnerType string `query:"ownerType"`
+	OwnerID   string `query:"ownerId"`
+	Limit     int    `query:"limit"`
+	Offset    int    `query:"offset"`
+}
+
+//encore:api auth method=GET path=/api/admin/newsletters
+func (s *Service) ListAdminNewsletters(ctx context.Context, p *ListAdminNewslettersRequest) (*ListNewslettersResponse, error) {
+	actor := encoreauth.Data().(*auth.Actor)
+	return listAdminNewsletters(ctx, actor, p.Search, p.Status, p.OwnerType, p.OwnerID, p.Limit, p.Offset)
+}
+
+//encore:api auth method=GET path=/api/admin/newsletters/:id
+func (s *Service) GetAdminNewsletter(ctx context.Context, id string) (*Newsletter, error) {
+	actor := encoreauth.Data().(*auth.Actor)
+	return getAdminNewsletter(ctx, actor, id)
 }
 
 type CreateNewsletterRequest struct {

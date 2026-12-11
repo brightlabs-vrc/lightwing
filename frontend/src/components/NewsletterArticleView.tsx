@@ -5,12 +5,26 @@ import { MarkdownView } from './MarkdownView'
 import { UserLink } from './UserLink'
 import { formatLocalDateTime } from '../lib/datetime'
 
+export function isNewsletterEditedPostPublish(
+  editedAt?: string | null,
+  publishedAt?: string | null,
+): boolean {
+  if (!editedAt || !editedAt.trim()) return false
+  const editedMs = Date.parse(editedAt)
+  if (Number.isNaN(editedMs)) return false
+  if (!publishedAt || !publishedAt.trim()) return true
+  const pubMs = Date.parse(publishedAt)
+  if (Number.isNaN(pubMs)) return true
+  return editedMs > pubMs
+}
+
 export interface NewsletterArticleViewProps {
   title: string
   summary?: string | null
   thumbnailUrl?: string | null
   content: string
   status?: string
+  ownerType?: string
   organizationId: string
   organizationName: string
   organizationSlug: string
@@ -20,6 +34,10 @@ export interface NewsletterArticleViewProps {
   authorSlug?: string | null
   authorImage?: string | null
   publishedAt?: string | null
+  editedAt?: string | null
+  editedByUserId?: string | null
+  editedByName?: string | null
+  editedBySlug?: string | null
   createdAt?: string | null
   isPreview?: boolean
 }
@@ -30,6 +48,7 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
   thumbnailUrl,
   content,
   status = 'PUBLISHED',
+  ownerType,
   organizationId,
   organizationName,
   organizationSlug,
@@ -39,11 +58,20 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
   authorSlug,
   authorImage,
   publishedAt,
+  editedAt,
+  editedByUserId,
+  editedByName,
+  editedBySlug,
   createdAt,
   isPreview = false,
 }) => {
   const displayDate = publishedAt || createdAt
   const cleanThumb = thumbnailUrl?.trim()
+  const isTeamPublisher = ownerType === 'TEAM'
+  const showEditedIndicator = isNewsletterEditedPostPublish(editedAt, publishedAt)
+  const editedByDifferentUser = Boolean(
+    editedByName && editedByUserId && authorId && editedByUserId !== authorId,
+  )
 
   return (
     <PixelCard className="bg-retro-surface border-2 border-retro-border-strong overflow-hidden">
@@ -61,7 +89,7 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
       )}
 
       <PixelStack gap={4}>
-        {/* Org + Status + Date Header */}
+        {/* Org/Team + Status + Date Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             {organizationLogo ? (
@@ -88,11 +116,19 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
                 {organizationName}
               </Link>
             )}
+            {ownerType && (
+              <PixelBadge tone={isTeamPublisher ? 'cyan' : 'purple'}>
+                {isTeamPublisher ? 'TEAM' : 'ORG'}
+              </PixelBadge>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {status !== 'PUBLISHED' && (
               <PixelBadge tone="gold">{status}</PixelBadge>
+            )}
+            {showEditedIndicator && (
+              <PixelBadge tone="gold">EDITED</PixelBadge>
             )}
             {displayDate && (
               <span className="font-sans text-xs text-retro-muted">
@@ -114,26 +150,49 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
           )}
         </div>
 
-        {/* Author */}
-        <div className="flex items-center gap-2 pb-4 border-b border-retro-border">
-          <img
-            src={authorImage || '/fallback_avatar.jpg'}
-            alt={authorName}
-            onError={(e) => {
-              e.currentTarget.src = '/fallback_avatar.jpg'
-            }}
-            className="w-6 h-6 rounded-full object-cover border border-retro-border"
-          />
-          <span className="font-sans text-xs text-retro-muted">By</span>
-          {isPreview || !authorId ? (
-            <span className="font-sans text-xs font-semibold text-retro-text">{authorName}</span>
-          ) : (
-            <UserLink
-              userId={authorId}
-              name={authorName}
-              slug={authorSlug}
-              className="font-sans text-xs font-semibold text-retro-text hover:text-retro-primary"
+        {/* Author & Edit Attribution */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-retro-border">
+          <div className="flex items-center gap-2">
+            <img
+              src={authorImage || '/fallback_avatar.jpg'}
+              alt={authorName}
+              onError={(e) => {
+                e.currentTarget.src = '/fallback_avatar.jpg'
+              }}
+              className="w-6 h-6 rounded-full object-cover border border-retro-border"
             />
+            <span className="font-sans text-xs text-retro-muted">By</span>
+            {isPreview || !authorId ? (
+              <span className="font-sans text-xs font-semibold text-retro-text">{authorName}</span>
+            ) : (
+              <UserLink
+                userId={authorId}
+                name={authorName}
+                slug={authorSlug}
+                className="font-sans text-xs font-semibold text-retro-text hover:text-retro-primary"
+              />
+            )}
+          </div>
+
+          {showEditedIndicator && editedAt && (
+            <div className="font-sans text-xs text-retro-muted flex items-center gap-1 flex-wrap">
+              <span>Edited {formatLocalDateTime(editedAt)}</span>
+              {editedByDifferentUser && editedByName && (
+                <>
+                  <span>by</span>
+                  {isPreview || !editedByUserId ? (
+                    <span className="font-semibold text-retro-text">{editedByName}</span>
+                  ) : (
+                    <UserLink
+                      userId={editedByUserId}
+                      name={editedByName}
+                      slug={editedBySlug}
+                      className="font-semibold text-retro-text hover:text-retro-primary"
+                    />
+                  )}
+                </>
+              )}
+            </div>
           )}
         </div>
 

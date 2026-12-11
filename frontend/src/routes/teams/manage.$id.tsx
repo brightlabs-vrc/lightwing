@@ -994,18 +994,20 @@ function ManageOrgPage() {
                     >
                       TEAM APPROVALS {applications.length > 0 ? `(${applications.length})` : ''}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('newsletters')}
-                      className={`px-3 sm:px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] shrink-0 ${
-                        activeTab === 'newsletters'
-                          ? 'border-retro-primary text-retro-primary bg-retro-bg'
-                          : 'border-transparent text-retro-muted hover:text-retro-text'
-                      }`}
-                    >
-                      NEWSLETTERS
-                    </button>
                   </>
+                )}
+                {(isOrg || team?.status === 'APPROVED') && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('newsletters')}
+                    className={`px-3 sm:px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] shrink-0 ${
+                      activeTab === 'newsletters'
+                        ? 'border-retro-primary text-retro-primary bg-retro-bg'
+                        : 'border-transparent text-retro-muted hover:text-retro-text'
+                    }`}
+                  >
+                    NEWSLETTERS
+                  </button>
                 )}
               </div>
             </PixelStack>
@@ -1563,7 +1565,7 @@ function ManageOrgPage() {
               )}
 
               {/* TAB 4: NEWSLETTERS */}
-              {activeTab === 'newsletters' && isOrg && (
+              {activeTab === 'newsletters' && (isOrg || team.status === 'APPROVED') && (
                 <OrgNewslettersTab organizationId={team.id} organization={team} />
               )}
             </>
