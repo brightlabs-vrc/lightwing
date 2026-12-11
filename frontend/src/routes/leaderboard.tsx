@@ -18,7 +18,7 @@ import {
   TeamLeaderboardResponse,
 } from '../lib/public-api'
 import { Pagination } from '../components/Pagination'
-import { StaffBadge } from '../components/StaffBadge'
+import { StaffIcon } from '../components/StaffBadge'
 import { usePageHead } from '../hooks/usePageHead'
 import { buildSeoMeta } from '../lib/seo'
 import { PixelSkeletonTable } from '../components/LoadingSkeleton'
@@ -389,7 +389,7 @@ export function LeaderboardPage() {
                             >
                               {e.name}
                             </Link>
-                            {e.siteRole === 'SITE_ADMIN' && <StaffBadge />}
+                            {e.siteRole === 'SITE_ADMIN' && <StaffIcon size={14} />}
                           </div>
                           {e.slug && (
                             <div className="font-sans text-xs text-retro-muted">@{e.slug}</div>

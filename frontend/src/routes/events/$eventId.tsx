@@ -24,7 +24,7 @@ import { formatLocalDateTime } from '../../lib/datetime'
 import { computeRaceEffectiveResults } from '../../lib/standings'
 import { MarkdownView } from '../../components/MarkdownView'
 import { UserLink } from '../../components/UserLink'
-import { StaffBadge, StaffIcon } from '../../components/StaffBadge'
+import { StaffIcon } from '../../components/StaffBadge'
 import {
   PixelContainer,
   PixelStack,
@@ -782,7 +782,7 @@ function EventDetailPage() {
                               {ownerName}
                             </span>
                             {event.ownerType === 'USER' && event.ownerSiteRole === 'SITE_ADMIN' && (
-                              <StaffBadge />
+                              <StaffIcon size={14} />
                             )}
                           </div>
                           {(event.ownerSlug || targetSlug) && (

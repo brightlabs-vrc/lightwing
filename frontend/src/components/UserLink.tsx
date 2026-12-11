@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import React from 'react'
-import { StaffBadge, StaffIcon } from './StaffBadge'
+import { StaffIcon } from './StaffBadge'
 
 interface UserLinkProps {
   userId: string
@@ -28,7 +28,7 @@ export const UserLink: React.FC<UserLinkProps> = ({
   if (clickable && (userId || slug)) {
     if (admin) {
       return (
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 min-w-0">
           <Link
             to="/admin/users/$userId"
             params={{ userId }}
@@ -45,7 +45,7 @@ export const UserLink: React.FC<UserLinkProps> = ({
     // Always resolve to slug path /:user if slug exists, otherwise fallback to /:user with userId
     const targetSlug = slug || userId
     return (
-      <span className="inline-flex items-center gap-1.5 flex-wrap">
+      <span className="inline-flex items-center gap-1 min-w-0">
         <Link
           to="/$user"
           params={{ user: targetSlug }}
@@ -54,15 +54,15 @@ export const UserLink: React.FC<UserLinkProps> = ({
         >
           {name}
         </Link>
-        {isStaff && <StaffBadge />}
+        {isStaff && <StaffIcon size={13} />}
       </span>
     )
   }
 
   return (
-    <span className={`inline-flex items-center gap-1.5 flex-wrap text-slate-800 font-semibold ${className}`} style={style}>
-      <span>{name}</span>
-      {isStaff && <StaffBadge />}
+    <span className={`inline-flex items-center gap-1 min-w-0 text-slate-800 font-semibold ${className}`} style={style}>
+      <span className="truncate">{name}</span>
+      {isStaff && <StaffIcon size={13} />}
     </span>
   )
 }

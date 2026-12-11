@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link } from '@tanstack/react-router'
-import { StaffBadge, StaffIcon } from './StaffBadge'
+import { StaffIcon } from './StaffBadge'
 
 export interface UserHeaderDropdownProps {
   session: {
@@ -107,7 +107,7 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
           <div className="px-3 py-2 border-b border-retro-border">
             <div className="flex items-center gap-1.5">
               <span className="text-retro-text font-bold truncate">{displayName}</span>
-              {isSiteAdmin && <StaffBadge />}
+              {isSiteAdmin && <StaffIcon size={13} />}
             </div>
             <div className="text-[10px] text-retro-muted mt-0.5">{classTierLabel}</div>
           </div>

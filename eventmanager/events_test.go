@@ -967,3 +967,50 @@ func Test_OrgAdminOfficialEventTag(t *testing.T) {
 // classes.ts listEligibleEvents), which are ported separately. The event-level
 // behaviors those files depend on (join/leave, signups lock, member cleanup,
 // participant limits, schedules) are covered above.
+
+func TestLoadEvent_EnrichesAvatarsAndSiteRole(t *testing.T) {
+	f := newFixtures(t)
+	ctx := context.Background()
+
+	adminID := f.createUser("ev-av-admin", "Staff Admin", nil, "SITE_ADMIN")
+	racerID := f.createUser("ev-av-racer", "HollowMoon111", nil, "USER")
+	_, err := db.Exec(ctx, `UPDATE "user" SET slug = $1, image = $2 WHERE id = $3`, "the_king_of_arrogance", "https://cdn.example.com/hollow.png", racerID)
+	if err != nil {
+		t.Fatalf("update user failed: %v", err)
+	}
+
+	ev, err := CreateEventCore(ctx, &auth.Actor{UserID: adminID, SiteRole: auth.SiteRoleSiteAdmin}, &CreateEventRequest{
+		Name:        "Avatar Test Event",
+		OwnerType:   "USER",
+		ScoringType: ScoringPoints,
+	})
+	if err != nil {
+		t.Fatalf("CreateEventCore failed: %v", err)
+	}
+	f.events = append(f.events, ev.ID)
+
+	if _, err := db.Exec(ctx, `INSERT INTO "event_member" (id, "eventId", "userId", "createdAt") VALUES ($1, $2, $3, CURRENT_TIMESTAMP)`, newID(), ev.ID, racerID); err != nil {
+		t.Fatalf("insert event_member failed: %v", err)
+	}
+
+	loaded, err := LoadEvent(ctx, ev.ID)
+	if err != nil {
+		t.Fatalf("LoadEvent failed: %v", err)
+	}
+	if loaded.OwnerSiteRole != "SITE_ADMIN" {
+		t.Fatalf("expected OwnerSiteRole=SITE_ADMIN, got %q", loaded.OwnerSiteRole)
+	}
+	if len(loaded.Members) != 1 {
+		t.Fatalf("expected 1 member, got %d", len(loaded.Members))
+	}
+	m := loaded.Members[0]
+	if m.Slug == nil || *m.Slug != "the_king_of_arrogance" {
+		t.Fatalf("expected slug=the_king_of_arrogance, got %v", m.Slug)
+	}
+	if m.Image == nil || *m.Image != "https://cdn.example.com/hollow.png" {
+		t.Fatalf("expected image=https://cdn.example.com/hollow.png, got %v", m.Image)
+	}
+	if m.SiteRole != "USER" {
+		t.Fatalf("expected siteRole=USER, got %q", m.SiteRole)
+	}
+}

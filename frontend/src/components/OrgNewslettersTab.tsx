@@ -23,7 +23,7 @@ import { useAuth } from '../hooks/useAuth'
 import { formatLocalDateTime } from '../lib/datetime'
 import { MarkdownEditor } from './MarkdownEditor'
 import { NewsletterArticleView } from './NewsletterArticleView'
-import { StaffBadge } from './StaffBadge'
+import { StaffIcon } from './StaffBadge'
 
 interface OrgNewslettersTabProps {
   organizationId: string
@@ -475,7 +475,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                     )}
                     <div className="font-sans text-[11px] text-retro-muted mt-1 flex items-center gap-1.5 flex-wrap">
                       <span>By {nl.authorName}</span>
-                      {nl.authorSiteRole === 'SITE_ADMIN' && <StaffBadge />}
+                      {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
                     </div>
                   </div>
                 </div>

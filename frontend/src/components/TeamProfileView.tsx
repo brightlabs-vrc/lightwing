@@ -15,7 +15,7 @@ import { UserLink } from './UserLink'
 import { MarkdownView } from './MarkdownView'
 import { PixelSkeletonInlineRows } from './LoadingSkeleton'
 import { isNewsletterEditedPostPublish } from './NewsletterArticleView'
-import { StaffBadge } from './StaffBadge'
+import { StaffIcon } from './StaffBadge'
 import { useAuth } from '../hooks/useAuth'
 import { usePageHead } from '../hooks/usePageHead'
 
@@ -642,7 +642,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                                 <span>
                                   By {nl.authorName}
                                 </span>
-                                {nl.authorSiteRole === 'SITE_ADMIN' && <StaffBadge />}
+                                {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
                                 <span>
                                   •{' '}
                                   {nl.publishedAt
