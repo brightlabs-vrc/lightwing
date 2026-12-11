@@ -21,6 +21,7 @@ import {
   HomeIcon,
   OrganizationIcon,
   PeopleIcon,
+  ShieldCheckIcon,
   ShieldIcon,
   SignOutIcon,
   ThreeBarsIcon,
@@ -305,7 +306,10 @@ export function AdminLayout({
                         variant={isSiteAdmin ? 'accent' : 'secondary'}
                         size="small"
                       >
-                        {session.user.siteRole}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          {isSiteAdmin && <ShieldCheckIcon size={12} />}
+                          {isSiteAdmin ? 'Staff' : session.user.siteRole}
+                        </span>
                       </Label>
                     </div>
                     <Button

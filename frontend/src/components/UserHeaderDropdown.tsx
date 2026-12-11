@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link } from '@tanstack/react-router'
+import { StaffBadge, StaffIcon } from './StaffBadge'
 
 export interface UserHeaderDropdownProps {
   session: {
@@ -90,9 +91,10 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
           }}
           className="w-8 h-8 rounded-full object-cover border border-retro-border shrink-0"
         />
-        <div className="hidden sm:flex flex-col items-start text-left leading-tight max-w-[130px]">
-          <span className="font-sans text-xs font-bold text-retro-text truncate w-full">
-            {displayName}
+        <div className="hidden sm:flex flex-col items-start text-left leading-tight max-w-[140px]">
+          <span className="font-sans text-xs font-bold text-retro-text inline-flex items-center gap-1 max-w-full">
+            <span className="truncate">{displayName}</span>
+            {isSiteAdmin && <StaffIcon size={13} />}
           </span>
           <span className="font-pixel text-[10px] text-retro-muted truncate w-full">
             {classTierLabel}
@@ -103,7 +105,10 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
       {isOpen && (
         <div className="absolute right-0 mt-2 w-56 bg-retro-surface border-2 border-retro-border-strong rounded shadow-lg z-50 py-1 font-pixel text-xs">
           <div className="px-3 py-2 border-b border-retro-border">
-            <div className="text-retro-text font-bold truncate">{displayName}</div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-retro-text font-bold truncate">{displayName}</span>
+              {isSiteAdmin && <StaffBadge />}
+            </div>
             <div className="text-[10px] text-retro-muted mt-0.5">{classTierLabel}</div>
           </div>
 

@@ -51,6 +51,8 @@ describe('UserProfileView', () => {
 
     expect(screen.getByText('Minori')).toBeTruthy()
     expect(screen.getByText('@sr229')).toBeTruthy()
+    expect(screen.getByText('Staff')).toBeTruthy()
+    expect(screen.queryByText('SITE ADMIN')).toBeNull()
 
     const heading = container.querySelector('.markdown-content h2')
     expect(heading).not.toBeNull()

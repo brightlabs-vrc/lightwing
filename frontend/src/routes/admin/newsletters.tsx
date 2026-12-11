@@ -380,80 +380,123 @@ function AdminNewslettersPage() {
           <PrimerSkeletonList count={5} />
         ) : newsletters.length > 0 ? (
           <>
-            <div style={{ overflowX: 'auto' }}>
-              <table className="primer-table" aria-label="Newsletters Management Table" style={{ minWidth: '860px' }}>
-                <thead>
-                  <tr>
-                    <th scope="col" style={{ width: '34%' }}>Newsletter</th>
-                    <th scope="col" style={{ width: '18%' }}>Publisher</th>
-                    <th scope="col" style={{ width: '16%' }}>Author</th>
-                    <th scope="col" style={{ width: '12%' }}>Status</th>
-                    <th scope="col" style={{ width: '10%' }}>Updated</th>
-                    <th scope="col" style={{ width: '190px', textAlign: 'right' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {newsletters.map((nl) => {
-                    const isTeam = nl.ownerType === 'TEAM'
-                    const isPublished = nl.status === 'PUBLISHED'
-                    return (
-                      <tr key={nl.id}>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                            {nl.thumbnailUrl && (
-                              <img
-                                src={nl.thumbnailUrl}
-                                alt=""
-                                style={{
-                                  width: '48px',
-                                  height: '34px',
-                                  borderRadius: '4px',
-                                  objectFit: 'cover',
-                                  border: '1px solid var(--borderColor-default, #d0d7de)',
-                                  flexShrink: 0,
-                                }}
-                                onError={(e) => {
-                                  e.currentTarget.style.display = 'none'
-                                }}
-                              />
-                            )}
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: 600, color: 'var(--fgColor-default, #1f2328)' }}>
-                                  {nl.title}
-                                </span>
-                                {isPublished && (
-                                  <Link
-                                    to="/newsletters/$newsletterId"
-                                    params={{ newsletterId: nl.id }}
-                                    title="View public article"
-                                    style={{ color: 'var(--fgColor-accent, #0969da)', display: 'inline-flex' }}
-                                  >
-                                    <LinkExternalIcon size={12} />
-                                  </Link>
-                                )}
-                              </div>
-                              {nl.summary && (
-                                <div
-                                  style={{
-                                    fontSize: '12px',
-                                    color: 'var(--fgColor-muted, #636c76)',
-                                    marginTop: '2px',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                    maxWidth: '340px',
-                                  }}
-                                >
-                                  {nl.summary}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
+            <div role="list" aria-label="Newsletters Management List">
+              {newsletters.map((nl, idx) => {
+                const isTeam = nl.ownerType === 'TEAM'
+                const isPublished = nl.status === 'PUBLISHED'
+                return (
+                  <div
+                    key={nl.id}
+                    role="listitem"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: '16px',
+                      flexWrap: 'wrap',
+                      padding: '14px 16px',
+                      borderTop: idx === 0 ? 'none' : '1px solid var(--borderColor-muted, #d8dee4)',
+                    }}
+                  >
+                    {/* Main content column */}
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', minWidth: 0, flex: '1 1 360px' }}>
+                      {nl.thumbnailUrl && (
+                        <img
+                          src={nl.thumbnailUrl}
+                          alt=""
+                          style={{
+                            width: '56px',
+                            height: '40px',
+                            borderRadius: '6px',
+                            objectFit: 'cover',
+                            border: '1px solid var(--borderColor-default, #d0d7de)',
+                            flexShrink: 0,
+                            marginTop: '2px',
+                          }}
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none'
+                          }}
+                        />
+                      )}
 
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        {/* Title + Status & Edited labels */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => openEditDialog(nl)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              margin: 0,
+                              fontWeight: 600,
+                              fontSize: '14px',
+                              color: 'var(--fgColor-default, #1f2328)',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              lineHeight: 1.35,
+                            }}
+                          >
+                            {nl.title}
+                          </button>
+
+                          {isPublished && (
+                            <Link
+                              to="/newsletters/$newsletterId"
+                              params={{ newsletterId: nl.id }}
+                              title="View public article"
+                              style={{ color: 'var(--fgColor-accent, #0969da)', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <LinkExternalIcon size={13} />
+                            </Link>
+                          )}
+
+                          <Label variant={isPublished ? 'success' : 'attention'} size="small">
+                            {nl.status}
+                          </Label>
+
+                          {nl.editedAt && (
+                            <Label variant="secondary" size="small">
+                              Edited
+                            </Label>
+                          )}
+                        </div>
+
+                        {/* Summary */}
+                        {nl.summary && (
+                          <div
+                            style={{
+                              fontSize: '12px',
+                              color: 'var(--fgColor-muted, #636c76)',
+                              marginTop: '4px',
+                              lineHeight: 1.45,
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {nl.summary}
+                          </div>
+                        )}
+
+                        {/* Compact metadata line */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            flexWrap: 'wrap',
+                            marginTop: '6px',
+                            fontSize: '12px',
+                            color: 'var(--fgColor-muted, #636c76)',
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <Label variant={isTeam ? 'accent' : 'sponsors'} size="small">
+                              {isTeam ? 'TEAM' : 'ORG'}
+                            </Label>
                             {isTeam ? (
                               <Link
                                 to="/admin/teams/$teamId"
@@ -471,82 +514,76 @@ function AdminNewslettersPage() {
                                 {nl.organizationName}
                               </Link>
                             )}
-                            <div>
-                              <Label variant={isTeam ? 'accent' : 'sponsors'} size="small">
-                                {isTeam ? 'TEAM' : 'ORG'}
-                              </Label>
-                            </div>
-                          </div>
-                        </td>
+                          </span>
 
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                          <span aria-hidden="true">•</span>
+
+                          <span>
+                            By{' '}
                             <UserLink
                               userId={nl.authorId}
                               name={nl.authorName}
                               slug={nl.authorSlug}
-                              style={{ fontWeight: 500 }}
+                              style={{ fontWeight: 500, color: 'var(--fgColor-default, #1f2328)' }}
                             />
-                            {nl.editedAt && (
-                              <span style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
+                          </span>
+
+                          <span aria-hidden="true">•</span>
+
+                          <span>{formatLocalDateTime(nl.publishedAt || nl.updatedAt)}</span>
+
+                          {nl.editedAt && (
+                            <>
+                              <span aria-hidden="true">•</span>
+                              <span>
                                 Edited {formatLocalDateTime(nl.editedAt)}
                                 {nl.editedByName ? ` by ${nl.editedByName}` : ''}
                               </span>
-                            )}
-                          </div>
-                        </td>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
 
-                        <td>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                            <Label variant={isPublished ? 'success' : 'attention'} size="small">
-                              {nl.status}
-                            </Label>
-                            {nl.editedAt && (
-                              <Label variant="secondary" size="small">
-                                Edited
-                              </Label>
-                            )}
-                          </div>
-                        </td>
-
-                        <td style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)', whiteSpace: 'nowrap' }}>
-                          {formatLocalDateTime(nl.publishedAt || nl.updatedAt)}
-                        </td>
-
-                        <td style={{ textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            <Button
-                              size="small"
-                              disabled={togglingId === nl.id}
-                              onClick={() => void handleToggleStatus(nl)}
-                            >
-                              {togglingId === nl.id
-                                ? '...'
-                                : isPublished
-                                  ? 'Unpublish'
-                                  : 'Publish'}
-                            </Button>
-                            <IconButton
-                              aria-label={`Edit ${nl.title}`}
-                              icon={PencilIcon}
-                              size="small"
-                              variant="invisible"
-                              onClick={() => openEditDialog(nl)}
-                            />
-                            <IconButton
-                              aria-label={`Delete ${nl.title}`}
-                              icon={TrashIcon}
-                              size="small"
-                              variant="danger"
-                              onClick={() => setDeleteTarget(nl)}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+                    {/* Actions column — always visible without horizontal scroll */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        flexShrink: 0,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <Button
+                        size="small"
+                        disabled={togglingId === nl.id}
+                        onClick={() => void handleToggleStatus(nl)}
+                      >
+                        {togglingId === nl.id
+                          ? '...'
+                          : isPublished
+                            ? 'Unpublish'
+                            : 'Publish'}
+                      </Button>
+                      <Button
+                        size="small"
+                        leadingVisual={PencilIcon}
+                        onClick={() => openEditDialog(nl)}
+                      >
+                        Edit
+                      </Button>
+                      <IconButton
+                        aria-label={`Delete ${nl.title}`}
+                        icon={TrashIcon}
+                        size="small"
+                        variant="danger"
+                        onClick={() => setDeleteTarget(nl)}
+                      />
+                    </div>
+                  </div>
+                )
+              })}
             </div>
 
             <div style={{ padding: '12px 16px', borderTop: '1px solid var(--borderColor-default, #d0d7de)' }}>

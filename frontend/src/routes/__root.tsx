@@ -251,7 +251,7 @@ function RootLayout() {
         </main>
 
         <footer className="w-full px-4 sm:px-6 pb-10 text-center font-pixel text-xs text-retro-muted border-t-2 border-retro-border pt-6">
-          Project Lightwing &copy; 2026 is made with {'<3'} by Bright Labs. Neigh.
+          UmaKeiba is powered by {'<3'} by Bright Labs
         </footer>
       </div>
       <Suspense>
