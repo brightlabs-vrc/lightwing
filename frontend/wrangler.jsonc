@@ -4,6 +4,12 @@
   "main": "@tanstack/react-start/server-entry",
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_compat"],
+  "placement": {
+    "mode": "smart"
+  },
+  "cache": {
+    "enabled": true
+  },
   // thank you cloudflare for making everything so fucking complicated
   "previews": {},
   "observability": {
