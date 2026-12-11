@@ -695,6 +695,7 @@ export namespace eventmanager {
         ownerName: string
         ownerSlug: string
         ownerLogo: string
+        ownerSiteRole: string
         status: string
         tag: string
         deletedAt: string
@@ -763,6 +764,9 @@ export namespace eventmanager {
     export interface EventMemberView {
         userId: string
         name: string
+        slug: string
+        image: string
+        siteRole: string
         classTier: string
         teamId: string
         teamName: string
@@ -812,6 +816,9 @@ export namespace eventmanager {
     export interface LadderEntryView {
         userId: string
         name: string
+        slug: string
+        image: string
+        siteRole: string
         elo: number
         wins: number
         losses: number
@@ -979,6 +986,9 @@ export namespace eventmanager {
     export interface PointsEntryView {
         userId: string
         name: string
+        slug: string
+        image: string
+        siteRole: string
         points: number
         teamId: string
         teamName: string
@@ -1938,6 +1948,7 @@ export namespace scorecalc {
         slug: string
         image: string
         classTier: string
+        siteRole: string
         totalPoints: number
         averagePosition: number
         averagePointsPerSeason: number
@@ -2310,6 +2321,7 @@ export namespace teammanager {
         authorName: string
         authorSlug: string
         authorImage: string
+        authorSiteRole: string
         title: string
         slug: string
         summary: string
@@ -2321,6 +2333,7 @@ export namespace teammanager {
         editedByUserId: string
         editedByName: string
         editedBySlug: string
+        editedBySiteRole: string
         createdAt: string
         updatedAt: string
     }
@@ -2435,6 +2448,7 @@ export namespace teammanager {
         slug: string
         role: string
         image: string
+        siteRole: string
     }
 
     /**

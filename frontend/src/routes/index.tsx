@@ -21,6 +21,7 @@ import { buildSeoMeta } from '../lib/seo'
 import { EventBanner } from '../components/EventBanner'
 import { OrgAvatar } from '../components/OrgAvatar'
 import { isNewsletterEditedPostPublish } from '../components/NewsletterArticleView'
+import { StaffBadge } from '../components/StaffBadge'
 import { PixelSkeletonInlineRows } from '../components/LoadingSkeleton'
 
 export const Route = createFileRoute('/')({
@@ -798,8 +799,11 @@ export function HomePage() {
                             className="w-8 h-8 rounded-full object-cover border border-retro-border shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="font-sans text-sm font-semibold text-retro-text group-hover:text-retro-primary transition-colors truncate">
-                              {racer.name}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-sans text-sm font-semibold text-retro-text group-hover:text-retro-primary transition-colors truncate">
+                                {racer.name}
+                              </span>
+                              {racer.siteRole === 'SITE_ADMIN' && <StaffBadge />}
                             </div>
                             <div className="font-pixel text-[10px] text-retro-muted">
                               {classLabel} • {racer.wins} {racer.wins === 1 ? 'WIN' : 'WINS'}

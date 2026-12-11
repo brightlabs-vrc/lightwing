@@ -115,11 +115,13 @@ function NewsletterDetailPage() {
           authorName={newsletter.authorName}
           authorSlug={newsletter.authorSlug}
           authorImage={newsletter.authorImage}
+          authorSiteRole={newsletter.authorSiteRole}
           publishedAt={newsletter.publishedAt}
           editedAt={newsletter.editedAt}
           editedByUserId={newsletter.editedByUserId}
           editedByName={newsletter.editedByName}
           editedBySlug={newsletter.editedBySlug}
+          editedBySiteRole={newsletter.editedBySiteRole}
           createdAt={newsletter.createdAt}
         />
       </PixelStack>

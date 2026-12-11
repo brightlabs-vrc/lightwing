@@ -45,12 +45,22 @@ export function getEligibleRaceMembers(
   selectedRace: eventmanager.RaceEventDetail | null,
   results: eventmanager.RaceResultView[],
 ): eventmanager.EventMemberView[] {
+  const toEventMember = (rm: eventmanager.RaceEventMemberView): eventmanager.EventMemberView => {
+    const full = selectedEvent.members.find((m) => m.userId === rm.userId)
+    return {
+      ...rm,
+      slug: full?.slug ?? '',
+      image: full?.image ?? '',
+      siteRole: full?.siteRole ?? '',
+    }
+  }
+
   let base: eventmanager.EventMemberView[]
   if (selectedEvent.granularParticipation && selectedRace) {
-    base = selectedRace.members ?? []
+    base = (selectedRace.members ?? []).map(toEventMember)
   } else if (selectedEvent.isTeamEvent) {
     if (selectedRace && (selectedRace.members ?? []).length > 0) {
-      base = selectedRace.members ?? []
+      base = (selectedRace.members ?? []).map(toEventMember)
     } else {
       base = selectedEvent.members.filter((m) => m.rosterRole === 'PRIMARY')
     }

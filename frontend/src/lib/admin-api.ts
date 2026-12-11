@@ -7,9 +7,9 @@ const now = new Date().toISOString()
 
 // Rich initial mock members
 const mockEventMembers: eventmanager.EventMemberView[] = [
-  { userId: 'mock-user-1', name: 'Thunder Bolt', classTier: 'OP', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
-  { userId: 'mock-user-2', name: 'Shadow Runner', classTier: 'G3', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
-  { userId: 'mock-user-3', name: 'Swift Galloper', classTier: 'G1', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
+  { userId: 'mock-user-1', name: 'Thunder Bolt', slug: '', image: '', siteRole: 'USER', classTier: 'OP', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
+  { userId: 'mock-user-2', name: 'Shadow Runner', slug: '', image: '', siteRole: 'USER', classTier: 'G3', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
+  { userId: 'mock-user-3', name: 'Swift Galloper', slug: '', image: '', siteRole: 'USER', classTier: 'G1', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
 ]
 
 // Rich initial mock race events
@@ -1247,6 +1247,9 @@ export async function addEventMember(
         {
           userId: userProfile.id,
           name: userProfile.name,
+          slug: userProfile.slug ?? '',
+          image: userProfile.image ?? '',
+          siteRole: userProfile.siteRole ?? 'USER',
           classTier: userProfile.classTier ?? '',
           teamId: '',
           teamName: '',
@@ -1461,6 +1464,9 @@ function recomputeMockOverview(eventId: string) {
     event.pointsOverview = event.members.map((member) => ({
       userId: member.userId,
       name: member.name,
+      slug: member.slug ?? '',
+      image: member.image ?? '',
+      siteRole: member.siteRole ?? 'USER',
       points: pointsTotals[member.userId] ?? 0,
       teamId: member.teamId ?? '',
       teamName: member.teamName ?? '',
@@ -1900,7 +1906,7 @@ let mockOrgApplications: teammanager.OrgApplicationView[] = [
     createdAt: now,
     updatedAt: now,
     members: [
-      { userId: 'mock-user-1', name: 'Thunder Bolt', slug: 'thunder-bolt', image: '', role: 'administrator' },
+      { userId: 'mock-user-1', name: 'Thunder Bolt', slug: 'thunder-bolt', image: '', role: 'administrator', siteRole: 'USER' },
     ],
   },
 ]
@@ -1928,7 +1934,7 @@ let mockTeamApplications: teammanager.TeamApplicationView[] = [
     },
     secondaryOrganizations: [],
     members: [
-      { userId: 'mock-user-2', name: 'Shadow Runner', slug: 'shadow-runner', image: '', role: 'member' },
+      { userId: 'mock-user-2', name: 'Shadow Runner', slug: 'shadow-runner', image: '', role: 'member', siteRole: 'USER' },
     ],
   },
 ]
@@ -1971,7 +1977,7 @@ export async function submitOrganizationApplication(
     updatedAt: new Date().toISOString(),
     members: (params.initialRoster || []).map((uid) => {
       const u = mockUserProfiles.get(uid)
-      return { userId: uid, name: u ? u.name : uid, slug: u?.slug ?? '', image: u?.image ?? '', role: 'administrator' }
+      return { userId: uid, name: u ? u.name : uid, slug: u?.slug ?? '', image: u?.image ?? '', role: 'administrator', siteRole: u?.siteRole ?? 'USER' }
     }),
   }
   mockOrgApplications.push(appView)
@@ -2050,7 +2056,7 @@ export async function submitTeamApplication(
     })),
     members: (params.initialRoster || []).map((uid) => {
       const u = mockUserProfiles.get(uid)
-      return { userId: uid, name: u ? u.name : uid, slug: u?.slug ?? '', image: u?.image ?? '', role: 'member' }
+      return { userId: uid, name: u ? u.name : uid, slug: u?.slug ?? '', image: u?.image ?? '', role: 'member', siteRole: u?.siteRole ?? 'USER' }
     }),
   }
   mockTeamApplications.push(appView)
@@ -2438,7 +2444,7 @@ export async function addAdminTeamMember(
     }
   }
 
-  team.members.push({ userId: user.id, name: user.name, slug: user.slug ?? '', image: user.image ?? '', role })
+  team.members.push({ userId: user.id, name: user.name, slug: user.slug ?? '', image: user.image ?? '', role, siteRole: user.siteRole ?? 'USER' })
   team.administratorSlotsRemaining = Math.max(3 - team.members.filter((m) => m.role === 'administrator').length, 0)
 
   user.teams = [...user.teams, { organizationId: team.id, name: team.name, slug: team.slug, logo: team.logo ?? '', role }]
@@ -2561,6 +2567,7 @@ let mockOrgNewsletters: teammanager.Newsletter[] = [
     authorName: 'Mock Admin',
     authorSlug: 'mock-admin',
     authorImage: '',
+    authorSiteRole: 'SITE_ADMIN',
     title: 'Season 4 Grand Prix Schedule & Rule Updates',
     slug: 'season-4-grand-prix-schedule',
     summary: 'Key dates, track rotations, and class tier adjustments for the upcoming Season 4 Grand Prix.',
@@ -2572,6 +2579,7 @@ let mockOrgNewsletters: teammanager.Newsletter[] = [
     editedByUserId: '',
     editedByName: '',
     editedBySlug: '',
+    editedBySiteRole: '',
     createdAt: now,
     updatedAt: now,
   },
@@ -2662,6 +2670,7 @@ export async function createNewsletter(
     authorName: 'Mock Admin',
     authorSlug: 'mock-admin',
     authorImage: '',
+    authorSiteRole: 'SITE_ADMIN',
     title: params.title,
     slug: params.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'newsletter',
     summary: params.summary ?? '',
@@ -2673,6 +2682,7 @@ export async function createNewsletter(
     editedByUserId: '',
     editedByName: '',
     editedBySlug: '',
+    editedBySiteRole: '',
     createdAt: timestamp,
     updatedAt: timestamp,
   }

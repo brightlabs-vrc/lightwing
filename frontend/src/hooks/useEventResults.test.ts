@@ -6,6 +6,9 @@ function makeMember(userId: string, rosterRole: string): eventmanager.EventMembe
   return {
     userId,
     name: `User ${userId}`,
+    slug: '',
+    image: '',
+    siteRole: 'USER',
     classTier: 'G1',
     teamId: 'team-1',
     teamName: 'Team One',

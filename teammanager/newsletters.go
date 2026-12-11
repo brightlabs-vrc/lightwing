@@ -37,6 +37,7 @@ type Newsletter struct {
 	AuthorName       string  `json:"authorName"`
 	AuthorSlug       *string `json:"authorSlug,omitempty"`
 	AuthorImage      *string `json:"authorImage,omitempty"`
+	AuthorSiteRole   string  `json:"authorSiteRole,omitempty"`
 	Title            string  `json:"title"`
 	Slug             string  `json:"slug"`
 	Summary          *string `json:"summary,omitempty"`
@@ -48,6 +49,7 @@ type Newsletter struct {
 	EditedByUserID   *string `json:"editedByUserId,omitempty"`
 	EditedByName     *string `json:"editedByName,omitempty"`
 	EditedBySlug     *string `json:"editedBySlug,omitempty"`
+	EditedBySiteRole *string `json:"editedBySiteRole,omitempty"`
 	CreatedAt        string  `json:"createdAt"`
 	UpdatedAt        string  `json:"updatedAt"`
 }
@@ -280,6 +282,45 @@ func requireAdminNewsletterAccess(actor *auth.Actor) error {
 	return nil
 }
 
+func enrichNewsletterSiteRoles(ctx context.Context, items []Newsletter) {
+	if len(items) == 0 {
+		return
+	}
+	seen := make(map[string]bool, len(items)*2)
+	ids := make([]string, 0, len(items)*2)
+	for _, n := range items {
+		if n.AuthorID != "" && !seen[n.AuthorID] {
+			seen[n.AuthorID] = true
+			ids = append(ids, n.AuthorID)
+		}
+		if n.EditedByUserID != nil && *n.EditedByUserID != "" && !seen[*n.EditedByUserID] {
+			seen[*n.EditedByUserID] = true
+			ids = append(ids, *n.EditedByUserID)
+		}
+	}
+	roles := loadUserSiteRoles(ctx, ids)
+	for i := range items {
+		if role, ok := roles[items[i].AuthorID]; ok {
+			items[i].AuthorSiteRole = role
+		}
+		if items[i].EditedByUserID != nil {
+			if role, ok := roles[*items[i].EditedByUserID]; ok {
+				r := role
+				items[i].EditedBySiteRole = &r
+			}
+		}
+	}
+}
+
+func enrichSingleNewsletterSiteRole(ctx context.Context, n *Newsletter) {
+	if n == nil {
+		return
+	}
+	slice := []Newsletter{*n}
+	enrichNewsletterSiteRoles(ctx, slice)
+	*n = slice[0]
+}
+
 // --- Core handlers ---
 
 func listPublicNewsletters(ctx context.Context, orgID, search string, limit, offset int) (*ListNewslettersResponse, error) {
@@ -327,6 +368,7 @@ func listPublicNewsletters(ctx context.Context, orgID, search string, limit, off
 			r.CreatedAt, r.UpdatedAt,
 		))
 	}
+	enrichNewsletterSiteRoles(ctx, items)
 
 	return &ListNewslettersResponse{
 		Newsletters: items,
@@ -349,6 +391,7 @@ func getPublicNewsletter(ctx context.Context, idOrSlug string) (*Newsletter, err
 		r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
 		r.CreatedAt, r.UpdatedAt,
 	)
+	enrichSingleNewsletterSiteRole(ctx, &n)
 	return &n, nil
 }
 
@@ -394,6 +437,7 @@ func listOrgNewsletters(ctx context.Context, actor *auth.Actor, orgID string, li
 			r.CreatedAt, r.UpdatedAt,
 		))
 	}
+	enrichNewsletterSiteRoles(ctx, items)
 
 	return &ListNewslettersResponse{
 		Newsletters: items,
@@ -463,6 +507,7 @@ func listAdminNewsletters(ctx context.Context, actor *auth.Actor, search, status
 			r.CreatedAt, r.UpdatedAt,
 		))
 	}
+	enrichNewsletterSiteRoles(ctx, items)
 
 	return &ListNewslettersResponse{
 		Newsletters: items,
@@ -488,6 +533,7 @@ func getAdminNewsletter(ctx context.Context, actor *auth.Actor, id string) (*New
 		r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
 		r.CreatedAt, r.UpdatedAt,
 	)
+	enrichSingleNewsletterSiteRole(ctx, &n)
 	return &n, nil
 }
 
@@ -583,6 +629,7 @@ func createNewsletter(ctx context.Context, actor *auth.Actor, p *createNewslette
 		r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
 		r.CreatedAt, r.UpdatedAt,
 	)
+	enrichSingleNewsletterSiteRole(ctx, &n)
 	return &n, nil
 }
 
@@ -722,6 +769,7 @@ func updateNewsletter(ctx context.Context, actor *auth.Actor, p *updateNewslette
 		r.PublishedAt, r.EditedAt, r.EditedByUserId, r.EditorName, r.EditorVrc, r.EditorSlug,
 		r.CreatedAt, r.UpdatedAt,
 	)
+	enrichSingleNewsletterSiteRole(ctx, &n)
 	return &n, nil
 }
 

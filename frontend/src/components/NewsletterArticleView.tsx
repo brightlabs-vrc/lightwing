@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { PixelBadge, PixelCard, PixelStack } from '@pxlkit/ui-kit'
 import { MarkdownView } from './MarkdownView'
 import { UserLink } from './UserLink'
+import { StaffBadge } from './StaffBadge'
 import { formatLocalDateTime } from '../lib/datetime'
 
 export function isNewsletterEditedPostPublish(
@@ -33,11 +34,13 @@ export interface NewsletterArticleViewProps {
   authorName: string
   authorSlug?: string | null
   authorImage?: string | null
+  authorSiteRole?: string | null
   publishedAt?: string | null
   editedAt?: string | null
   editedByUserId?: string | null
   editedByName?: string | null
   editedBySlug?: string | null
+  editedBySiteRole?: string | null
   createdAt?: string | null
   isPreview?: boolean
 }
@@ -57,11 +60,13 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
   authorName,
   authorSlug,
   authorImage,
+  authorSiteRole,
   publishedAt,
   editedAt,
   editedByUserId,
   editedByName,
   editedBySlug,
+  editedBySiteRole,
   createdAt,
   isPreview = false,
 }) => {
@@ -152,7 +157,7 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
 
         {/* Author & Edit Attribution */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-retro-border">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <img
               src={authorImage || '/fallback_avatar.jpg'}
               alt={authorName}
@@ -163,30 +168,38 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
             />
             <span className="font-sans text-xs text-retro-muted">By</span>
             {isPreview || !authorId ? (
-              <span className="font-sans text-xs font-semibold text-retro-text">{authorName}</span>
+              <span className="inline-flex items-center gap-1.5 font-sans text-xs font-semibold text-retro-text">
+                <span>{authorName}</span>
+                {authorSiteRole === 'SITE_ADMIN' && <StaffBadge />}
+              </span>
             ) : (
               <UserLink
                 userId={authorId}
                 name={authorName}
                 slug={authorSlug}
+                siteRole={authorSiteRole}
                 className="font-sans text-xs font-semibold text-retro-text hover:text-retro-primary"
               />
             )}
           </div>
 
           {showEditedIndicator && editedAt && (
-            <div className="font-sans text-xs text-retro-muted flex items-center gap-1 flex-wrap">
+            <div className="font-sans text-xs text-retro-muted flex items-center gap-1.5 flex-wrap">
               <span>Edited {formatLocalDateTime(editedAt)}</span>
               {editedByDifferentUser && editedByName && (
                 <>
                   <span>by</span>
                   {isPreview || !editedByUserId ? (
-                    <span className="font-semibold text-retro-text">{editedByName}</span>
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-retro-text">
+                      <span>{editedByName}</span>
+                      {editedBySiteRole === 'SITE_ADMIN' && <StaffBadge />}
+                    </span>
                   ) : (
                     <UserLink
                       userId={editedByUserId}
                       name={editedByName}
                       slug={editedBySlug}
+                      siteRole={editedBySiteRole}
                       className="font-semibold text-retro-text hover:text-retro-primary"
                     />
                   )}

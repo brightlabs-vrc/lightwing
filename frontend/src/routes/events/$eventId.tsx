@@ -23,6 +23,8 @@ import {
 import { formatLocalDateTime } from '../../lib/datetime'
 import { computeRaceEffectiveResults } from '../../lib/standings'
 import { MarkdownView } from '../../components/MarkdownView'
+import { UserLink } from '../../components/UserLink'
+import { StaffBadge, StaffIcon } from '../../components/StaffBadge'
 import {
   PixelContainer,
   PixelStack,
@@ -306,8 +308,22 @@ function EventDetailPage() {
       header: 'NAME',
       width: '35%',
       render: (m) => (
-        <div className="truncate font-medium max-w-[200px]" title={m.name}>
-          {m.name}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src={m.image || '/fallback_avatar.jpg'}
+            alt={m.name}
+            onError={(e) => {
+              e.currentTarget.src = '/fallback_avatar.jpg'
+            }}
+            className="w-7 h-7 rounded-full object-cover border border-retro-border bg-retro-bg shrink-0"
+          />
+          <UserLink
+            userId={m.userId}
+            name={m.name}
+            slug={m.slug}
+            siteRole={m.siteRole}
+            className="truncate font-medium max-w-[180px]"
+          />
         </div>
       ),
     },
@@ -397,9 +413,21 @@ function EventDetailPage() {
       header: 'PARTICIPANT',
       render: (e) => (
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="truncate font-medium max-w-[200px]" title={e.name}>
-            {e.name}
-          </span>
+          <img
+            src={e.image || '/fallback_avatar.jpg'}
+            alt={e.name}
+            onError={(ev) => {
+              ev.currentTarget.src = '/fallback_avatar.jpg'
+            }}
+            className="w-6 h-6 rounded-full object-cover border border-retro-border bg-retro-bg shrink-0"
+          />
+          <UserLink
+            userId={e.userId}
+            name={e.name}
+            slug={e.slug}
+            siteRole={e.siteRole}
+            className="truncate font-medium max-w-[180px]"
+          />
           {event.isTeamEvent && e.teamName && (
             <PixelBadge tone="purple">{e.teamName}</PixelBadge>
           )}
@@ -422,9 +450,21 @@ function EventDetailPage() {
       header: 'PARTICIPANT',
       render: (e) => (
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="truncate font-medium max-w-[200px]" title={e.name}>
-            {e.name}
-          </span>
+          <img
+            src={e.image || '/fallback_avatar.jpg'}
+            alt={e.name}
+            onError={(ev) => {
+              ev.currentTarget.src = '/fallback_avatar.jpg'
+            }}
+            className="w-6 h-6 rounded-full object-cover border border-retro-border bg-retro-bg shrink-0"
+          />
+          <UserLink
+            userId={e.userId}
+            name={e.name}
+            slug={e.slug}
+            siteRole={e.siteRole}
+            className="truncate font-medium max-w-[180px]"
+          />
           {event.isTeamEvent && e.teamName && (
             <PixelBadge tone="purple">{e.teamName}</PixelBadge>
           )}
@@ -636,9 +676,23 @@ function EventDetailPage() {
                           <div className="font-pixel text-[10px] text-retro-muted mb-1">PRIMARY ROSTER</div>
                           <div className="flex flex-wrap gap-1.5">
                             {(team.primaryRoster ?? []).map((m) => (
-                              <PixelBadge key={m.userId} tone="green">
-                                {m.name}
-                              </PixelBadge>
+                              <Link
+                                key={m.userId}
+                                to="/$user"
+                                params={{ user: m.slug || m.userId }}
+                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-retro-border bg-retro-bg hover:border-retro-primary transition-colors text-xs"
+                              >
+                                <img
+                                  src={m.image || '/fallback_avatar.jpg'}
+                                  alt={m.name}
+                                  onError={(ev) => {
+                                    ev.currentTarget.src = '/fallback_avatar.jpg'
+                                  }}
+                                  className="w-5 h-5 rounded-full object-cover border border-retro-border shrink-0"
+                                />
+                                <span className="font-medium text-retro-text">{m.name}</span>
+                                {m.siteRole === 'SITE_ADMIN' && <StaffIcon size={12} />}
+                              </Link>
                             ))}
                           </div>
                         </div>
@@ -648,9 +702,23 @@ function EventDetailPage() {
                             <div className="font-pixel text-[10px] text-retro-muted mb-1">BACKUP ROSTER</div>
                             <div className="flex flex-wrap gap-1.5">
                               {(team.backupRoster ?? []).map((m) => (
-                                <PixelBadge key={m.userId} tone="neutral">
-                                  {m.name}
-                                </PixelBadge>
+                                <Link
+                                  key={m.userId}
+                                  to="/$user"
+                                  params={{ user: m.slug || m.userId }}
+                                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-retro-border bg-retro-bg/60 hover:border-retro-primary transition-colors text-xs"
+                                >
+                                  <img
+                                    src={m.image || '/fallback_avatar.jpg'}
+                                    alt={m.name}
+                                    onError={(ev) => {
+                                      ev.currentTarget.src = '/fallback_avatar.jpg'
+                                    }}
+                                    className="w-5 h-5 rounded-full object-cover border border-retro-border shrink-0"
+                                  />
+                                  <span className="font-medium text-retro-muted">{m.name}</span>
+                                  {m.siteRole === 'SITE_ADMIN' && <StaffIcon size={12} />}
+                                </Link>
                               ))}
                             </div>
                           </div>
@@ -709,8 +777,13 @@ function EventDetailPage() {
                           </div>
                         )}
                         <div>
-                          <div className="font-pixel text-sm text-retro-text font-bold">
-                            {ownerName}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-pixel text-sm text-retro-text font-bold">
+                              {ownerName}
+                            </span>
+                            {event.ownerType === 'USER' && event.ownerSiteRole === 'SITE_ADMIN' && (
+                              <StaffBadge />
+                            )}
                           </div>
                           {(event.ownerSlug || targetSlug) && (
                             <div className="font-sans text-xs text-retro-muted">
@@ -1093,15 +1166,27 @@ function RaceStandingsTable({
     {
       key: 'participant',
       header: 'PARTICIPANT',
-      width: 210,
+      width: 240,
       render: (r) => {
         const member = members.find((m) => m.userId === r.userId)
         const name = member?.name ?? r.userId
         return (
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="truncate font-medium max-w-[140px]" title={name}>
-              {name}
-            </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <img
+              src={member?.image || '/fallback_avatar.jpg'}
+              alt={name}
+              onError={(ev) => {
+                ev.currentTarget.src = '/fallback_avatar.jpg'
+              }}
+              className="w-6 h-6 rounded-full object-cover border border-retro-border bg-retro-bg shrink-0"
+            />
+            <UserLink
+              userId={r.userId}
+              name={name}
+              slug={member?.slug}
+              siteRole={member?.siteRole}
+              className="truncate font-medium max-w-[140px]"
+            />
             {member?.teamName && (
               <PixelBadge tone="purple">{member.teamName}</PixelBadge>
             )}

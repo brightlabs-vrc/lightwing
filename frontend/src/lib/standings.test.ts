@@ -12,6 +12,9 @@ function makeMockRow(
     member: {
       userId,
       name: "User_" + userId,
+      slug: "",
+      image: "",
+      siteRole: "USER",
       classTier: null as unknown as string,
       teamId: "",
       teamName: "",

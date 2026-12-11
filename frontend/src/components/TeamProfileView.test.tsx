@@ -70,6 +70,7 @@ describe('TeamProfileView', () => {
         slug: 'cappunico',
         image: '',
         role: 'member',
+        siteRole: 'USER',
       },
       {
         userId: 'u2',
@@ -77,6 +78,7 @@ describe('TeamProfileView', () => {
         slug: 'brycius',
         image: '',
         role: 'administrator',
+        siteRole: 'USER',
       },
     ],
   }
@@ -125,6 +127,7 @@ describe('TeamProfileView', () => {
         slug: 'speedy',
         image: '',
         role: 'administrator',
+        siteRole: 'USER',
       },
       {
         userId: 'u4',
@@ -132,6 +135,7 @@ describe('TeamProfileView', () => {
         slug: 'runner',
         image: '',
         role: 'member',
+        siteRole: 'USER',
       },
     ],
   }

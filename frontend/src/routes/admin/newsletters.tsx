@@ -524,6 +524,8 @@ function AdminNewslettersPage() {
                               userId={nl.authorId}
                               name={nl.authorName}
                               slug={nl.authorSlug}
+                              siteRole={nl.authorSiteRole}
+                              admin
                               style={{ fontWeight: 500, color: 'var(--fgColor-default, #1f2328)' }}
                             />
                           </span>

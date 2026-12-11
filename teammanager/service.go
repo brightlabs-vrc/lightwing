@@ -45,11 +45,12 @@ type TeamStats struct {
 
 // TeamMemberSummary is a single membership with display name.
 type TeamMemberSummary struct {
-	UserID string  `json:"userId"`
-	Name   string  `json:"name"`
-	Slug   *string `json:"slug"`
-	Role   string  `json:"role"`
-	Image  *string `json:"image,omitempty"`
+	UserID   string  `json:"userId"`
+	Name     string  `json:"name"`
+	Slug     *string `json:"slug"`
+	Role     string  `json:"role"`
+	Image    *string `json:"image,omitempty"`
+	SiteRole string  `json:"siteRole,omitempty"`
 }
 
 // LinkedTeam represents an approved competitive team affiliated with an organization.
@@ -710,6 +711,8 @@ func loadTeam(ctx context.Context, id string) (*Team, error) {
 			}
 		}
 
+		enrichTeamMemberSiteRoles(ctx, summaries)
+
 		slots := auth.AdministratorRoleLimit - adminCount
 		if slots < 0 {
 			slots = 0
@@ -883,6 +886,7 @@ func loadTeam(ctx context.Context, id string) (*Team, error) {
 				t.Teams = linkedTeams
 			}
 
+			enrichTeamMemberSiteRoles(ctx, t.Members)
 			return t, nil
 		}
 	}
@@ -891,6 +895,43 @@ func loadTeam(ctx context.Context, id string) (*Team, error) {
 		return nil, &errs.Error{Code: errs.NotFound, Message: "team not found"}
 	}
 	return nil, err
+}
+
+func loadUserSiteRoles(ctx context.Context, userIDs []string) map[string]string {
+	roles := make(map[string]string)
+	if len(userIDs) == 0 {
+		return roles
+	}
+	rows, err := db.Query(ctx, `SELECT id, COALESCE("siteRole"::text, 'USER') FROM "user" WHERE id = ANY($1)`, userIDs)
+	if err != nil {
+		return roles
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uid, role string
+		if sErr := rows.Scan(&uid, &role); sErr == nil {
+			roles[uid] = role
+		}
+	}
+	return roles
+}
+
+func enrichTeamMemberSiteRoles(ctx context.Context, members []TeamMemberSummary) {
+	if len(members) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		if m.UserID != "" {
+			ids = append(ids, m.UserID)
+		}
+	}
+	roles := loadUserSiteRoles(ctx, ids)
+	for i := range members {
+		if role, ok := roles[members[i].UserID]; ok {
+			members[i].SiteRole = role
+		}
+	}
 }
 
 func touchOrg(ctx context.Context, id string) error {

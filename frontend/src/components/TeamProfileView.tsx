@@ -15,6 +15,7 @@ import { UserLink } from './UserLink'
 import { MarkdownView } from './MarkdownView'
 import { PixelSkeletonInlineRows } from './LoadingSkeleton'
 import { isNewsletterEditedPostPublish } from './NewsletterArticleView'
+import { StaffBadge } from './StaffBadge'
 import { useAuth } from '../hooks/useAuth'
 import { usePageHead } from '../hooks/usePageHead'
 
@@ -256,6 +257,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                             userId={m.userId}
                             name={m.name}
                             slug={m.slug}
+                            siteRole={m.siteRole}
                             className="font-bold text-xs text-retro-text hover:text-retro-primary truncate"
                           />
                           <span className="text-[11px] text-retro-muted font-sans truncate">
@@ -318,6 +320,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                             userId={m.userId}
                             name={m.name}
                             slug={m.slug}
+                            siteRole={m.siteRole}
                             className="font-bold text-xs text-retro-text hover:text-retro-primary truncate"
                           />
                           <span className="text-[11px] text-retro-muted font-sans truncate">
@@ -637,7 +640,11 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                               )}
                               <div className="font-sans text-[11px] text-retro-muted mt-1.5 flex items-center gap-1.5 flex-wrap">
                                 <span>
-                                  By {nl.authorName} •{' '}
+                                  By {nl.authorName}
+                                </span>
+                                {nl.authorSiteRole === 'SITE_ADMIN' && <StaffBadge />}
+                                <span>
+                                  •{' '}
                                   {nl.publishedAt
                                     ? formatLocalDateTime(nl.publishedAt)
                                     : formatLocalDateTime(nl.createdAt)}

@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Avatar, Button, CounterLabel, IconButton, Label, Select, TextInput } from '@primer/react'
-import { SearchIcon, TrashIcon } from '@primer/octicons-react'
+import { SearchIcon, ShieldCheckIcon, TrashIcon } from '@primer/octicons-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { requireAdminPanel } from '../../../lib/auth-guard'
 import { deleteAdminUser, listAdminUsers } from '../../../lib/admin-api'
@@ -185,7 +185,10 @@ function AdminUsersPage() {
                             }
                             size="small"
                           >
-                            {user.siteRole}
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              {user.siteRole === 'SITE_ADMIN' && <ShieldCheckIcon size={12} />}
+                              {user.siteRole === 'SITE_ADMIN' ? 'Staff' : user.siteRole}
+                            </span>
                           </Label>
                         </td>
                         <td>

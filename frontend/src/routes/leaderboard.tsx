@@ -18,6 +18,7 @@ import {
   TeamLeaderboardResponse,
 } from '../lib/public-api'
 import { Pagination } from '../components/Pagination'
+import { StaffBadge } from '../components/StaffBadge'
 import { usePageHead } from '../hooks/usePageHead'
 import { buildSeoMeta } from '../lib/seo'
 import { PixelSkeletonTable } from '../components/LoadingSkeleton'
@@ -380,13 +381,16 @@ export function LeaderboardPage() {
                         </td>
 
                         <td className="p-3">
-                          <Link
-                            to="/$user"
-                            params={{ user: targetSlug }}
-                            className="font-pixel text-sm text-retro-primary hover:underline font-bold"
-                          >
-                            {e.name}
-                          </Link>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Link
+                              to="/$user"
+                              params={{ user: targetSlug }}
+                              className="font-pixel text-sm text-retro-primary hover:underline font-bold"
+                            >
+                              {e.name}
+                            </Link>
+                            {e.siteRole === 'SITE_ADMIN' && <StaffBadge />}
+                          </div>
                           {e.slug && (
                             <div className="font-sans text-xs text-retro-muted">@{e.slug}</div>
                           )}

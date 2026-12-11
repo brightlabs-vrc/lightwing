@@ -16,6 +16,7 @@ import { buildSeoMeta } from '../../lib/seo'
 import { formatLocalDateTime } from '../../lib/datetime'
 import { OrgAvatar } from '../../components/OrgAvatar'
 import { isNewsletterEditedPostPublish } from '../../components/NewsletterArticleView'
+import { StaffBadge } from '../../components/StaffBadge'
 import { Pagination } from '../../components/Pagination'
 import { PixelSkeletonList } from '../../components/LoadingSkeleton'
 
@@ -150,10 +151,11 @@ function NewslettersFeedPage() {
                       )}
 
                       <div className="mt-4 pt-3 border-t border-retro-border flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
                           <span className="font-sans text-xs text-retro-muted truncate">
                             By {nl.authorName}
                           </span>
+                          {nl.authorSiteRole === 'SITE_ADMIN' && <StaffBadge />}
                           {isEdited && (
                             <PixelBadge tone="gold">EDITED</PixelBadge>
                           )}

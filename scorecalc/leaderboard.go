@@ -22,6 +22,7 @@ type LeaderboardEntry struct {
 	Slug                   *string `json:"slug"`
 	Image                  *string `json:"image"`
 	ClassTier              *string `json:"classTier"`
+	SiteRole               string  `json:"siteRole,omitempty"`
 	TotalPoints            int     `json:"totalPoints"`
 	AveragePosition        float64 `json:"averagePosition"`
 	AveragePointsPerSeason float64 `json:"averagePointsPerSeason"`
@@ -174,6 +175,28 @@ func CalculateAndCacheLeaderboardForYear(ctx context.Context, year int) ([]Leade
 			SeasonRatingDelta:      int(r.SeasonRatingDelta),
 			IsProvisional:          r.IsProvisional,
 		})
+	}
+
+	if len(entries) > 0 {
+		userIDs := make([]string, 0, len(entries))
+		for _, e := range entries {
+			userIDs = append(userIDs, e.UserID)
+		}
+		if rowsRole, rErr := db.Query(ctx, `SELECT id, COALESCE("siteRole"::text, 'USER') FROM "user" WHERE id = ANY($1)`, userIDs); rErr == nil {
+			defer rowsRole.Close()
+			roleMap := make(map[string]string, len(userIDs))
+			for rowsRole.Next() {
+				var uid, role string
+				if err := rowsRole.Scan(&uid, &role); err == nil {
+					roleMap[uid] = role
+				}
+			}
+			for i := range entries {
+				if role, ok := roleMap[entries[i].UserID]; ok {
+					entries[i].SiteRole = role
+				}
+			}
+		}
 	}
 
 	data := &cachedLeaderboardData{

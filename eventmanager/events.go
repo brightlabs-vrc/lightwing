@@ -93,6 +93,9 @@ type EventListItem struct {
 type EventMemberView struct {
 	UserID     string  `json:"userId"`
 	Name       string  `json:"name"`
+	Slug       *string `json:"slug,omitempty"`
+	Image      *string `json:"image,omitempty"`
+	SiteRole   string  `json:"siteRole,omitempty"`
 	ClassTier  *string `json:"classTier"`
 	TeamID     *string `json:"teamId,omitempty"`
 	TeamName   *string `json:"teamName,omitempty"`
@@ -113,6 +116,9 @@ type EventScheduleView struct {
 type PointsEntryView struct {
 	UserID     string  `json:"userId"`
 	Name       string  `json:"name"`
+	Slug       *string `json:"slug,omitempty"`
+	Image      *string `json:"image,omitempty"`
+	SiteRole   string  `json:"siteRole,omitempty"`
 	Points     int     `json:"points"`
 	TeamID     *string `json:"teamId,omitempty"`
 	TeamName   *string `json:"teamName,omitempty"`
@@ -124,6 +130,9 @@ type PointsEntryView struct {
 type LadderEntryView struct {
 	UserID     string  `json:"userId"`
 	Name       string  `json:"name"`
+	Slug       *string `json:"slug,omitempty"`
+	Image      *string `json:"image,omitempty"`
+	SiteRole   string  `json:"siteRole,omitempty"`
 	Elo        int     `json:"elo"`
 	Wins       int     `json:"wins"`
 	Losses     int     `json:"losses"`
@@ -177,6 +186,7 @@ type EventDetail struct {
 	OwnerName                       *string               `json:"ownerName"`
 	OwnerSlug                       *string               `json:"ownerSlug,omitempty"`
 	OwnerLogo                       *string               `json:"ownerLogo,omitempty"`
+	OwnerSiteRole                   string                `json:"ownerSiteRole,omitempty"`
 	Status                          string                `json:"status"`
 	Tag                             string                `json:"tag"`
 	DeletedAt                       *string               `json:"deletedAt,omitempty"`
@@ -513,11 +523,104 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 		schedules = []EventScheduleView{}
 	}
 
+	// Batch-enrich participants, team rosters, standings, and user organizer with slug, avatar image, and siteRole.
+	userIDSet := make(map[string]bool)
+	for _, m := range memberViews {
+		if m.UserID != "" {
+			userIDSet[m.UserID] = true
+		}
+	}
+	for _, p := range pointsOverview {
+		if p.UserID != "" {
+			userIDSet[p.UserID] = true
+		}
+	}
+	for _, l := range ladderOverview {
+		if l.UserID != "" {
+			userIDSet[l.UserID] = true
+		}
+	}
+	if e.OwnerType == "USER" && e.OwnerUserID.Valid && e.OwnerUserID.String != "" {
+		userIDSet[e.OwnerUserID.String] = true
+	}
+
+	type eventUserMeta struct {
+		Slug     *string
+		Image    *string
+		SiteRole string
+	}
+	userMeta := make(map[string]eventUserMeta, len(userIDSet))
+	if len(userIDSet) > 0 {
+		ids := make([]string, 0, len(userIDSet))
+		for uid := range userIDSet {
+			ids = append(ids, uid)
+		}
+		if uRows, uErr := db.Query(ctx, `SELECT id, slug, image, COALESCE("siteRole"::text, 'USER') FROM "user" WHERE id = ANY($1)`, ids); uErr == nil {
+			defer uRows.Close()
+			for uRows.Next() {
+				var uid, role string
+				var slugVal, imgVal sql.NullString
+				if sErr := uRows.Scan(&uid, &slugVal, &imgVal, &role); sErr == nil {
+					userMeta[uid] = eventUserMeta{
+						Slug:     nullString(slugVal),
+						Image:    nullString(imgVal),
+						SiteRole: role,
+					}
+				}
+			}
+		}
+	}
+
+	for i := range memberViews {
+		if meta, ok := userMeta[memberViews[i].UserID]; ok {
+			memberViews[i].Slug = meta.Slug
+			memberViews[i].Image = meta.Image
+			memberViews[i].SiteRole = meta.SiteRole
+		}
+	}
+	for ti := range teamViews {
+		for pi := range teamViews[ti].PrimaryRoster {
+			if meta, ok := userMeta[teamViews[ti].PrimaryRoster[pi].UserID]; ok {
+				teamViews[ti].PrimaryRoster[pi].Slug = meta.Slug
+				teamViews[ti].PrimaryRoster[pi].Image = meta.Image
+				teamViews[ti].PrimaryRoster[pi].SiteRole = meta.SiteRole
+			}
+		}
+		for bi := range teamViews[ti].BackupRoster {
+			if meta, ok := userMeta[teamViews[ti].BackupRoster[bi].UserID]; ok {
+				teamViews[ti].BackupRoster[bi].Slug = meta.Slug
+				teamViews[ti].BackupRoster[bi].Image = meta.Image
+				teamViews[ti].BackupRoster[bi].SiteRole = meta.SiteRole
+			}
+		}
+	}
+	for i := range pointsOverview {
+		if meta, ok := userMeta[pointsOverview[i].UserID]; ok {
+			pointsOverview[i].Slug = meta.Slug
+			pointsOverview[i].Image = meta.Image
+			pointsOverview[i].SiteRole = meta.SiteRole
+		}
+	}
+	for i := range ladderOverview {
+		if meta, ok := userMeta[ladderOverview[i].UserID]; ok {
+			ladderOverview[i].Slug = meta.Slug
+			ladderOverview[i].Image = meta.Image
+			ladderOverview[i].SiteRole = meta.SiteRole
+		}
+	}
+	ownerSiteRole := ""
+	if e.OwnerType == "USER" && e.OwnerUserID.Valid {
+		if meta, ok := userMeta[e.OwnerUserID.String]; ok {
+			ownerSiteRole = meta.SiteRole
+		}
+	}
+
 	return &EventDetail{
 		ID: e.ID, Name: e.Name, Description: nullString(e.Description), BannerURL: nullString(e.BannerURL),
 		OwnerType: e.OwnerType, OrganizationID: nullString(e.OrganizationID),
 		OwnerUserID: nullString(e.OwnerUserID), OwnerName: nullString(e.OwnerName),
 		OwnerSlug: nullString(e.OwnerSlug), OwnerLogo: nullString(e.OwnerLogo),
+		OwnerSiteRole: ownerSiteRole,
 		Status: e.Status, Tag: e.Tag,
 		DeletedAt:   nullTime(e.DeletedAt),
 		ScoringType: e.ScoringType, ScoringTypeLabel: scoringLabel(e.ScoringType),

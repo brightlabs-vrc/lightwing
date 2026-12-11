@@ -427,6 +427,9 @@ export async function joinEvent(
         {
           userId,
           name: user.vrchatUsername ?? user.name,
+          slug: user.slug ?? '',
+          image: user.image ?? '',
+          siteRole: user.siteRole ?? 'USER',
           classTier: userTier,
           teamId: '',
           teamName: '',
@@ -628,6 +631,9 @@ export async function joinRaceEvent(
       {
         userId,
         name: user.vrchatUsername ?? user.name,
+        slug: user.slug ?? '',
+        image: user.image ?? '',
+        siteRole: user.siteRole ?? 'USER',
         classTier: user.classTier,
         teamId: '',
         teamName: '',
@@ -759,7 +765,8 @@ export async function getLeaderboard(
       ratingVolatility: 0.059,
       peakRating: 1662,
       seasonRatingDelta: 148,
-      isProvisional: true,
+      siteRole: 'USER',
+    isProvisional: true,
     },
     {
       rank: 2,
@@ -779,7 +786,8 @@ export async function getLeaderboard(
       ratingVolatility: 0.06,
       peakRating: 1550,
       seasonRatingDelta: 32,
-      isProvisional: true,
+      siteRole: 'USER',
+    isProvisional: true,
     },
     {
       rank: 3,
@@ -799,7 +807,8 @@ export async function getLeaderboard(
       ratingVolatility: 0.061,
       peakRating: 1500,
       seasonRatingDelta: -82,
-      isProvisional: true,
+      siteRole: 'USER',
+    isProvisional: true,
     },
   ]
 
@@ -899,8 +908,8 @@ export async function getPublicTeamProfile(teamOrSlug: string): Promise<teammana
       availableYears: [new Date().getUTCFullYear()],
     },
     members: [
-      { userId: 'mock-user-1', name: 'Thunder Bolt', slug: 'thunder-bolt', image: '', role: 'ADMINISTRATOR' },
-      { userId: 'mock-user-2', name: 'Shadow Runner', slug: 'shadow-runner', image: '', role: 'MEMBER' },
+      { userId: 'mock-user-1', name: 'Thunder Bolt', slug: 'thunder-bolt', image: '', role: 'ADMINISTRATOR', siteRole: 'USER' },
+      { userId: 'mock-user-2', name: 'Shadow Runner', slug: 'shadow-runner', image: '', role: 'MEMBER', siteRole: 'USER' },
     ],
   }
 }
@@ -1041,6 +1050,7 @@ const mockPublicNewsletters: teammanager.Newsletter[] = [
     authorName: 'Mock Admin',
     authorSlug: 'mock-admin',
     authorImage: '',
+    authorSiteRole: 'SITE_ADMIN',
     title: 'Season 4 Grand Prix Schedule & Rule Updates',
     slug: 'season-4-grand-prix-schedule',
     summary: 'Key dates, track rotations, and class tier adjustments for the upcoming Season 4 Grand Prix.',
@@ -1052,6 +1062,7 @@ const mockPublicNewsletters: teammanager.Newsletter[] = [
     editedByUserId: '',
     editedByName: '',
     editedBySlug: '',
+    editedBySiteRole: '',
     createdAt: now,
     updatedAt: now,
   },
