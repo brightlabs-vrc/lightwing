@@ -21,9 +21,12 @@ type ListTeamMembersResponse struct {
 
 func listTeamMembers(ctx context.Context, id, search string, limit, offset int) (*ListTeamMembersResponse, error) {
 	// Try roster for team first
-	_, teamErr := q().GetTeamByID(ctx, id)
+	teamRow, teamErr := q().GetTeamByID(ctx, id)
+	if errors.Is(teamErr, sql.ErrNoRows) {
+		teamRow, teamErr = q().GetTeamBySlug(ctx, id)
+	}
 	if teamErr == nil {
-		roster, err := q().ListRosterForTeam(ctx, id)
+		roster, err := q().ListRosterForTeam(ctx, teamRow.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -33,6 +36,11 @@ func listTeamMembers(ctx context.Context, id, search string, limit, offset int) 
 			if m.Slug.Valid && m.Slug.String != "" {
 				s := m.Slug.String
 				slug = &s
+			}
+			var img *string
+			if m.Image.Valid && m.Image.String != "" {
+				i := m.Image.String
+				img = &i
 			}
 			role := "member"
 			if m.Role.Valid && m.Role.String != "" {
@@ -52,6 +60,7 @@ func listTeamMembers(ctx context.Context, id, search string, limit, offset int) 
 				Name:   mName,
 				Slug:   slug,
 				Role:   role,
+				Image:  img,
 			})
 		}
 		total := len(members)
@@ -68,16 +77,23 @@ func listTeamMembers(ctx context.Context, id, search string, limit, offset int) 
 		return &ListTeamMembersResponse{Members: members, Total: total}, nil
 	}
 
-	// Fallback to org members
+	// Fallback to org members (resolve ID or slug)
+	targetOrgID := id
+	if orgID, oErr := q().OrgIDByID(ctx, id); oErr == nil {
+		targetOrgID = orgID
+	} else if slugID, sErr := q().OrgIDBySlug(ctx, id); sErr == nil {
+		targetOrgID = slugID
+	}
+
 	var total int64
 	var stubs []memberStub
 	var err error
 	if search == "" {
-		if total, err = q().CountTeamMembers(ctx, id); err != nil {
+		if total, err = q().CountTeamMembers(ctx, targetOrgID); err != nil {
 			return nil, err
 		}
 		rows, err := q().ListTeamMemberRows(ctx, sqlc.ListTeamMemberRowsParams{
-			OrganizationId: id,
+			OrganizationId: targetOrgID,
 			Column2:        int32(limit),
 			Offset:         int32(offset),
 		})
@@ -88,18 +104,18 @@ func listTeamMembers(ctx context.Context, id, search string, limit, offset int) 
 		for _, r := range rows {
 			stubs = append(stubs, memberStub{
 				UserID: r.UserId, Role: r.Role, Name: r.Name,
-				VrchatUsername: r.VrchatUsername, Slug: r.Slug,
+				VrchatUsername: r.VrchatUsername, Slug: r.Slug, Image: r.Image,
 			})
 		}
 	} else {
 		if total, err = q().CountTeamMembersBySearch(ctx, sqlc.CountTeamMembersBySearchParams{
-			OrganizationId: id,
+			OrganizationId: targetOrgID,
 			Column2:        search,
 		}); err != nil {
 			return nil, err
 		}
 		rows, err := q().ListTeamMemberRowsBySearch(ctx, sqlc.ListTeamMemberRowsBySearchParams{
-			OrganizationId: id,
+			OrganizationId: targetOrgID,
 			Column2:        search,
 			Column3:        int32(limit),
 			Offset:         int32(offset),
@@ -111,7 +127,7 @@ func listTeamMembers(ctx context.Context, id, search string, limit, offset int) 
 		for _, r := range rows {
 			stubs = append(stubs, memberStub{
 				UserID: r.UserId, Role: r.Role, Name: r.Name,
-				VrchatUsername: r.VrchatUsername, Slug: r.Slug,
+				VrchatUsername: r.VrchatUsername, Slug: r.Slug, Image: r.Image,
 			})
 		}
 	}
@@ -119,13 +135,20 @@ func listTeamMembers(ctx context.Context, id, search string, limit, offset int) 
 	for _, m := range stubs {
 		var slug *string
 		if m.Slug.Valid {
-			slug = &m.Slug.String
+			s := m.Slug.String
+			slug = &s
+		}
+		var img *string
+		if m.Image.Valid && m.Image.String != "" {
+			i := m.Image.String
+			img = &i
 		}
 		members = append(members, MemberListItem{
 			UserID: m.UserID,
 			Name:   displayName(m.Name, m.VrchatUsername),
 			Slug:   slug,
 			Role:   m.Role,
+			Image:  img,
 		})
 	}
 	return &ListTeamMembersResponse{Members: members, Total: int(total)}, nil
@@ -138,18 +161,43 @@ type memberStub struct {
 	Name           string
 	VrchatUsername sql.NullString
 	Slug           sql.NullString
+	Image          sql.NullString
 }
 
-func resolvePrimaryOrgOrTarget(ctx context.Context, id string) (string, error) {
-	primOrg, err := q().GetPrimaryOrgForTeam(ctx, id)
+func resolveOrgIDByIDOrSlug(ctx context.Context, idOrSlug string) (string, string, error) {
+	if orgRow, err := q().GetOrgByID(ctx, idOrSlug); err == nil {
+		return orgRow.ID, orgRow.Slug, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return "", "", err
+	}
+	slugRow, err := q().GetOrgBySlug(ctx, idOrSlug)
+	if err != nil {
+		return "", "", err
+	}
+	return slugRow.ID, slugRow.Slug, nil
+}
+
+func resolvePrimaryOrgOrTarget(ctx context.Context, idOrSlug string) (string, error) {
+	teamID := idOrSlug
+	if teamRow, err := q().GetTeamByID(ctx, idOrSlug); err == nil {
+		teamID = teamRow.ID
+	} else if errors.Is(err, sql.ErrNoRows) {
+		if slugTeam, sErr := q().GetTeamBySlug(ctx, idOrSlug); sErr == nil {
+			teamID = slugTeam.ID
+		}
+	} else {
+		return "", err
+	}
+
+	primOrg, err := q().GetPrimaryOrgForTeam(ctx, teamID)
 	if err == nil {
 		return primOrg.ID, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	// Fallback: check if id is an organization directly
-	orgID, err := q().OrgIDByID(ctx, id)
+	// Fallback: check if idOrSlug is an organization directly (by ID or slug)
+	orgID, _, err := resolveOrgIDByIDOrSlug(ctx, idOrSlug)
 	if err != nil {
 		return "", err
 	}
@@ -164,13 +212,19 @@ func addTeamMember(ctx context.Context, actor *auth.Actor, id, userID, role stri
 	}
 
 	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
-		targetOrgID, err := resolvePrimaryOrgOrTarget(ctx, id)
-		if err != nil {
-			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team roster"}
+		allowed, pErr := hasTeamAdminPermission(ctx, actor, id)
+		if pErr != nil {
+			return nil, pErr
 		}
+		if !allowed {
+			targetOrgID, err := resolvePrimaryOrgOrTarget(ctx, id)
+			if err != nil {
+				return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team roster"}
+			}
 
-		if _, _, err := auth.RequirePermission(ctx, actor, targetOrgID, "member", "create"); err != nil {
-			return nil, err
+			if _, _, err := auth.RequirePermission(ctx, actor, targetOrgID, "member", "create"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	targetRole := role
@@ -184,8 +238,11 @@ func addTeamMember(ctx context.Context, actor *auth.Actor, id, userID, role stri
 		return nil, err
 	}
 
-	// Check if this is a team
+	// Check if this is a team (by ID or slug)
 	teamRow, teamErr := q().GetTeamByID(ctx, id)
+	if errors.Is(teamErr, sql.ErrNoRows) {
+		teamRow, teamErr = q().GetTeamBySlug(ctx, id)
+	}
 	if teamErr == nil {
 		if err := q().InsertTeamMemberRow(ctx, sqlc.InsertTeamMemberRowParams{
 			TeamId: teamRow.ID,
@@ -197,17 +254,25 @@ func addTeamMember(ctx context.Context, actor *auth.Actor, id, userID, role stri
 			return nil, err
 		}
 		invalidateTeamCache(ctx, id)
-		return loadTeam(ctx, id)
+		invalidateTeamCache(ctx, teamRow.ID)
+		invalidateTeamCache(ctx, teamRow.Slug)
+		return loadTeam(ctx, teamRow.ID)
 	}
 
-	// Else organization fallback
+	// Else organization fallback (resolve ID or slug)
+	targetOrgID, targetOrgSlug, orgResolveErr := resolveOrgIDByIDOrSlug(ctx, id)
+	if errors.Is(orgResolveErr, sql.ErrNoRows) {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "organization not found"}
+	} else if orgResolveErr != nil {
+		return nil, orgResolveErr
+	}
 	if targetRole == auth.AdministratorRole {
-		if err := assertAdminCapNotReached(ctx, id); err != nil {
+		if err := assertAdminCapNotReached(ctx, targetOrgID); err != nil {
 			return nil, err
 		}
 	}
 	if _, err := q().MemberIDByOrgAndUser(ctx, sqlc.MemberIDByOrgAndUserParams{
-		OrganizationId: id,
+		OrganizationId: targetOrgID,
 		UserId:         userID,
 	}); err == nil {
 		return nil, &errs.Error{Code: errs.AlreadyExists, Message: "user is already a member of this team"}
@@ -215,7 +280,7 @@ func addTeamMember(ctx context.Context, actor *auth.Actor, id, userID, role stri
 		return nil, err
 	}
 	if err := q().InsertMember(ctx, sqlc.InsertMemberParams{
-		OrganizationId: id,
+		OrganizationId: targetOrgID,
 		UserId:         userID,
 		Role:           targetRole,
 	}); isUniqueViolation(err) {
@@ -223,16 +288,18 @@ func addTeamMember(ctx context.Context, actor *auth.Actor, id, userID, role stri
 	} else if err != nil {
 		return nil, err
 	}
-	if err := touchOrg(ctx, id); err != nil {
+	if err := touchOrg(ctx, targetOrgID); err != nil {
 		return nil, err
 	}
 	invalidateTeamCache(ctx, id)
-	_ = auth.InvalidateMemberRole(ctx, id, userID)
+	invalidateTeamCache(ctx, targetOrgID)
+	invalidateTeamCache(ctx, targetOrgSlug)
+	_ = auth.InvalidateMemberRole(ctx, targetOrgID, userID)
 
-	if loaded, err := loadTeam(ctx, id); err == nil {
+	if loaded, err := loadTeam(ctx, targetOrgID); err == nil {
 		return loaded, nil
 	}
-	orgDetail, orgErr := getAdminOrganization(ctx, id)
+	orgDetail, orgErr := getAdminOrganization(ctx, targetOrgID)
 	if orgErr == nil {
 		return &Team{
 			ID:                          orgDetail.ID,
@@ -258,18 +325,27 @@ func updateTeamMemberRole(ctx context.Context, actor *auth.Actor, id, userID, ro
 	}
 
 	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
-		targetOrgID, err := resolvePrimaryOrgOrTarget(ctx, id)
-		if err != nil {
-			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team roster"}
+		allowed, pErr := hasTeamAdminPermission(ctx, actor, id)
+		if pErr != nil {
+			return nil, pErr
 		}
+		if !allowed {
+			targetOrgID, err := resolvePrimaryOrgOrTarget(ctx, id)
+			if err != nil {
+				return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team roster"}
+			}
 
-		if _, _, err := auth.RequirePermission(ctx, actor, targetOrgID, "member", "update"); err != nil {
-			return nil, err
+			if _, _, err := auth.RequirePermission(ctx, actor, targetOrgID, "member", "update"); err != nil {
+				return nil, err
+			}
 		}
 	}
 
-	// Check if this is a team
+	// Check if this is a team (by ID or slug)
 	teamRow, teamErr := q().GetTeamByID(ctx, id)
+	if errors.Is(teamErr, sql.ErrNoRows) {
+		teamRow, teamErr = q().GetTeamBySlug(ctx, id)
+	}
 	if teamErr == nil {
 		if err := q().UpdateTeamMemberRoleRow(ctx, sqlc.UpdateTeamMemberRoleRowParams{
 			Role:   sql.NullString{String: role, Valid: true},
@@ -279,12 +355,20 @@ func updateTeamMemberRole(ctx context.Context, actor *auth.Actor, id, userID, ro
 			return nil, err
 		}
 		invalidateTeamCache(ctx, id)
-		return loadTeam(ctx, id)
+		invalidateTeamCache(ctx, teamRow.ID)
+		invalidateTeamCache(ctx, teamRow.Slug)
+		return loadTeam(ctx, teamRow.ID)
 	}
 
-	// Org fallback
+	// Org fallback (resolve ID or slug)
+	targetOrgID, targetOrgSlug, orgResolveErr := resolveOrgIDByIDOrSlug(ctx, id)
+	if errors.Is(orgResolveErr, sql.ErrNoRows) {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "organization not found"}
+	} else if orgResolveErr != nil {
+		return nil, orgResolveErr
+	}
 	currentRole, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
-		OrganizationId: id,
+		OrganizationId: targetOrgID,
 		UserId:         userID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -294,27 +378,29 @@ func updateTeamMemberRole(ctx context.Context, actor *auth.Actor, id, userID, ro
 		return nil, err
 	}
 	if role == auth.AdministratorRole && currentRole != auth.AdministratorRole {
-		if err := assertAdminCapNotReached(ctx, id); err != nil {
+		if err := assertAdminCapNotReached(ctx, targetOrgID); err != nil {
 			return nil, err
 		}
 	}
 	if err := q().UpdateMemberRole(ctx, sqlc.UpdateMemberRoleParams{
 		Role:           role,
-		OrganizationId: id,
+		OrganizationId: targetOrgID,
 		UserId:         userID,
 	}); err != nil {
 		return nil, err
 	}
-	if err := touchOrg(ctx, id); err != nil {
+	if err := touchOrg(ctx, targetOrgID); err != nil {
 		return nil, err
 	}
 	invalidateTeamCache(ctx, id)
-	_ = auth.InvalidateMemberRole(ctx, id, userID)
+	invalidateTeamCache(ctx, targetOrgID)
+	invalidateTeamCache(ctx, targetOrgSlug)
+	_ = auth.InvalidateMemberRole(ctx, targetOrgID, userID)
 
-	if loaded, err := loadTeam(ctx, id); err == nil {
+	if loaded, err := loadTeam(ctx, targetOrgID); err == nil {
 		return loaded, nil
 	}
-	orgDetail, orgErr := getAdminOrganization(ctx, id)
+	orgDetail, orgErr := getAdminOrganization(ctx, targetOrgID)
 	if orgErr == nil {
 		return &Team{
 			ID:                          orgDetail.ID,
@@ -339,18 +425,27 @@ func removeTeamMember(ctx context.Context, actor *auth.Actor, id, userID string)
 	}
 
 	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
-		targetOrgID, err := resolvePrimaryOrgOrTarget(ctx, id)
-		if err != nil {
-			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team roster"}
+		allowed, pErr := hasTeamAdminPermission(ctx, actor, id)
+		if pErr != nil {
+			return nil, pErr
 		}
+		if !allowed {
+			targetOrgID, err := resolvePrimaryOrgOrTarget(ctx, id)
+			if err != nil {
+				return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team roster"}
+			}
 
-		if _, _, err := auth.RequirePermission(ctx, actor, targetOrgID, "member", "delete"); err != nil {
-			return nil, err
+			if _, _, err := auth.RequirePermission(ctx, actor, targetOrgID, "member", "delete"); err != nil {
+				return nil, err
+			}
 		}
 	}
 
-	// Check if this is a team
+	// Check if this is a team (by ID or slug)
 	teamRow, teamErr := q().GetTeamByID(ctx, id)
+	if errors.Is(teamErr, sql.ErrNoRows) {
+		teamRow, teamErr = q().GetTeamBySlug(ctx, id)
+	}
 	if teamErr == nil {
 		if err := q().DeleteTeamMemberRow(ctx, sqlc.DeleteTeamMemberRowParams{
 			TeamId: teamRow.ID,
@@ -359,12 +454,20 @@ func removeTeamMember(ctx context.Context, actor *auth.Actor, id, userID string)
 			return nil, err
 		}
 		invalidateTeamCache(ctx, id)
-		return loadTeam(ctx, id)
+		invalidateTeamCache(ctx, teamRow.ID)
+		invalidateTeamCache(ctx, teamRow.Slug)
+		return loadTeam(ctx, teamRow.ID)
 	}
 
-	// Org fallback
+	// Org fallback (resolve ID or slug)
+	targetOrgID, targetOrgSlug, orgResolveErr := resolveOrgIDByIDOrSlug(ctx, id)
+	if errors.Is(orgResolveErr, sql.ErrNoRows) {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "organization not found"}
+	} else if orgResolveErr != nil {
+		return nil, orgResolveErr
+	}
 	if _, err := q().MemberIDByOrgAndUser(ctx, sqlc.MemberIDByOrgAndUserParams{
-		OrganizationId: id,
+		OrganizationId: targetOrgID,
 		UserId:         userID,
 	}); errors.Is(err, sql.ErrNoRows) {
 		return nil, &errs.Error{Code: errs.NotFound, Message: "member not found"}
@@ -372,21 +475,23 @@ func removeTeamMember(ctx context.Context, actor *auth.Actor, id, userID string)
 		return nil, err
 	}
 	if err := q().DeleteMember(ctx, sqlc.DeleteMemberParams{
-		OrganizationId: id,
+		OrganizationId: targetOrgID,
 		UserId:         userID,
 	}); err != nil {
 		return nil, err
 	}
-	if err := touchOrg(ctx, id); err != nil {
+	if err := touchOrg(ctx, targetOrgID); err != nil {
 		return nil, err
 	}
 	invalidateTeamCache(ctx, id)
-	_ = auth.InvalidateMemberRole(ctx, id, userID)
+	invalidateTeamCache(ctx, targetOrgID)
+	invalidateTeamCache(ctx, targetOrgSlug)
+	_ = auth.InvalidateMemberRole(ctx, targetOrgID, userID)
 
-	if loaded, err := loadTeam(ctx, id); err == nil {
+	if loaded, err := loadTeam(ctx, targetOrgID); err == nil {
 		return loaded, nil
 	}
-	orgDetail, orgErr := getAdminOrganization(ctx, id)
+	orgDetail, orgErr := getAdminOrganization(ctx, targetOrgID)
 	if orgErr == nil {
 		return &Team{
 			ID:                          orgDetail.ID,

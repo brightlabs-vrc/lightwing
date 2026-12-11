@@ -1,5 +1,6 @@
 import { useAuth } from '../../hooks/useAuth'
 import { usePageHead } from '../../hooks/usePageHead'
+import { buildSeoMeta } from '../../lib/seo'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -18,6 +19,7 @@ import {
 } from '@pxlkit/ui-kit'
 import type { eventmanager } from '../../lib/client'
 import { PixelSkeletonList } from '../../components/LoadingSkeleton'
+import { EventBanner } from '../../components/EventBanner'
 import type { EventStatus, EventTag } from '../../types'
 
 const CLASS_TIER_LABELS: Record<string, string> = {
@@ -60,6 +62,13 @@ const TAG_TONE: Record<EventTag, 'purple' | 'cyan'> = {
 }
 
 export const Route = createFileRoute('/events/')({
+  ssr: 'data-only',
+  head: () => ({
+    meta: buildSeoMeta({
+      title: 'Competitive Events',
+      description: 'Explore competitive racing events on UmaKeiba.',
+    }),
+  }),
   component: EventsPage,
 })
 
@@ -160,7 +169,7 @@ function EventsPage() {
       </div>
 
       {/* Tab Filter Controls */}
-      <div className="flex justify-center items-center gap-2 mb-6">
+      <div className="flex flex-wrap justify-center items-center gap-2 mb-6">
         <PixelButton
           variant={activeTab === 'ACTIVE' ? 'solid' : 'ghost'}
           tone={activeTab === 'ACTIVE' ? 'purple' : 'neutral'}
@@ -212,7 +221,19 @@ function EventsPage() {
                   params={{ eventId: event.id }}
                   className="block"
                 >
-                  <PixelCard className="hover:border-retro-primary transition-all duration-150">
+                  <PixelCard className="hover:border-retro-primary transition-all duration-150 overflow-hidden">
+                    <div className="-mx-4 -mt-4 mb-4 h-36 border-b-2 border-retro-border bg-retro-bg overflow-hidden">
+                      <EventBanner
+                        id={event.id}
+                        name={event.name}
+                        bannerUrl={event.bannerUrl}
+                        classRestriction={event.classRestriction}
+                        tag={event.tag}
+                        ownerName={event.ownerName}
+                        ownerLogo={event.ownerLogo}
+                        variant="card"
+                      />
+                    </div>
                     <PixelStack gap={4}>
                       <PixelStack direction="row" gap={4} align="start" justify="between" wrap>
                         <PixelStack gap={2}>

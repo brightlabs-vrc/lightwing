@@ -203,17 +203,46 @@ func GetActiveScoringTable(scoringRulesMode string, customScoringTables any, gra
 	return &t
 }
 
-// IsAutoDeferGrade reports whether a grade auto-defers under an event config.
-func IsAutoDeferGrade(scoringRulesMode string, customScoringTables any, grade string) bool {
-	if !validGrade(grade) {
-		return false
-	}
-	g := RaceGrade(grade)
+// IsAutoDeferEnabled reports whether auto-deferral is enabled at the event level.
+func IsAutoDeferEnabled(scoringRulesMode string, customScoringTables any) bool {
 	if truthy(customScoringTables) {
 		if m := asCustomMap(customScoringTables); m != nil {
 			if enabled, ok := m["autoDeferEnabled"].(bool); ok && !enabled {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+// ValidateStandardCustomScoringTables validates an optional customScoringTables
+// override stored alongside STANDARD scoring mode. Accepts either a full valid
+// custom scoring tables payload or a minimal object containing autoDeferEnabled.
+func ValidateStandardCustomScoringTables(input any) error {
+	obj, ok := input.(map[string]any)
+	if !ok || obj == nil {
+		return &errs.Error{Code: errs.InvalidArgument, Message: "customScoringTables must be an object"}
+	}
+	if _, err := ValidateCustomScoringTables(obj); err == nil {
+		return nil
+	}
+	if _, ok := obj["autoDeferEnabled"].(bool); ok {
+		return nil
+	}
+	return &errs.Error{Code: errs.InvalidArgument, Message: "customScoringTables in STANDARD mode must be valid scoring tables or include boolean autoDeferEnabled"}
+}
+
+// IsAutoDeferGrade reports whether a grade auto-defers under an event config.
+func IsAutoDeferGrade(scoringRulesMode string, customScoringTables any, grade string) bool {
+	if !validGrade(grade) {
+		return false
+	}
+	if !IsAutoDeferEnabled(scoringRulesMode, customScoringTables) {
+		return false
+	}
+	g := RaceGrade(grade)
+	if scoringRulesMode == "CUSTOM" && truthy(customScoringTables) {
+		if m := asCustomMap(customScoringTables); m != nil {
 			if gm, ok := m[string(g)].(map[string]any); ok {
 				if b, ok := gm["autoDefer"].(bool); ok {
 					return b

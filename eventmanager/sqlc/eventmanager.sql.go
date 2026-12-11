@@ -127,17 +127,19 @@ func (q *Queries) CreateDataset(ctx context.Context, arg CreateDatasetParams) (D
 }
 
 const createEvent = `-- name: CreateEvent :exec
-INSERT INTO "event" (id, name, description, "ownerType", "organizationId", "ownerUserId",
+INSERT INTO "event" (id, name, description, "bannerUrl", "ownerType", "organizationId", "ownerUserId",
   status, tag, "scoringType", "scoringRulesMode", "customScoringTables", "classRestriction",
   "granularParticipation", "scheduledAt", "participantLimit", "maxConcurrentRaceParticipations",
+  "isTeamEvent", "maxPrimaryRosterSize", "maxBackupRosterSize",
   "createdAt", "updatedAt")
-VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16)
+VALUES ($1,$2,$3,$4,$5,$6,$7,'DRAFT',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20)
 `
 
 type CreateEventParams struct {
 	ID                              string
 	Name                            string
 	Description                     sql.NullString
+	BannerUrl                       sql.NullString
 	OwnerType                       interface{}
 	OrganizationId                  sql.NullString
 	OwnerUserId                     sql.NullString
@@ -150,6 +152,9 @@ type CreateEventParams struct {
 	ScheduledAt                     sql.NullTime
 	ParticipantLimit                sql.NullInt32
 	MaxConcurrentRaceParticipations sql.NullInt32
+	IsTeamEvent                     bool
+	MaxPrimaryRosterSize            sql.NullInt32
+	MaxBackupRosterSize             sql.NullInt32
 	CreatedAt                       time.Time
 }
 
@@ -159,6 +164,7 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) error 
 		arg.ID,
 		arg.Name,
 		arg.Description,
+		arg.BannerUrl,
 		arg.OwnerType,
 		arg.OrganizationId,
 		arg.OwnerUserId,
@@ -171,6 +177,9 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) error 
 		arg.ScheduledAt,
 		arg.ParticipantLimit,
 		arg.MaxConcurrentRaceParticipations,
+		arg.IsTeamEvent,
+		arg.MaxPrimaryRosterSize,
+		arg.MaxBackupRosterSize,
 		arg.CreatedAt,
 	)
 	return err
@@ -451,7 +460,7 @@ func (q *Queries) GetEventMemberCount(ctx context.Context, eventid string) (int6
 }
 
 const getEventRow = `-- name: GetEventRow :one
-SELECT e.id, e.name, e.description, e."ownerType", e."organizationId", e."ownerUserId", e.status, e.tag, e."deletedAt", e."scoringType", e."scoringRulesMode", e."customScoringTables", e."classRestriction", e."granularParticipation", e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations", e."createdAt", e."updatedAt",
+SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId", e.status, e.tag, e."deletedAt", e."scoringType", e."scoringRulesMode", e."customScoringTables", e."classRestriction", e."granularParticipation", e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations", e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize", e."createdAt", e."updatedAt",
 COALESCE(o.name, u."vrchatUsername", u.name) AS "ownerName",
 COALESCE(o.slug, u.slug) AS "ownerSlug",
 COALESCE(o.logo, u.image) AS "ownerLogo"
@@ -465,6 +474,7 @@ type GetEventRowRow struct {
 	ID                              string
 	Name                            string
 	Description                     sql.NullString
+	BannerUrl                       sql.NullString
 	OwnerType                       interface{}
 	OrganizationId                  sql.NullString
 	OwnerUserId                     sql.NullString
@@ -480,6 +490,9 @@ type GetEventRowRow struct {
 	ScheduledAt                     sql.NullTime
 	ParticipantLimit                sql.NullInt32
 	MaxConcurrentRaceParticipations sql.NullInt32
+	IsTeamEvent                     bool
+	MaxPrimaryRosterSize            sql.NullInt32
+	MaxBackupRosterSize             sql.NullInt32
 	CreatedAt                       time.Time
 	UpdatedAt                       time.Time
 	OwnerName                       string
@@ -495,6 +508,7 @@ func (q *Queries) GetEventRow(ctx context.Context, id string) (GetEventRowRow, e
 		&i.ID,
 		&i.Name,
 		&i.Description,
+		&i.BannerUrl,
 		&i.OwnerType,
 		&i.OrganizationId,
 		&i.OwnerUserId,
@@ -510,6 +524,9 @@ func (q *Queries) GetEventRow(ctx context.Context, id string) (GetEventRowRow, e
 		&i.ScheduledAt,
 		&i.ParticipantLimit,
 		&i.MaxConcurrentRaceParticipations,
+		&i.IsTeamEvent,
+		&i.MaxPrimaryRosterSize,
+		&i.MaxBackupRosterSize,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.OwnerName,
@@ -628,26 +645,27 @@ func (q *Queries) GetRaceEventMemberCount(ctx context.Context, raceeventid strin
 }
 
 const getRaceEventRow = `-- name: GetRaceEventRow :one
-SELECT id, "eventId", name, sequence, "distanceMeters", "trackType", location, "scoringType", grade, "classRestriction", "startsAt", "endsAt", "participantLimit", "createdAt", "updatedAt"
+SELECT id, "eventId", name, sequence, "distanceMeters", "trackType", location, "scoringType", grade, "classRestriction", "startsAt", "endsAt", "participantLimit", "maxMembersPerTeam", "createdAt", "updatedAt"
 FROM "race_event" WHERE id = $1
 `
 
 type GetRaceEventRowRow struct {
-	ID               string
-	EventId          string
-	Name             string
-	Sequence         int32
-	DistanceMeters   int32
-	TrackType        string
-	Location         string
-	ScoringType      sql.NullInt16
-	Grade            sql.NullString
-	ClassRestriction interface{}
-	StartsAt         sql.NullTime
-	EndsAt           sql.NullTime
-	ParticipantLimit sql.NullInt32
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                string
+	EventId           string
+	Name              string
+	Sequence          int32
+	DistanceMeters    int32
+	TrackType         string
+	Location          string
+	ScoringType       sql.NullInt16
+	Grade             sql.NullString
+	ClassRestriction  interface{}
+	StartsAt          sql.NullTime
+	EndsAt            sql.NullTime
+	ParticipantLimit  sql.NullInt32
+	MaxMembersPerTeam sql.NullInt32
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // Full race row (replaces raceEventColumns scans).
@@ -668,22 +686,73 @@ func (q *Queries) GetRaceEventRow(ctx context.Context, id string) (GetRaceEventR
 		&i.StartsAt,
 		&i.EndsAt,
 		&i.ParticipantLimit,
+		&i.MaxMembersPerTeam,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const getUserClassTier = `-- name: GetUserClassTier :one
-SELECT "classTier" FROM "user" WHERE id = $1
+const getOrgUserClassTier = `-- name: GetOrgUserClassTier :one
+SELECT "classTier" FROM "org_class_tier" WHERE "organizationId" = $1 AND "userId" = $2
 `
 
-// User class tier lookup (used by AddRaceEventMember, JoinRaceEvent).
-func (q *Queries) GetUserClassTier(ctx context.Context, id string) (interface{}, error) {
-	row := q.db.QueryRowContext(ctx, getUserClassTier, id)
+type GetOrgUserClassTierParams struct {
+	OrganizationId string
+	UserId         string
+}
+
+// Org-scoped user class tier lookup (used by AddRaceEventMember, JoinRaceEvent, AddEventMember, JoinEvent).
+func (q *Queries) GetOrgUserClassTier(ctx context.Context, arg GetOrgUserClassTierParams) (interface{}, error) {
+	row := q.db.QueryRowContext(ctx, getOrgUserClassTier, arg.OrganizationId, arg.UserId)
 	var classTier interface{}
 	err := row.Scan(&classTier)
 	return classTier, err
+}
+
+const listUserOrgClassTiers = `-- name: ListUserOrgClassTiers :many
+SELECT oct."organizationId", o.name AS "organizationName", o.slug AS "organizationSlug", oct."classTier", oct."updatedAt"
+FROM "org_class_tier" oct
+JOIN "organization" o ON o.id = oct."organizationId"
+WHERE oct."userId" = $1
+ORDER BY o.name ASC
+`
+
+type ListUserOrgClassTiersRow struct {
+	OrganizationId   string
+	OrganizationName string
+	OrganizationSlug string
+	ClassTier        interface{}
+	UpdatedAt        time.Time
+}
+
+func (q *Queries) ListUserOrgClassTiers(ctx context.Context, userId string) ([]ListUserOrgClassTiersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUserOrgClassTiers, userId)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserOrgClassTiersRow
+	for rows.Next() {
+		var i ListUserOrgClassTiersRow
+		if err := rows.Scan(
+			&i.OrganizationId,
+			&i.OrganizationName,
+			&i.OrganizationSlug,
+			&i.ClassTier,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertDeferredResult = `-- name: InsertDeferredResult :exec
@@ -904,26 +973,27 @@ func (q *Queries) InsertPointsStandingsRow(ctx context.Context, arg InsertPoints
 const insertRaceEvent = `-- name: InsertRaceEvent :exec
 INSERT INTO "race_event" (id, "eventId", name, sequence, "distanceMeters", "trackType",
     location, "scoringType", grade, "classRestriction", "startsAt", "endsAt",
-    "participantLimit", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    "participantLimit", "maxMembersPerTeam", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 `
 
 type InsertRaceEventParams struct {
-	ID               string
-	EventId          string
-	Name             string
-	Sequence         int32
-	DistanceMeters   int32
-	TrackType        string
-	Location         string
-	ScoringType      sql.NullInt16
-	Grade            sql.NullString
-	ClassRestriction interface{}
-	StartsAt         sql.NullTime
-	EndsAt           sql.NullTime
-	ParticipantLimit sql.NullInt32
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                string
+	EventId           string
+	Name              string
+	Sequence          int32
+	DistanceMeters    int32
+	TrackType         string
+	Location          string
+	ScoringType       sql.NullInt16
+	Grade             sql.NullString
+	ClassRestriction  interface{}
+	StartsAt          sql.NullTime
+	EndsAt            sql.NullTime
+	ParticipantLimit  sql.NullInt32
+	MaxMembersPerTeam sql.NullInt32
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // Create race event row.
@@ -942,6 +1012,7 @@ func (q *Queries) InsertRaceEvent(ctx context.Context, arg InsertRaceEventParams
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.ParticipantLimit,
+		arg.MaxMembersPerTeam,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -1010,10 +1081,12 @@ func (q *Queries) ListAllEligibleRaces(ctx context.Context) ([]ListAllEligibleRa
 
 const listAutoDeferralInputs = `-- name: ListAutoDeferralInputs :many
 SELECT res.id, res."raceEventId", r.grade, res."userId", res.position,
-       res.points, res."resultStatus", u."classTier"
+       res.points, res."resultStatus", oct."classTier"
 FROM "race_result" res
 JOIN "race_event" r ON r.id = res."raceEventId"
+JOIN "event" e ON e.id = r."eventId"
 JOIN "user" u ON u.id = res."userId"
+LEFT JOIN "org_class_tier" oct ON oct."organizationId" = e."organizationId" AND oct."userId" = res."userId"
 WHERE r."eventId" = $1
 `
 
@@ -1245,8 +1318,16 @@ func (q *Queries) ListEventMemberIDs(ctx context.Context, eventid string) ([]str
 }
 
 const listEventMembersByEvent = `-- name: ListEventMembersByEvent :many
-SELECT m."userId", COALESCE(u."vrchatUsername", u.name), u."classTier"
-FROM "event_member" m JOIN "user" u ON u.id = m."userId"
+SELECT m."userId", COALESCE(u."vrchatUsername", u.name), oct."classTier",
+       m."teamId",
+       CASE WHEN e.status = 'CONCLUDED' THEN COALESCE(m."teamNameSnapshot", t.name) ELSE COALESCE(t.name, m."teamNameSnapshot") END AS "teamName",
+       CASE WHEN e.status = 'CONCLUDED' THEN COALESCE(m."teamSlugSnapshot", t.slug) ELSE COALESCE(t.slug, m."teamSlugSnapshot") END AS "teamSlug",
+       m."rosterRole"
+FROM "event_member" m
+JOIN "event" e ON e.id = m."eventId"
+JOIN "user" u ON u.id = m."userId"
+LEFT JOIN "org_class_tier" oct ON oct."organizationId" = e."organizationId" AND oct."userId" = m."userId"
+LEFT JOIN "team" t ON t.id = m."teamId"
 WHERE m."eventId" = $1
 `
 
@@ -1254,6 +1335,10 @@ type ListEventMembersByEventRow struct {
 	UserId         string
 	VrchatUsername string
 	ClassTier      interface{}
+	TeamId         sql.NullString
+	TeamName       sql.NullString
+	TeamSlug       sql.NullString
+	RosterRole     sql.NullString
 }
 
 // Event members with display names (used by LoadEvent).
@@ -1266,7 +1351,7 @@ func (q *Queries) ListEventMembersByEvent(ctx context.Context, eventid string) (
 	var items []ListEventMembersByEventRow
 	for rows.Next() {
 		var i ListEventMembersByEventRow
-		if err := rows.Scan(&i.UserId, &i.VrchatUsername, &i.ClassTier); err != nil {
+		if err := rows.Scan(&i.UserId, &i.VrchatUsername, &i.ClassTier, &i.TeamId, &i.TeamName, &i.TeamSlug, &i.RosterRole); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1281,23 +1366,24 @@ func (q *Queries) ListEventMembersByEvent(ctx context.Context, eventid string) (
 }
 
 const listEventRaces = `-- name: ListEventRaces :many
-SELECT id, name, sequence, "distanceMeters", "trackType", location, "scoringType", grade, "classRestriction", "startsAt", "endsAt", "participantLimit"
+SELECT id, name, sequence, "distanceMeters", "trackType", location, "scoringType", grade, "classRestriction", "startsAt", "endsAt", "participantLimit", "maxMembersPerTeam"
 FROM "race_event" WHERE "eventId" = $1 ORDER BY sequence ASC
 `
 
 type ListEventRacesRow struct {
-	ID               string
-	Name             string
-	Sequence         int32
-	DistanceMeters   int32
-	TrackType        string
-	Location         string
-	ScoringType      sql.NullInt16
-	Grade            sql.NullString
-	ClassRestriction interface{}
-	StartsAt         sql.NullTime
-	EndsAt           sql.NullTime
-	ParticipantLimit sql.NullInt32
+	ID                string
+	Name              string
+	Sequence          int32
+	DistanceMeters    int32
+	TrackType         string
+	Location          string
+	ScoringType       sql.NullInt16
+	Grade             sql.NullString
+	ClassRestriction  interface{}
+	StartsAt          sql.NullTime
+	EndsAt            sql.NullTime
+	ParticipantLimit  sql.NullInt32
+	MaxMembersPerTeam sql.NullInt32
 }
 
 // Races of an event for LoadEvent.
@@ -1323,6 +1409,7 @@ func (q *Queries) ListEventRaces(ctx context.Context, eventid string) ([]ListEve
 			&i.StartsAt,
 			&i.EndsAt,
 			&i.ParticipantLimit,
+			&i.MaxMembersPerTeam,
 		); err != nil {
 			return nil, err
 		}
@@ -1381,12 +1468,14 @@ func (q *Queries) ListEventSchedules(ctx context.Context, eventid string) ([]Lis
 }
 
 const listEvents = `-- name: ListEvents :many
-SELECT e.id, e.name, e.description, e."ownerType", e."organizationId", e."ownerUserId",
+SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId",
 e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."granularParticipation",
 e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations",
+e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize",
 e."createdAt", e."updatedAt",
 (SELECT COUNT(*) FROM "race_event" r WHERE r."eventId" = e.id),
 (SELECT COUNT(*) FROM "event_member" m WHERE m."eventId" = e.id),
+(SELECT COUNT(*) FROM "event_team" et WHERE et."eventId" = e.id) AS "teamCount",
 COALESCE(o.name, u."vrchatUsername", u.name) AS "ownerName",
 COALESCE(o.slug, u.slug) AS "ownerSlug",
 COALESCE(o.logo, u.image) AS "ownerLogo"
@@ -1416,6 +1505,7 @@ type ListEventsRow struct {
 	ID                              string
 	Name                            string
 	Description                     sql.NullString
+	BannerUrl                       sql.NullString
 	OwnerType                       interface{}
 	OrganizationId                  sql.NullString
 	OwnerUserId                     sql.NullString
@@ -1429,10 +1519,14 @@ type ListEventsRow struct {
 	ScheduledAt                     sql.NullTime
 	ParticipantLimit                sql.NullInt32
 	MaxConcurrentRaceParticipations sql.NullInt32
+	IsTeamEvent                     bool
+	MaxPrimaryRosterSize            sql.NullInt32
+	MaxBackupRosterSize             sql.NullInt32
 	CreatedAt                       time.Time
 	UpdatedAt                       time.Time
 	Count                           int64
 	Count_2                         int64
+	TeamCount                       int64
 	OwnerName                       string
 	OwnerSlug                       string
 	OwnerLogo                       sql.NullString
@@ -1460,6 +1554,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 			&i.ID,
 			&i.Name,
 			&i.Description,
+			&i.BannerUrl,
 			&i.OwnerType,
 			&i.OrganizationId,
 			&i.OwnerUserId,
@@ -1473,10 +1568,14 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 			&i.ScheduledAt,
 			&i.ParticipantLimit,
 			&i.MaxConcurrentRaceParticipations,
+			&i.IsTeamEvent,
+			&i.MaxPrimaryRosterSize,
+			&i.MaxBackupRosterSize,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Count,
 			&i.Count_2,
+			&i.TeamCount,
 			&i.OwnerName,
 			&i.OwnerSlug,
 			&i.OwnerLogo,
@@ -1495,8 +1594,12 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 }
 
 const listLadderOverview = `-- name: ListLadderOverview :many
-SELECT e."userId", COALESCE(u."vrchatUsername", u.name), e.elo, e.wins, e.losses
-FROM "event_ladder_entry" e JOIN "user" u ON u.id = e."userId"
+SELECT e."userId", COALESCE(u."vrchatUsername", u.name), e.elo, e.wins, e.losses,
+       em."teamId", t.name AS "teamName", t.slug AS "teamSlug", em."rosterRole"
+FROM "event_ladder_entry" e
+JOIN "user" u ON u.id = e."userId"
+LEFT JOIN "event_member" em ON em."eventId" = e."eventId" AND em."userId" = e."userId"
+LEFT JOIN "team" t ON t.id = em."teamId"
 WHERE e."eventId" = $1 ORDER BY e.elo DESC
 `
 
@@ -1506,6 +1609,10 @@ type ListLadderOverviewRow struct {
 	Elo            int32
 	Wins           int32
 	Losses         int32
+	TeamId         sql.NullString
+	TeamName       sql.NullString
+	TeamSlug       sql.NullString
+	RosterRole     sql.NullString
 }
 
 func (q *Queries) ListLadderOverview(ctx context.Context, eventid string) ([]ListLadderOverviewRow, error) {
@@ -1523,6 +1630,10 @@ func (q *Queries) ListLadderOverview(ctx context.Context, eventid string) ([]Lis
 			&i.Elo,
 			&i.Wins,
 			&i.Losses,
+			&i.TeamId,
+			&i.TeamName,
+			&i.TeamSlug,
+			&i.RosterRole,
 		); err != nil {
 			return nil, err
 		}
@@ -1538,8 +1649,12 @@ func (q *Queries) ListLadderOverview(ctx context.Context, eventid string) ([]Lis
 }
 
 const listPointsOverview = `-- name: ListPointsOverview :many
-SELECT e."userId", COALESCE(u."vrchatUsername", u.name), e.points
-FROM "event_points_entry" e JOIN "user" u ON u.id = e."userId"
+SELECT e."userId", COALESCE(u."vrchatUsername", u.name), e.points,
+       em."teamId", t.name AS "teamName", t.slug AS "teamSlug", em."rosterRole"
+FROM "event_points_entry" e
+JOIN "user" u ON u.id = e."userId"
+LEFT JOIN "event_member" em ON em."eventId" = e."eventId" AND em."userId" = e."userId"
+LEFT JOIN "team" t ON t.id = em."teamId"
 WHERE e."eventId" = $1 ORDER BY e.points DESC
 `
 
@@ -1547,6 +1662,10 @@ type ListPointsOverviewRow struct {
 	UserId         string
 	VrchatUsername string
 	Points         int32
+	TeamId         sql.NullString
+	TeamName       sql.NullString
+	TeamSlug       sql.NullString
+	RosterRole     sql.NullString
 }
 
 // Scoring overviews (used by LoadEvent).
@@ -1559,7 +1678,7 @@ func (q *Queries) ListPointsOverview(ctx context.Context, eventid string) ([]Lis
 	var items []ListPointsOverviewRow
 	for rows.Next() {
 		var i ListPointsOverviewRow
-		if err := rows.Scan(&i.UserId, &i.VrchatUsername, &i.Points); err != nil {
+		if err := rows.Scan(&i.UserId, &i.VrchatUsername, &i.Points, &i.TeamId, &i.TeamName, &i.TeamSlug, &i.RosterRole); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1574,12 +1693,14 @@ func (q *Queries) ListPointsOverview(ctx context.Context, eventid string) ([]Lis
 }
 
 const listPublicEvents = `-- name: ListPublicEvents :many
-SELECT e.id, e.name, e.description, e."ownerType", e."organizationId", e."ownerUserId",
+SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId",
 e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."granularParticipation",
 e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations",
+e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize",
 e."createdAt", e."updatedAt",
 (SELECT COUNT(*) FROM "race_event" r WHERE r."eventId" = e.id),
 (SELECT COUNT(*) FROM "event_member" m WHERE m."eventId" = e.id),
+(SELECT COUNT(*) FROM "event_team" et WHERE et."eventId" = e.id) AS "teamCount",
 COALESCE(o.name, u."vrchatUsername", u.name) AS "ownerName",
 COALESCE(o.slug, u.slug) AS "ownerSlug",
 COALESCE(o.logo, u.image) AS "ownerLogo"
@@ -1599,6 +1720,7 @@ type ListPublicEventsRow struct {
 	ID                              string
 	Name                            string
 	Description                     sql.NullString
+	BannerUrl                       sql.NullString
 	OwnerType                       interface{}
 	OrganizationId                  sql.NullString
 	OwnerUserId                     sql.NullString
@@ -1612,10 +1734,14 @@ type ListPublicEventsRow struct {
 	ScheduledAt                     sql.NullTime
 	ParticipantLimit                sql.NullInt32
 	MaxConcurrentRaceParticipations sql.NullInt32
+	IsTeamEvent                     bool
+	MaxPrimaryRosterSize            sql.NullInt32
+	MaxBackupRosterSize             sql.NullInt32
 	CreatedAt                       time.Time
 	UpdatedAt                       time.Time
 	Count                           int64
 	Count_2                         int64
+	TeamCount                       int64
 	OwnerName                       string
 	OwnerSlug                       string
 	OwnerLogo                       sql.NullString
@@ -1635,6 +1761,7 @@ func (q *Queries) ListPublicEvents(ctx context.Context, arg ListPublicEventsPara
 			&i.ID,
 			&i.Name,
 			&i.Description,
+			&i.BannerUrl,
 			&i.OwnerType,
 			&i.OrganizationId,
 			&i.OwnerUserId,
@@ -1648,10 +1775,14 @@ func (q *Queries) ListPublicEvents(ctx context.Context, arg ListPublicEventsPara
 			&i.ScheduledAt,
 			&i.ParticipantLimit,
 			&i.MaxConcurrentRaceParticipations,
+			&i.IsTeamEvent,
+			&i.MaxPrimaryRosterSize,
+			&i.MaxBackupRosterSize,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Count,
 			&i.Count_2,
+			&i.TeamCount,
 			&i.OwnerName,
 			&i.OwnerSlug,
 			&i.OwnerLogo,
@@ -1670,8 +1801,18 @@ func (q *Queries) ListPublicEvents(ctx context.Context, arg ListPublicEventsPara
 }
 
 const listRaceEventMembers = `-- name: ListRaceEventMembers :many
-SELECT m."userId", COALESCE(u."vrchatUsername", u.name), u."classTier"
-FROM "race_event_member" m JOIN "user" u ON u.id = m."userId"
+SELECT m."userId", COALESCE(u."vrchatUsername", u.name), oct."classTier",
+       em."teamId",
+       CASE WHEN e.status = 'CONCLUDED' THEN COALESCE(em."teamNameSnapshot", t.name) ELSE COALESCE(t.name, em."teamNameSnapshot") END AS "teamName",
+       CASE WHEN e.status = 'CONCLUDED' THEN COALESCE(em."teamSlugSnapshot", t.slug) ELSE COALESCE(t.slug, em."teamSlugSnapshot") END AS "teamSlug",
+       em."rosterRole"
+FROM "race_event_member" m
+JOIN "race_event" r ON r.id = m."raceEventId"
+JOIN "event" e ON e.id = r."eventId"
+JOIN "user" u ON u.id = m."userId"
+LEFT JOIN "org_class_tier" oct ON oct."organizationId" = e."organizationId" AND oct."userId" = m."userId"
+LEFT JOIN "event_member" em ON em."eventId" = r."eventId" AND em."userId" = m."userId"
+LEFT JOIN "team" t ON t.id = em."teamId"
 WHERE m."raceEventId" = $1
 `
 
@@ -1679,6 +1820,10 @@ type ListRaceEventMembersRow struct {
 	UserId         string
 	VrchatUsername string
 	ClassTier      interface{}
+	TeamId         sql.NullString
+	TeamName       sql.NullString
+	TeamSlug       sql.NullString
+	RosterRole     sql.NullString
 }
 
 // Race members for a race.
@@ -1691,7 +1836,7 @@ func (q *Queries) ListRaceEventMembers(ctx context.Context, raceeventid string) 
 	var items []ListRaceEventMembersRow
 	for rows.Next() {
 		var i ListRaceEventMembersRow
-		if err := rows.Scan(&i.UserId, &i.VrchatUsername, &i.ClassTier); err != nil {
+		if err := rows.Scan(&i.UserId, &i.VrchatUsername, &i.ClassTier, &i.TeamId, &i.TeamName, &i.TeamSlug, &i.RosterRole); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1706,26 +1851,27 @@ func (q *Queries) ListRaceEventMembers(ctx context.Context, raceeventid string) 
 }
 
 const listRaceEventRows = `-- name: ListRaceEventRows :many
-SELECT id, "eventId", name, sequence, "distanceMeters", "trackType", location, "scoringType", grade, "classRestriction", "startsAt", "endsAt", "participantLimit", "createdAt", "updatedAt"
+SELECT id, "eventId", name, sequence, "distanceMeters", "trackType", location, "scoringType", grade, "classRestriction", "startsAt", "endsAt", "participantLimit", "maxMembersPerTeam", "createdAt", "updatedAt"
 FROM "race_event" WHERE "eventId" = $1 ORDER BY sequence ASC
 `
 
 type ListRaceEventRowsRow struct {
-	ID               string
-	EventId          string
-	Name             string
-	Sequence         int32
-	DistanceMeters   int32
-	TrackType        string
-	Location         string
-	ScoringType      sql.NullInt16
-	Grade            sql.NullString
-	ClassRestriction interface{}
-	StartsAt         sql.NullTime
-	EndsAt           sql.NullTime
-	ParticipantLimit sql.NullInt32
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                string
+	EventId           string
+	Name              string
+	Sequence          int32
+	DistanceMeters    int32
+	TrackType         string
+	Location          string
+	ScoringType       sql.NullInt16
+	Grade             sql.NullString
+	ClassRestriction  interface{}
+	StartsAt          sql.NullTime
+	EndsAt            sql.NullTime
+	ParticipantLimit  sql.NullInt32
+	MaxMembersPerTeam sql.NullInt32
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // Full race rows of an event (used by ListRaceEventsCore).
@@ -1752,6 +1898,7 @@ func (q *Queries) ListRaceEventRows(ctx context.Context, eventid string) ([]List
 			&i.StartsAt,
 			&i.EndsAt,
 			&i.ParticipantLimit,
+			&i.MaxMembersPerTeam,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -1864,10 +2011,15 @@ func (q *Queries) ListRaceMemberPairs(ctx context.Context, eventid string) ([]Li
 }
 
 const listRaceMembersByEvent = `-- name: ListRaceMembersByEvent :many
-SELECT m."raceEventId", m."userId", COALESCE(u."vrchatUsername", u.name), u."classTier"
+SELECT m."raceEventId", m."userId", COALESCE(u."vrchatUsername", u.name), oct."classTier",
+       em."teamId", t.name AS "teamName", t.slug AS "teamSlug", em."rosterRole"
 FROM "race_event_member" m
 JOIN "race_event" r ON r.id = m."raceEventId"
+JOIN "event" e ON e.id = r."eventId"
 JOIN "user" u ON u.id = m."userId"
+LEFT JOIN "org_class_tier" oct ON oct."organizationId" = e."organizationId" AND oct."userId" = m."userId"
+LEFT JOIN "event_member" em ON em."eventId" = r."eventId" AND em."userId" = m."userId"
+LEFT JOIN "team" t ON t.id = em."teamId"
 WHERE r."eventId" = $1
 `
 
@@ -1876,6 +2028,10 @@ type ListRaceMembersByEventRow struct {
 	UserId         string
 	VrchatUsername string
 	ClassTier      interface{}
+	TeamId         sql.NullString
+	TeamName       sql.NullString
+	TeamSlug       sql.NullString
+	RosterRole     sql.NullString
 }
 
 // Race members of an event with display names (used by LoadEvent).
@@ -1893,6 +2049,10 @@ func (q *Queries) ListRaceMembersByEvent(ctx context.Context, eventid string) ([
 			&i.UserId,
 			&i.VrchatUsername,
 			&i.ClassTier,
+			&i.TeamId,
+			&i.TeamName,
+			&i.TeamSlug,
+			&i.RosterRole,
 		); err != nil {
 			return nil, err
 		}
@@ -2213,12 +2373,15 @@ UPDATE "event" SET
   name = COALESCE($2, name),
   tag = COALESCE($3, tag),
   description = CASE WHEN $4::boolean THEN $5 ELSE description END,
+  "bannerUrl" = CASE WHEN $19::boolean THEN $20 ELSE "bannerUrl" END,
   "scoringRulesMode" = COALESCE($6, "scoringRulesMode"),
   "customScoringTables" = CASE WHEN $7::boolean THEN NULL WHEN $8::boolean THEN $9 ELSE "customScoringTables" END,
   "classRestriction" = CASE WHEN $10::boolean THEN $11 ELSE "classRestriction" END,
   "scheduledAt" = CASE WHEN $12::boolean THEN $13 ELSE "scheduledAt" END,
   "participantLimit" = CASE WHEN $14::boolean THEN NULL ELSE COALESCE($15, "participantLimit") END,
-  "maxConcurrentRaceParticipations" = CASE WHEN $16::boolean THEN NULL ELSE COALESCE($17, "maxConcurrentRaceParticipations") END
+  "maxConcurrentRaceParticipations" = CASE WHEN $16::boolean THEN NULL ELSE COALESCE($17, "maxConcurrentRaceParticipations") END,
+  "maxPrimaryRosterSize" = CASE WHEN $21::boolean THEN NULL ELSE COALESCE($22, "maxPrimaryRosterSize") END,
+  "maxBackupRosterSize" = CASE WHEN $23::boolean THEN NULL ELSE COALESCE($24, "maxBackupRosterSize") END
 WHERE id = $18
 `
 
@@ -2228,6 +2391,8 @@ type UpdateEventParams struct {
 	Tag       sql.NullString
 	DescSet   bool
 	DescVal   sql.NullString
+	BannerSet bool
+	BannerVal sql.NullString
 	Mode      sql.NullString
 	CtClear   bool
 	CtSet     bool
@@ -2240,6 +2405,10 @@ type UpdateEventParams struct {
 	PlVal     sql.NullInt32
 	McClear   bool
 	McVal     sql.NullInt32
+	MprClear  bool
+	MprVal    sql.NullInt32
+	MbrClear  bool
+	MbrVal    sql.NullInt32
 	ID        string
 }
 
@@ -2265,6 +2434,12 @@ func (q *Queries) UpdateEvent(ctx context.Context, arg UpdateEventParams) error 
 		arg.McClear,
 		arg.McVal,
 		arg.ID,
+		arg.BannerSet,
+		arg.BannerVal,
+		arg.MprClear,
+		arg.MprVal,
+		arg.MbrClear,
+		arg.MbrVal,
 	)
 	return err
 }
@@ -2333,23 +2508,24 @@ func (q *Queries) UpdateEventTag(ctx context.Context, arg UpdateEventTagParams) 
 const updateRaceEvent = `-- name: UpdateRaceEvent :exec
 UPDATE "race_event" SET name=$1, sequence=$2, "distanceMeters"=$3, "trackType"=$4,
     location=$5, "scoringType"=$6, grade=$7, "classRestriction"=$8, "startsAt"=$9,
-    "endsAt"=$10, "participantLimit"=$11, "updatedAt"=$12 WHERE id=$13
+    "endsAt"=$10, "participantLimit"=$11, "maxMembersPerTeam"=$12, "updatedAt"=$13 WHERE id=$14
 `
 
 type UpdateRaceEventParams struct {
-	Name             string
-	Sequence         int32
-	DistanceMeters   int32
-	TrackType        string
-	Location         string
-	ScoringType      sql.NullInt16
-	Grade            sql.NullString
-	ClassRestriction interface{}
-	StartsAt         sql.NullTime
-	EndsAt           sql.NullTime
-	ParticipantLimit sql.NullInt32
-	UpdatedAt        time.Time
-	ID               string
+	Name              string
+	Sequence          int32
+	DistanceMeters    int32
+	TrackType         string
+	Location          string
+	ScoringType       sql.NullInt16
+	Grade             sql.NullString
+	ClassRestriction  interface{}
+	StartsAt          sql.NullTime
+	EndsAt            sql.NullTime
+	ParticipantLimit  sql.NullInt32
+	MaxMembersPerTeam sql.NullInt32
+	UpdatedAt         time.Time
+	ID                string
 }
 
 // Update race event (used by UpdateRaceEvent).
@@ -2366,6 +2542,7 @@ func (q *Queries) UpdateRaceEvent(ctx context.Context, arg UpdateRaceEventParams
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.ParticipantLimit,
+		arg.MaxMembersPerTeam,
 		arg.UpdatedAt,
 		arg.ID,
 	)
@@ -2422,19 +2599,133 @@ func (q *Queries) UpdateRaceSequencesBatch(ctx context.Context, arg UpdateRaceSe
 	return err
 }
 
-const updateUserClassTier = `-- name: UpdateUserClassTier :exec
-UPDATE "user" SET "classTier" = $1 WHERE id = $2
+const upsertOrgUserClassTier = `-- name: UpsertOrgUserClassTier :exec
+INSERT INTO "org_class_tier" (id, "organizationId", "userId", "classTier", "updatedByUserId", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+ON CONFLICT ("organizationId", "userId") DO UPDATE SET
+  "classTier" = EXCLUDED."classTier",
+  "updatedByUserId" = EXCLUDED."updatedByUserId",
+  "updatedAt" = NOW()
 `
 
-type UpdateUserClassTierParams struct {
-	ClassTier interface{}
-	ID        string
+type UpsertOrgUserClassTierParams struct {
+	ID              string
+	OrganizationId  string
+	UserId          string
+	ClassTier       interface{}
+	UpdatedByUserId sql.NullString
 }
 
-// User class tier assignment.
-func (q *Queries) UpdateUserClassTier(ctx context.Context, arg UpdateUserClassTierParams) error {
-	_, err := q.db.ExecContext(ctx, updateUserClassTier, arg.ClassTier, arg.ID)
+func (q *Queries) UpsertOrgUserClassTier(ctx context.Context, arg UpsertOrgUserClassTierParams) error {
+	_, err := q.db.ExecContext(ctx, upsertOrgUserClassTier,
+		arg.ID,
+		arg.OrganizationId,
+		arg.UserId,
+		arg.ClassTier,
+		arg.UpdatedByUserId,
+	)
 	return err
+}
+
+const deleteOrgUserClassTier = `-- name: DeleteOrgUserClassTier :exec
+DELETE FROM "org_class_tier" WHERE "organizationId" = $1 AND "userId" = $2
+`
+
+type DeleteOrgUserClassTierParams struct {
+	OrganizationId string
+	UserId         string
+}
+
+func (q *Queries) DeleteOrgUserClassTier(ctx context.Context, arg DeleteOrgUserClassTierParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOrgUserClassTier, arg.OrganizationId, arg.UserId)
+	return err
+}
+
+const listOrgClassTiers = `-- name: ListOrgClassTiers :many
+SELECT
+  oct."userId",
+  COALESCE(u."vrchatUsername", u.name) AS name,
+  u.slug,
+  u.image,
+  oct."classTier",
+  oct."updatedAt"
+FROM "org_class_tier" oct
+JOIN "user" u ON u.id = oct."userId"
+WHERE oct."organizationId" = $1
+  AND ($2::text = '' OR u.name ILIKE $2 ESCAPE '\' OR u."vrchatUsername" ILIKE $2 ESCAPE '\' OR u.slug ILIKE $2 ESCAPE '\')
+ORDER BY oct."updatedAt" DESC
+LIMIT $3 OFFSET $4
+`
+
+type ListOrgClassTiersParams struct {
+	OrganizationId string
+	Column2        string
+	Limit          int32
+	Offset         int32
+}
+
+type ListOrgClassTiersRow struct {
+	UserId    string
+	Name      string
+	Slug      sql.NullString
+	Image     sql.NullString
+	ClassTier interface{}
+	UpdatedAt time.Time
+}
+
+func (q *Queries) ListOrgClassTiers(ctx context.Context, arg ListOrgClassTiersParams) ([]ListOrgClassTiersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOrgClassTiers,
+		arg.OrganizationId,
+		arg.Column2,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrgClassTiersRow
+	for rows.Next() {
+		var i ListOrgClassTiersRow
+		if err := rows.Scan(
+			&i.UserId,
+			&i.Name,
+			&i.Slug,
+			&i.Image,
+			&i.ClassTier,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countOrgClassTiers = `-- name: CountOrgClassTiers :one
+SELECT COUNT(*)
+FROM "org_class_tier" oct
+JOIN "user" u ON u.id = oct."userId"
+WHERE oct."organizationId" = $1
+  AND ($2::text = '' OR u.name ILIKE $2 ESCAPE '\' OR u."vrchatUsername" ILIKE $2 ESCAPE '\' OR u.slug ILIKE $2 ESCAPE '\')
+`
+
+type CountOrgClassTiersParams struct {
+	OrganizationId string
+	Column2        string
+}
+
+func (q *Queries) CountOrgClassTiers(ctx context.Context, arg CountOrgClassTiersParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOrgClassTiers, arg.OrganizationId, arg.Column2)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const upsertEventPointsEntry = `-- name: UpsertEventPointsEntry :exec

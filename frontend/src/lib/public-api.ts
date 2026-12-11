@@ -5,6 +5,9 @@ import type { auth, eventmanager, scorecalc, teammanager } from './client'
 export type LeaderboardEntry = scorecalc.LeaderboardEntry
 export type LeaderboardResponse = scorecalc.LeaderboardResponse
 export type GetLeaderboardParams = scorecalc.GetLeaderboardParams
+export type TeamLeaderboardEntry = scorecalc.TeamLeaderboardEntry
+export type TeamLeaderboardResponse = scorecalc.TeamLeaderboardResponse
+export type GetTeamLeaderboardParams = scorecalc.GetTeamLeaderboardParams
 
 const now = new Date().toISOString()
 
@@ -61,15 +64,15 @@ const mockRaceMembersMap = new Map<string, eventmanager.RaceEventMemberView[]>([
   [
     'race_mock_001',
     [
-      { userId: 'mock-user-1', name: 'Bolt', classTier: 'OP' },
-      { userId: 'mock-user-2', name: 'Shadow', classTier: 'G3' },
+      { userId: 'mock-user-1', name: 'Bolt', classTier: 'OP', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
+      { userId: 'mock-user-2', name: 'Shadow', classTier: 'G3', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
     ],
   ],
   [
     'race_mock_002',
     [
-      { userId: 'mock-user-1', name: 'Bolt', classTier: 'OP' },
-      { userId: 'mock-user-2', name: 'Shadow', classTier: 'G3' },
+      { userId: 'mock-user-1', name: 'Bolt', classTier: 'OP', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
+      { userId: 'mock-user-2', name: 'Shadow', classTier: 'G3', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
     ],
   ],
 ])
@@ -307,6 +310,7 @@ export async function listPublicEvents(
     id: e.id,
     name: e.name,
     description: e.description,
+    bannerUrl: e.bannerUrl ?? null,
     ownerType: e.ownerType,
     organizationId: e.organizationId,
     ownerUserId: e.ownerUserId,
@@ -324,6 +328,10 @@ export async function listPublicEvents(
     scheduledAt: e.scheduledAt,
     participantLimit: e.participantLimit,
     maxConcurrentRaceParticipations: e.maxConcurrentRaceParticipations,
+    isTeamEvent: e.isTeamEvent ?? false,
+    maxPrimaryRosterSize: e.maxPrimaryRosterSize ?? 0,
+    maxBackupRosterSize: e.maxBackupRosterSize ?? 0,
+    teamCount: e.teams?.length ?? 0,
     raceCount: e.raceEvents.length,
     memberCount: e.members.length,
     createdAt: e.createdAt,
@@ -379,10 +387,10 @@ export async function getPublicEvent(eventId: string): Promise<eventmanager.Even
 
 export async function joinEvent(
   eventId: string,
-  authorization: string,
+  _authorization: string,
 ): Promise<eventmanager.EventDetail> {
   if (!MOCK_MODE) {
-    return appClient.eventmanager.JoinEvent({ eventId, Authorization: authorization })
+    return appClient.eventmanager.JoinEvent({ eventId })
   }
 
   mockPublicEvents = loadMockEvents()
@@ -414,7 +422,21 @@ export async function joinEvent(
   if (!isAlreadyMember) {
     mockPublicEvents[eventIndex] = {
       ...event,
-      members: [...event.members, { userId, name: user.vrchatUsername ?? user.name, classTier: userTier }],
+      members: [
+        ...event.members,
+        {
+          userId,
+          name: user.vrchatUsername ?? user.name,
+          slug: user.slug ?? '',
+          image: user.image ?? '',
+          siteRole: user.siteRole ?? 'USER',
+          classTier: userTier,
+          teamId: '',
+          teamName: '',
+          teamSlug: '',
+          rosterRole: '',
+        },
+      ],
     }
   }
 
@@ -424,10 +446,10 @@ export async function joinEvent(
 
 export async function leaveEvent(
   eventId: string,
-  authorization: string,
+  _authorization: string,
 ): Promise<eventmanager.EventDetail> {
   if (!MOCK_MODE) {
-    return appClient.eventmanager.LeaveEvent({ EventID: eventId, Authorization: authorization })
+    return appClient.eventmanager.LeaveEvent({ EventID: eventId })
   }
 
   mockPublicEvents = loadMockEvents()
@@ -573,10 +595,10 @@ export async function getPublicRaceEvent(
 export async function joinRaceEvent(
   eventId: string,
   raceId: string,
-  authorization: string,
+  _authorization: string,
 ): Promise<eventmanager.RaceEventDetail> {
   if (!MOCK_MODE) {
-    return appClient.eventmanager.JoinRaceEvent({ eventId, raceId, Authorization: authorization })
+    return appClient.eventmanager.JoinRaceEvent({ eventId, raceId })
   }
 
   mockPublicEvents = loadMockEvents()
@@ -604,7 +626,21 @@ export async function joinRaceEvent(
       throw new Error('User is not a member of this event')
     }
     // Auto-enroll user as event member
-    event.members = [...event.members, { userId, name: user.vrchatUsername ?? user.name, classTier: user.classTier }]
+    event.members = [
+      ...event.members,
+      {
+        userId,
+        name: user.vrchatUsername ?? user.name,
+        slug: user.slug ?? '',
+        image: user.image ?? '',
+        siteRole: user.siteRole ?? 'USER',
+        classTier: user.classTier,
+        teamId: '',
+        teamName: '',
+        teamSlug: '',
+        rosterRole: '',
+      },
+    ]
   }
 
   const targetRestriction = event.raceEvents[raceIndex].classRestriction ?? event.classRestriction
@@ -616,7 +652,18 @@ export async function joinRaceEvent(
 
   let raceMembers = mockRaceMembersMap.get(raceId) ?? []
   if (!raceMembers.some((m) => m.userId === userId)) {
-    raceMembers = [...raceMembers, { userId, name: user.vrchatUsername ?? user.name, classTier: userTier }]
+    raceMembers = [
+      ...raceMembers,
+      {
+        userId,
+        name: user.vrchatUsername ?? user.name,
+        classTier: userTier,
+        teamId: '',
+        teamName: '',
+        teamSlug: '',
+        rosterRole: '',
+      },
+    ]
     mockRaceMembersMap.set(raceId, raceMembers)
   }
 
@@ -634,10 +681,10 @@ export async function joinRaceEvent(
 export async function leaveRaceEvent(
   eventId: string,
   raceId: string,
-  authorization: string,
+  _authorization: string,
 ): Promise<eventmanager.RaceEventDetail> {
   if (!MOCK_MODE) {
-    return appClient.eventmanager.LeaveRaceEvent({ eventId, raceId, Authorization: authorization })
+    return appClient.eventmanager.LeaveRaceEvent({ eventId, raceId })
   }
 
   mockPublicEvents = loadMockEvents()
@@ -682,17 +729,22 @@ export async function leaveRaceEvent(
 }
 
 export async function getLeaderboard(
-  params: GetLeaderboardParams = {},
+  params: Partial<GetLeaderboardParams> = {},
 ): Promise<LeaderboardResponse> {
   if (!MOCK_MODE) {
     return appClient.scorecalc.GetLeaderboard({
-      SortBy: params.SortBy,
-      Search: params.Search,
-      ClassTier: params.ClassTier,
-      Limit: params.Limit,
-      Offset: params.Offset,
+      SortBy: params.SortBy ?? '',
+      Search: params.Search ?? '',
+      ClassTier: params.ClassTier ?? '',
+      Year: params.Year ?? 0,
+      AllTime: params.AllTime ?? false,
+      Limit: params.Limit ?? 10,
+      Offset: params.Offset ?? 0,
     })
   }
+
+  const currentYear = new Date().getUTCFullYear()
+  const selectedYear = params.Year && params.Year > 0 ? params.Year : currentYear
 
   const mockEntries: LeaderboardEntry[] = [
     {
@@ -700,21 +752,28 @@ export async function getLeaderboard(
       userId: 'mock-user-1',
       name: 'Thunder Bolt',
       slug: 'thunder-bolt',
-      image: null,
-      classTier: 'OP',
+      image: '',
+      classTier: 'G1',
       totalPoints: 120,
       averagePosition: 1.2,
       averagePointsPerSeason: 60.0,
       eventsParticipated: 2,
       racesParticipated: 4,
       wins: 3,
+      rating: 1648,
+      ratingDeviation: 142,
+      ratingVolatility: 0.059,
+      peakRating: 1662,
+      seasonRatingDelta: 148,
+      siteRole: 'USER',
+    isProvisional: true,
     },
     {
       rank: 2,
       userId: 'mock-user-2',
       name: 'Shadow Runner',
       slug: 'shadow-runner',
-      image: null,
+      image: '',
       classTier: 'G3',
       totalPoints: 95,
       averagePosition: 2.1,
@@ -722,24 +781,38 @@ export async function getLeaderboard(
       eventsParticipated: 2,
       racesParticipated: 4,
       wins: 1,
+      rating: 1532,
+      ratingDeviation: 155,
+      ratingVolatility: 0.06,
+      peakRating: 1550,
+      seasonRatingDelta: 32,
+      siteRole: 'USER',
+    isProvisional: true,
     },
     {
       rank: 3,
       userId: 'mock-admin-1',
       name: 'Mock Admin',
       slug: 'mock-admin',
-      image: null,
-      classTier: null,
+      image: '',
+      classTier: '',
       totalPoints: 40,
       averagePosition: 3.5,
       averagePointsPerSeason: 20.0,
       eventsParticipated: 1,
       racesParticipated: 2,
       wins: 0,
+      rating: 1418,
+      ratingDeviation: 215,
+      ratingVolatility: 0.061,
+      peakRating: 1500,
+      seasonRatingDelta: -82,
+      siteRole: 'USER',
+    isProvisional: true,
     },
   ]
 
-  let filtered = [...mockEntries]
+  let filtered = selectedYear === currentYear ? [...mockEntries] : []
   if (params.Search) {
     const s = params.Search.toLowerCase()
     filtered = filtered.filter(
@@ -756,7 +829,9 @@ export async function getLeaderboard(
     )
   }
 
-  if (params.SortBy === 'avgPosition') {
+  if (params.SortBy === 'rating') {
+    filtered.sort((a, b) => b.rating - a.rating)
+  } else if (params.SortBy === 'avgPosition') {
     filtered.sort((a, b) => a.averagePosition - b.averagePosition)
   } else if (params.SortBy === 'avgPointsPerSeason') {
     filtered.sort((a, b) => b.averagePointsPerSeason - a.averagePointsPerSeason)
@@ -771,6 +846,8 @@ export async function getLeaderboard(
   return {
     entries: pageEntries,
     total: filtered.length,
+    year: selectedYear,
+    availableYears: [currentYear],
     calculatedAt: new Date().toISOString(),
   }
 }
@@ -811,17 +888,80 @@ export async function getPublicTeamProfile(teamOrSlug: string): Promise<teammana
 ### Socials
 - [GitHub](https://github.com)
 - [VRChat](https://vrchat.com)`,
+    status: 'APPROVED',
+    primaryOrganizationId: '',
+    isOrganization: false,
+    organizations: [],
+    teams: [],
     administratorSlotsRemaining: 3,
     stats: {
       rankingAverage: 1.5,
       pointsAverage: 88.5,
       seasonRank: 1,
       averagePointsPerEvent: 95.0,
+      teamEventsParticipated: 0,
+      teamTotalPoints: 0,
+      teamAveragePoints: 0,
+      teamEventRankAverage: 0,
+      seasonRankSource: 'MEMBER_AVERAGE',
+      year: new Date().getUTCFullYear(),
+      availableYears: [new Date().getUTCFullYear()],
     },
     members: [
-      { userId: 'mock-user-1', name: 'Thunder Bolt', role: 'ADMINISTRATOR' },
-      { userId: 'mock-user-2', name: 'Shadow Runner', role: 'MEMBER' },
+      { userId: 'mock-user-1', name: 'Thunder Bolt', slug: 'thunder-bolt', image: '', role: 'ADMINISTRATOR', siteRole: 'USER' },
+      { userId: 'mock-user-2', name: 'Shadow Runner', slug: 'shadow-runner', image: '', role: 'MEMBER', siteRole: 'USER' },
     ],
+  }
+}
+
+export async function getTeamLeaderboard(
+  params: Partial<GetTeamLeaderboardParams> = {},
+): Promise<TeamLeaderboardResponse> {
+  if (!MOCK_MODE) {
+    return appClient.scorecalc.GetTeamLeaderboard({
+      SortBy: params.SortBy ?? '',
+      Search: params.Search ?? '',
+      Year: params.Year ?? 0,
+      AllTime: params.AllTime ?? false,
+      Limit: params.Limit ?? 10,
+      Offset: params.Offset ?? 0,
+    })
+  }
+  const currentYear = new Date().getUTCFullYear()
+  return {
+    entries: [],
+    total: 0,
+    year: params.AllTime ? 0 : (params.Year && params.Year > 0 ? params.Year : currentYear),
+    availableYears: [currentYear],
+    rankingSource: 'TEAM_EVENTS',
+    calculatedAt: new Date().toISOString(),
+  }
+}
+
+export async function getTeamStats(
+  id: string,
+  options: { year?: number; allTime?: boolean } = {},
+): Promise<teammanager.TeamStats> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.GetTeamStats({
+      ID: id,
+      Year: options.year ?? 0,
+      AllTime: options.allTime ?? false,
+    })
+  }
+  const currentYear = new Date().getUTCFullYear()
+  return {
+    rankingAverage: 0,
+    pointsAverage: 0,
+    seasonRank: 0,
+    averagePointsPerEvent: 0,
+    teamEventsParticipated: 0,
+    teamTotalPoints: 0,
+    teamAveragePoints: 0,
+    teamEventRankAverage: 0,
+    seasonRankSource: 'MEMBER_AVERAGE',
+    year: options.allTime ? 0 : (options.year ?? currentYear),
+    availableYears: [currentYear],
   }
 }
 
@@ -829,10 +969,12 @@ export async function getUserRaceRecords(
   userId: string,
   limit?: number,
   offset?: number,
+  year?: number,
 ): Promise<eventmanager.ListUserRaceRecordsResponse> {
   if (!MOCK_MODE) {
-    return appClient.eventmanager.GetUserRaceRecords({
-      userId,
+    return appClient.eventmanager.GetUserRaceRecords(userId, {
+      UserID: userId,
+      Year: year ?? 0,
       Limit: limit ?? 10,
       Offset: offset ?? 0,
     })
@@ -844,8 +986,12 @@ export async function getUserRaceRecords(
       position: 1,
       points: 10,
       finishTime: '1:08.5',
-      resultStatus: null,
+      resultStatus: '',
       resultCreatedAt: now,
+      ratingBefore: 1612,
+      ratingAfter: 1648,
+      ratingDelta: 36,
+      rdAfter: 142,
       raceId: 'race_mock_001',
       raceName: 'Summer Sprint Turf',
       raceSequence: 1,
@@ -854,14 +1000,21 @@ export async function getUserRaceRecords(
       eventName: 'Summer Sprint Invitational',
       eventTag: 'OFFICIAL',
       eventScheduledAt: now,
+      teamId: '',
+      teamName: '',
+      teamSlug: '',
     },
     {
       resultId: 'res_mock_004',
-      position: null,
+      position: 0,
       points: 0,
-      finishTime: null,
+      finishTime: '',
       resultStatus: 'DEFERRED',
       resultCreatedAt: now,
+      ratingBefore: 0,
+      ratingAfter: 0,
+      ratingDelta: 0,
+      rdAfter: 0,
       raceId: 'race_mock_002',
       raceName: 'Summer Sprint Dirt',
       raceSequence: 2,
@@ -870,6 +1023,9 @@ export async function getUserRaceRecords(
       eventName: 'Summer Sprint Invitational',
       eventTag: 'OFFICIAL',
       eventScheduledAt: now,
+      teamId: '',
+      teamName: '',
+      teamSlug: '',
     },
   ]
 
@@ -879,4 +1035,160 @@ export async function getUserRaceRecords(
     records: sliced,
     total,
   }
+}
+
+const mockPublicNewsletters: teammanager.Newsletter[] = [
+  {
+    id: 'nl_mock_001',
+    organizationId: 'org_mock_urs',
+    organizationName: 'Uma Racing Society',
+    organizationSlug: 'urs',
+    organizationLogo: '',
+    ownerType: 'ORGANIZATION',
+    teamId: '',
+    authorId: 'mock-admin-1',
+    authorName: 'Mock Admin',
+    authorSlug: 'mock-admin',
+    authorImage: '',
+    authorSiteRole: 'SITE_ADMIN',
+    title: 'Season 4 Grand Prix Schedule & Rule Updates',
+    slug: 'season-4-grand-prix-schedule',
+    summary: 'Key dates, track rotations, and class tier adjustments for the upcoming Season 4 Grand Prix.',
+    thumbnailUrl: '',
+    content: '# Season 4 Grand Prix\n\nWelcome racers! Here is everything you need to know for **Season 4**.\n\n## Key Dates\n- **Qualifiers:** Next Saturday at 20:00 UTC\n- **Finals:** End of month\n\n> Make sure your team rosters are finalized before lock-in!',
+    status: 'PUBLISHED',
+    publishedAt: now,
+    editedAt: '',
+    editedByUserId: '',
+    editedByName: '',
+    editedBySlug: '',
+    editedBySiteRole: '',
+    createdAt: now,
+    updatedAt: now,
+  },
+]
+
+export async function listPublicNewsletters(
+  params: Partial<teammanager.ListPublicNewslettersRequest> = {},
+): Promise<teammanager.ListNewslettersResponse> {
+  const req: teammanager.ListPublicNewslettersRequest = {
+    OrganizationID: params.OrganizationID ?? '',
+    Search: params.Search ?? '',
+    Limit: params.Limit ?? 20,
+    Offset: params.Offset ?? 0,
+  }
+  if (!MOCK_MODE) {
+    return appClient.teammanager.ListPublicNewsletters(req)
+  }
+
+  let items = mockPublicNewsletters.filter((n) => n.status === 'PUBLISHED')
+  if (req.OrganizationID) {
+    items = items.filter((n) => n.organizationId === req.OrganizationID || n.organizationSlug === req.OrganizationID)
+  }
+  if (req.Search && req.Search.trim()) {
+    const q = req.Search.trim().toLowerCase()
+    items = items.filter(
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        (n.summary ?? '').toLowerCase().includes(q) ||
+        n.organizationName.toLowerCase().includes(q),
+    )
+  }
+  const offset = req.Offset ?? 0
+  const limit = req.Limit ?? 20
+  return {
+    newsletters: items.slice(offset, offset + limit),
+    total: items.length,
+  }
+}
+
+export async function getPublicNewsletter(idOrSlug: string): Promise<teammanager.Newsletter> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.GetPublicNewsletter(idOrSlug)
+  }
+  const found = mockPublicNewsletters.find(
+    (n) => n.status === 'PUBLISHED' && (n.id === idOrSlug || n.slug === idOrSlug),
+  )
+  if (!found) {
+    throw new Error('Newsletter not found')
+  }
+  return found
+}
+
+const mockPublicOrganizations: teammanager.LinkedOrganization[] = [
+  {
+    id: 'org_mock_urs',
+    name: 'UMA Racing Society',
+    slug: 'uma-racing-society',
+    logo: 'https://placehold.co/120x120/2563eb/ffffff?text=UMA',
+    description: 'Premier competitive VR racing league organizing seasonal G1–G3 circuits.',
+    orgType: 'ORGANIZATION',
+    status: 'APPROVED',
+    isPrimary: true,
+    memberCount: 24,
+  },
+]
+
+const mockPublicTeams: teammanager.TeamListItem[] = [
+  {
+    id: 'team_mock_001',
+    name: 'Team Spica',
+    slug: 'team-spica',
+    logo: '',
+    description: 'High-speed turf specialists competing in the G1 Mile and Sprint circuits.',
+    status: 'APPROVED',
+    primaryOrganizationId: 'org_mock_urs',
+    organizations: mockPublicOrganizations,
+    administratorSlotsRemaining: 2,
+    memberCount: 7,
+  },
+  {
+    id: 'team_mock_002',
+    name: 'Team Rigil',
+    slug: 'team-rigil',
+    logo: '',
+    description: 'Veteran endurance and dirt-track squad.',
+    status: 'APPROVED',
+    primaryOrganizationId: 'org_mock_urs',
+    organizations: mockPublicOrganizations,
+    administratorSlotsRemaining: 1,
+    memberCount: 6,
+  },
+]
+
+export async function listPublicTeams(
+  search = '',
+  limit = 100,
+  offset = 0,
+): Promise<teammanager.ListTeamsResponse> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.ListTeams({
+      Search: search,
+      Limit: limit,
+      Offset: offset,
+    })
+  }
+
+  let items = [...mockPublicTeams]
+  const q = search.trim().toLowerCase()
+  if (q) {
+    items = items.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        t.slug.toLowerCase().includes(q) ||
+        (t.description ?? '').toLowerCase().includes(q),
+    )
+  }
+  const total = items.length
+  return {
+    teams: items.slice(offset, offset + limit),
+    total,
+  }
+}
+
+export async function listPublicOrganizations(): Promise<teammanager.ListOrganizationsResponse> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.ListApprovedOrganizations()
+  }
+  return { organizations: [...mockPublicOrganizations] }
 }

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import {
   deleteRaceResult,
   assignRaceResult,
+  listRaceResults,
   replaceRaceResults,
   mergeRaceResults,
 } from '../lib/admin-api'
@@ -29,6 +30,59 @@ interface UseEventResultsProps {
   reloadCurrentEvent: () => Promise<void>;
   setGlobalError: (err: string | null) => void;
   setGlobalSuccess: (success: string | null) => void;
+}
+
+/**
+ * Resolves the list of eligible participants for a race's results table:
+ * - Granular events: explicit race members (`selectedRace.members`).
+ * - Non-granular team events: explicit race lineup if populated, otherwise only `PRIMARY` roster members (BACKUP reserves are excluded).
+ * - Non-granular individual events: all event members.
+ * In all cases, anyone who already has a saved result for this race (e.g. a racer
+ * substituted to BACKUP after racing an earlier heat) is preserved so their result remains visible/editable.
+ */
+export function getEligibleRaceMembers(
+  selectedEvent: eventmanager.EventDetail,
+  selectedRace: eventmanager.RaceEventDetail | null,
+  results: eventmanager.RaceResultView[],
+): eventmanager.EventMemberView[] {
+  const toEventMember = (rm: eventmanager.RaceEventMemberView): eventmanager.EventMemberView => {
+    const full = selectedEvent.members.find((m) => m.userId === rm.userId)
+    return {
+      ...rm,
+      slug: full?.slug ?? '',
+      image: full?.image ?? '',
+      siteRole: full?.siteRole ?? '',
+    }
+  }
+
+  let base: eventmanager.EventMemberView[]
+  if (selectedEvent.granularParticipation && selectedRace) {
+    base = (selectedRace.members ?? []).map(toEventMember)
+  } else if (selectedEvent.isTeamEvent) {
+    if (selectedRace && (selectedRace.members ?? []).length > 0) {
+      base = (selectedRace.members ?? []).map(toEventMember)
+    } else {
+      base = selectedEvent.members.filter((m) => m.rosterRole === 'PRIMARY')
+    }
+  } else {
+    base = selectedEvent.members
+  }
+
+  if (results.length === 0) {
+    return base
+  }
+
+  const seen = new Set(base.map((m) => m.userId))
+  const extras: eventmanager.EventMemberView[] = []
+  for (const r of results) {
+    if (seen.has(r.userId)) continue
+    const fallbackMember = selectedEvent.members.find((m) => m.userId === r.userId)
+    if (fallbackMember) {
+      seen.add(r.userId)
+      extras.push(fallbackMember)
+    }
+  }
+  return extras.length > 0 ? [...base, ...extras] : base
 }
 
 export function useEventResults({
@@ -103,7 +157,7 @@ export function useEventResults({
 
   const derivedStates: DerivedRow[] = useMemo(() => {
     if (!selectedEvent) return []
-    const membersToUse = (selectedEvent.granularParticipation && selectedRace) ? (selectedRace.members ?? []) : selectedEvent.members
+    const membersToUse = getEligibleRaceMembers(selectedEvent, selectedRace, results)
     return deriveRows(membersToUse, results, editedResults, pendingDeletions)
   }, [selectedEvent, selectedRace, results, editedResults, pendingDeletions])
 
@@ -157,14 +211,15 @@ export function useEventResults({
         if (deletedCount === 1) {
           const deletedUserId = Array.from(pendingDeletions)[0]
           await deleteRaceResult(eventId, selectedRaceId, deletedUserId, authHeader)
-          nextResults = results.filter((r) => r.userId !== deletedUserId)
+          const refreshed = await listRaceResults(eventId, selectedRaceId)
+          nextResults = refreshed.results
           setResults(nextResults)
           setPendingDeletions(new Set())
           await reloadCurrentEvent()
           setGlobalSuccess('Successfully deleted participant result.')
         } else {
           const change = activeStagedChanges[0]
-          const updated = await assignRaceResult(
+          await assignRaceResult(
             eventId,
             selectedRaceId,
             change.userId,
@@ -177,13 +232,13 @@ export function useEventResults({
               passingOrder: change.passingOrder,
               final3F: change.final3F,
               resultStatus: change.resultStatus,
+              clearPosition: change.clearPosition,
+              clearStatus: change.clearStatus,
             },
             authHeader,
           )
-          const exists = results.some((r) => r.userId === change.userId)
-          nextResults = exists
-            ? results.map((r) => (r.userId === change.userId ? updated : r))
-            : [...results, updated]
+          const refreshed = await listRaceResults(eventId, selectedRaceId)
+          nextResults = refreshed.results
           setResults(nextResults)
           await reloadCurrentEvent()
           setGlobalSuccess('Successfully updated result in-place.')

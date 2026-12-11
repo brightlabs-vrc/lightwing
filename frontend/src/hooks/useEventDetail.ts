@@ -144,12 +144,15 @@ export function useEventDetail(eventId: string) {
     async (params: {
       name: string
       description: string | null
+      bannerUrl?: string | null
       classRestriction: ClassTier | null
       scoringRulesMode?: string | null
       customScoringTables?: any | null
       scheduledAt?: string | null
       participantLimit?: number | null
       maxConcurrentRaceParticipations?: number | null
+      maxPrimaryRosterSize?: number | null
+      maxBackupRosterSize?: number | null
     }) => {
       if (!authHeader) return
       setGlobalError(null)
@@ -313,6 +316,9 @@ export function useEventDetail(eventId: string) {
     handleRemoveMember: membersHook.handleRemoveMember,
     handleAddRaceMember: membersHook.handleAddRaceMember,
     handleRemoveRaceMember: membersHook.handleRemoveRaceMember,
+    handleUpsertEventTeamRoster: membersHook.handleUpsertEventTeamRoster,
+    handleSubstituteTeamMember: membersHook.handleSubstituteTeamMember,
+    handleRemoveEventTeam: membersHook.handleRemoveEventTeam,
     handleCreateRace: racesHook.handleCreateRace,
     handleStartRace: racesHook.handleStartRace,
     handleEndRace: racesHook.handleEndRace,

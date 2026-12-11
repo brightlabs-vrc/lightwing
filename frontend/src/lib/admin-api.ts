@@ -7,9 +7,9 @@ const now = new Date().toISOString()
 
 // Rich initial mock members
 const mockEventMembers: eventmanager.EventMemberView[] = [
-  { userId: 'mock-user-1', name: 'Thunder Bolt', classTier: 'OP' },
-  { userId: 'mock-user-2', name: 'Shadow Runner', classTier: 'G3' },
-  { userId: 'mock-user-3', name: 'Swift Galloper', classTier: 'G1' },
+  { userId: 'mock-user-1', name: 'Thunder Bolt', slug: '', image: '', siteRole: 'USER', classTier: 'OP', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
+  { userId: 'mock-user-2', name: 'Shadow Runner', slug: '', image: '', siteRole: 'USER', classTier: 'G3', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
+  { userId: 'mock-user-3', name: 'Swift Galloper', slug: '', image: '', siteRole: 'USER', classTier: 'G1', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
 ]
 
 // Rich initial mock race events
@@ -125,8 +125,8 @@ let mockRaceMembersMap = new Map<string, eventmanager.RaceEventMemberView[]>([
   [
     'race_mock_102',
     [
-      { userId: 'mock-user-1', name: 'Thunder Bolt', classTier: 'OP' },
-      { userId: 'mock-user-2', name: 'Shadow Runner', classTier: 'G3' },
+      { userId: 'mock-user-1', name: 'Thunder Bolt', classTier: 'OP', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
+      { userId: 'mock-user-2', name: 'Shadow Runner', classTier: 'G3', teamId: '', teamName: '', teamSlug: '', rosterRole: '' },
     ],
   ],
 ])
@@ -326,6 +326,7 @@ export function hydrateRaceEvent(eventId: string, race: eventmanager.RaceEventVi
     startsAt: race.startsAt,
     endsAt: race.endsAt,
     participantLimit: race.participantLimit ?? null,
+    maxMembersPerTeam: race.maxMembersPerTeam ?? null,
     createdAt: now,
     updatedAt: now,
     members: mockRaceMembersMap.get(race.id) ?? [],
@@ -353,24 +354,32 @@ export async function listAdminEvents(
     })
   }
 
-  let events = mockEvents.map((e) => ({
+  let events: eventmanager.EventListItem[] = mockEvents.map((e) => ({
     id: e.id,
     name: e.name,
-    description: e.description,
+    description: e.description ?? '',
+    bannerUrl: e.bannerUrl ?? '',
     ownerType: e.ownerType,
-    organizationId: e.organizationId,
-    ownerUserId: e.ownerUserId,
+    organizationId: e.organizationId ?? '',
+    ownerUserId: e.ownerUserId ?? '',
+    ownerName: e.ownerName ?? '',
+    ownerSlug: e.ownerSlug ?? '',
+    ownerLogo: e.ownerLogo ?? '',
     status: e.status,
     tag: e.tag ?? 'OFFICIAL',
-    deletedAt: e.deletedAt ?? null,
+    deletedAt: e.deletedAt ?? '',
     scoringType: e.scoringType,
     scoringTypeLabel: e.scoringTypeLabel,
-    classRestriction: e.classRestriction,
+    classRestriction: e.classRestriction ?? '',
     granularParticipation: e.granularParticipation,
     signupsLocked: e.signupsLocked,
-    scheduledAt: e.scheduledAt,
-    participantLimit: e.participantLimit,
-    maxConcurrentRaceParticipations: e.maxConcurrentRaceParticipations,
+    scheduledAt: e.scheduledAt ?? '',
+    participantLimit: e.participantLimit ?? 0,
+    maxConcurrentRaceParticipations: e.maxConcurrentRaceParticipations ?? 0,
+    isTeamEvent: e.isTeamEvent ?? false,
+    maxPrimaryRosterSize: e.maxPrimaryRosterSize ?? 0,
+    maxBackupRosterSize: e.maxBackupRosterSize ?? 0,
+    teamCount: e.teams?.length ?? 0,
     raceCount: e.raceEvents.length,
     memberCount: e.members.length,
     createdAt: e.createdAt,
@@ -437,7 +446,6 @@ export async function updateAdminEventStatus(
   if (!MOCK_MODE) {
     return appClient.eventmanager.SetEventStatus({
       id: eventId,
-      Authorization: authorization,
       status: params.status ?? '',
       tag: params.tag ?? '',
     })
@@ -475,7 +483,6 @@ export async function deleteAdminEvent(
   if (!MOCK_MODE) {
     return appClient.eventmanager.DeleteEvent({
       ID: eventId,
-      Authorization: authorization,
       Permanent: permanent ?? false,
     })
   }
@@ -510,7 +517,6 @@ export async function restoreAdminEvent(
   if (!MOCK_MODE) {
     return appClient.eventmanager.RestoreEvent({
       id: eventId,
-      Authorization: authorization,
     })
   }
 
@@ -542,7 +548,6 @@ export async function setEventSignupsLocked(
   if (!MOCK_MODE) {
     return appClient.eventmanager.SetEventSignupsLocked({
       eventId,
-      Authorization: authorization,
       locked,
     })
   }
@@ -589,27 +594,32 @@ export async function updateAdminEvent(
   params: {
     name?: string
     description?: string | null
+    bannerUrl?: string | null
     classRestriction?: ClassTier | null
     scoringRulesMode?: string | null
     customScoringTables?: any | null
     scheduledAt?: string | null
     participantLimit?: number | null
     maxConcurrentRaceParticipations?: number | null
+    maxPrimaryRosterSize?: number | null
+    maxBackupRosterSize?: number | null
   },
   authorization: string,
 ): Promise<eventmanager.EventDetail> {
   if (!MOCK_MODE) {
     return appClient.eventmanager.UpdateEvent({
       id: eventId,
-      Authorization: authorization,
       name: params.name,
       description: params.description,
+      bannerUrl: params.bannerUrl,
       classRestriction: params.classRestriction,
       scoringRulesMode: params.scoringRulesMode,
       customScoringTables: params.customScoringTables,
       scheduledAt: params.scheduledAt,
       participantLimit: params.participantLimit,
       maxConcurrentRaceParticipations: params.maxConcurrentRaceParticipations,
+      maxPrimaryRosterSize: params.maxPrimaryRosterSize,
+      maxBackupRosterSize: params.maxBackupRosterSize,
     } as unknown as eventmanager.UpdateEventRequest)
   }
 
@@ -619,12 +629,15 @@ export async function updateAdminEvent(
         ...evt,
         name: params.name ?? evt.name,
         description: params.description !== undefined ? params.description : evt.description,
+        bannerUrl: params.bannerUrl !== undefined ? params.bannerUrl : evt.bannerUrl,
         classRestriction: params.classRestriction !== undefined ? params.classRestriction : evt.classRestriction,
         scoringRulesMode: params.scoringRulesMode !== undefined ? params.scoringRulesMode : evt.scoringRulesMode,
         customScoringTables: params.customScoringTables !== undefined ? params.customScoringTables : evt.customScoringTables,
         scheduledAt: params.scheduledAt !== undefined ? params.scheduledAt : evt.scheduledAt,
         participantLimit: params.participantLimit !== undefined ? params.participantLimit : evt.participantLimit,
         maxConcurrentRaceParticipations: params.maxConcurrentRaceParticipations !== undefined ? params.maxConcurrentRaceParticipations : evt.maxConcurrentRaceParticipations,
+        maxPrimaryRosterSize: params.maxPrimaryRosterSize !== undefined ? params.maxPrimaryRosterSize : evt.maxPrimaryRosterSize,
+        maxBackupRosterSize: params.maxBackupRosterSize !== undefined ? params.maxBackupRosterSize : evt.maxBackupRosterSize,
         updatedAt: new Date().toISOString(),
       } as unknown as eventmanager.EventDetail
     }
@@ -666,6 +679,7 @@ export async function createAdminEvent(
   params: {
     name: string
     description?: string | null
+    bannerUrl?: string | null
     ownerType: EventOwnerType
     organizationId?: string | null
     ownerUserId?: string | null
@@ -678,14 +692,17 @@ export async function createAdminEvent(
     scheduledAt?: string | null
     participantLimit?: number | null
     maxConcurrentRaceParticipations?: number | null
+    isTeamEvent?: boolean
+    maxPrimaryRosterSize?: number | null
+    maxBackupRosterSize?: number | null
   },
   authorization: string,
 ): Promise<eventmanager.EventDetail> {
   if (!MOCK_MODE) {
     return appClient.eventmanager.CreateEvent({
-      Authorization: authorization,
       name: params.name,
       description: params.description ?? null,
+      bannerUrl: params.bannerUrl ?? null,
       ownerType: params.ownerType,
       organizationId: params.organizationId ?? null,
       ownerUserId: params.ownerUserId ?? null,
@@ -697,6 +714,9 @@ export async function createAdminEvent(
       scheduledAt: params.scheduledAt ?? null,
       participantLimit: params.participantLimit ?? null,
       maxConcurrentRaceParticipations: params.maxConcurrentRaceParticipations ?? null,
+      isTeamEvent: params.isTeamEvent ?? false,
+      maxPrimaryRosterSize: params.maxPrimaryRosterSize ?? null,
+      maxBackupRosterSize: params.maxBackupRosterSize ?? null,
     } as unknown as eventmanager.CreateEventRequest)
   }
 
@@ -719,10 +739,15 @@ export async function createAdminEvent(
     scheduledAt: params.scheduledAt ?? null,
     participantLimit: params.participantLimit ?? null,
     maxConcurrentRaceParticipations: params.maxConcurrentRaceParticipations ?? null,
+    isTeamEvent: params.isTeamEvent ?? false,
+    maxPrimaryRosterSize: params.maxPrimaryRosterSize ?? null,
+    maxBackupRosterSize: params.maxBackupRosterSize ?? null,
     raceEvents: [],
     members: [],
+    teams: [],
     schedules: [],
     pointsOverview: params.scoringType === 1 ? [] : null,
+    teamPointsOverview: params.scoringType === 1 && params.isTeamEvent ? [] : undefined,
     ladderOverview: params.scoringType === 2 ? [] : null,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -782,13 +807,13 @@ export async function createRaceEvent(
     scoringType?: number | null
     grade?: string | null
     participantLimit?: number | null
+    maxMembersPerTeam?: number | null
   },
   authorization: string,
 ): Promise<eventmanager.RaceEventDetail> {
   if (!MOCK_MODE) {
     return appClient.eventmanager.CreateRaceEvent({
       eventId,
-      Authorization: authorization,
       name: params.name,
       sequence: params.sequence ?? null,
       distanceMeters: params.distanceMeters,
@@ -800,6 +825,7 @@ export async function createRaceEvent(
       scoringType: params.scoringType ?? null,
       grade: params.grade ?? null,
       participantLimit: params.participantLimit ?? null,
+      maxMembersPerTeam: params.maxMembersPerTeam ?? null,
     } as unknown as eventmanager.CreateRaceEventRequest)
   }
 
@@ -824,6 +850,7 @@ export async function createRaceEvent(
     startsAt: params.startsAt ?? null,
     endsAt: params.endsAt ?? null,
     participantLimit: params.participantLimit ?? null,
+    maxMembersPerTeam: params.maxMembersPerTeam ?? null,
     members: [],
   } as unknown as eventmanager.RaceEventView
 
@@ -848,7 +875,6 @@ export async function reorderRaceEvents(
   if (!MOCK_MODE) {
     return appClient.eventmanager.ReorderRaceEvents({
       eventId,
-      Authorization: authorization,
       orderedRaceIds,
     })
   }
@@ -895,6 +921,7 @@ export async function updateRaceEvent(
     scoringType?: number | null
     grade?: string | null
     participantLimit?: number | null
+    maxMembersPerTeam?: number | null
   },
   authorization: string,
 ): Promise<eventmanager.RaceEventDetail> {
@@ -902,7 +929,6 @@ export async function updateRaceEvent(
     return appClient.eventmanager.UpdateRaceEvent({
       eventId,
       raceId,
-      Authorization: authorization,
       ...params,
     } as unknown as eventmanager.UpdateRaceEventRequest)
   }
@@ -926,6 +952,7 @@ export async function updateRaceEvent(
             scoringType: params.scoringType === undefined ? race.scoringType : params.scoringType,
             grade: params.grade === undefined ? race.grade : params.grade,
             participantLimit: params.participantLimit === undefined ? race.participantLimit : params.participantLimit,
+            maxMembersPerTeam: params.maxMembersPerTeam === undefined ? race.maxMembersPerTeam : params.maxMembersPerTeam,
           } as unknown as eventmanager.RaceEventView
           return updatedRace!
         }
@@ -974,7 +1001,6 @@ export async function deleteRaceEvent(
     return appClient.eventmanager.DeleteRaceEvent({
       eventId,
       raceId,
-      Authorization: authorization,
     })
   }
 
@@ -1024,6 +1050,8 @@ export async function assignRaceResult(
     passingOrder?: string | null
     final3F?: string | null
     resultStatus?: string | null
+    clearPosition?: boolean
+    clearStatus?: boolean
   },
   authorization: string,
 ): Promise<eventmanager.RaceResultView> {
@@ -1032,7 +1060,6 @@ export async function assignRaceResult(
       eventId,
       raceId,
       userId,
-      Authorization: authorization,
       position: params.position,
       points: params.points,
       gateNumber: params.gateNumber,
@@ -1041,6 +1068,8 @@ export async function assignRaceResult(
       passingOrder: params.passingOrder,
       final3F: params.final3F,
       resultStatus: params.resultStatus ?? null,
+      clearPosition: params.clearPosition ?? false,
+      clearStatus: params.clearStatus ?? false,
     } as unknown as eventmanager.AssignRaceResultRequest)
   }
 
@@ -1085,7 +1114,6 @@ export async function replaceRaceResults(
     return appClient.eventmanager.ReplaceRaceResults({
       eventId,
       raceId,
-      Authorization: authorization,
       results,
     })
   }
@@ -1124,7 +1152,6 @@ export async function mergeRaceResults(
     return appClient.eventmanager.MergeRaceResults({
       eventId,
       raceId,
-      Authorization: authorization,
       results,
     })
   }
@@ -1176,7 +1203,6 @@ export async function deleteRaceResult(
       eventId,
       raceId,
       userId,
-      Authorization: authorization,
     })
   }
 
@@ -1203,7 +1229,6 @@ export async function addEventMember(
     return appClient.eventmanager.AddEventMember({
       eventId,
       userId,
-      Authorization: authorization,
     })
   }
 
@@ -1217,9 +1242,20 @@ export async function addEventMember(
       const alreadyMember = evt.members.some((m) => m.userId === userId)
       if (alreadyMember) return evt
 
-      const nextMembers = [
+      const nextMembers: eventmanager.EventMemberView[] = [
         ...evt.members,
-        { userId: userProfile.id, name: userProfile.name, classTier: userProfile.classTier },
+        {
+          userId: userProfile.id,
+          name: userProfile.name,
+          slug: userProfile.slug ?? '',
+          image: userProfile.image ?? '',
+          siteRole: userProfile.siteRole ?? 'USER',
+          classTier: userProfile.classTier ?? '',
+          teamId: '',
+          teamName: '',
+          teamSlug: '',
+          rosterRole: '',
+        },
       ]
 
       return {
@@ -1243,7 +1279,6 @@ export async function removeEventMember(
     return appClient.eventmanager.RemoveEventMember({
       EventID: eventId,
       UserID: userId,
-      Authorization: authorization,
     })
   }
 
@@ -1258,6 +1293,58 @@ export async function removeEventMember(
   })
 
   recomputeMockOverview(eventId)
+  return getAdminEvent(eventId)
+}
+
+export async function upsertEventTeamRoster(
+  eventId: string,
+  teamId: string,
+  primaryUserIds: string[],
+  backupUserIds: string[],
+  _authorization?: string,
+): Promise<eventmanager.EventDetail> {
+  if (!MOCK_MODE) {
+    return appClient.eventmanager.UpsertEventTeamRoster({
+      eventId,
+      teamId,
+      primaryUserIds,
+      backupUserIds,
+    })
+  }
+  return getAdminEvent(eventId)
+}
+
+export async function substituteEventTeamMember(
+  eventId: string,
+  teamId: string,
+  incomingUserId: string,
+  outgoingUserId?: string | null,
+  replaceInUpcomingRaces = true,
+  _authorization?: string,
+): Promise<eventmanager.EventDetail> {
+  if (!MOCK_MODE) {
+    return appClient.eventmanager.SubstituteEventTeamMember({
+      eventId,
+      teamId,
+      incomingUserId,
+      outgoingUserId: outgoingUserId ?? '',
+      replaceInUpcomingRaces,
+    })
+  }
+  return getAdminEvent(eventId)
+}
+
+export async function removeEventTeam(
+  eventId: string,
+  teamId: string,
+  _authorization?: string,
+): Promise<eventmanager.EventDetail> {
+  if (!MOCK_MODE) {
+    return appClient.eventmanager.RemoveEventTeam({
+      EventID: eventId,
+      TeamID: teamId,
+    })
+  }
   return getAdminEvent(eventId)
 }
 
@@ -1276,7 +1363,6 @@ export async function addRaceEventMember(
       eventId,
       raceId,
       userId,
-      Authorization: authorization,
     })
   }
 
@@ -1287,9 +1373,17 @@ export async function addRaceEventMember(
 
   const existing = mockRaceMembersMap.get(raceId) ?? []
   if (!existing.some((m) => m.userId === userId)) {
-    const nextMembers = [
+    const nextMembers: eventmanager.RaceEventMemberView[] = [
       ...existing,
-      { userId: userProfile.id, name: userProfile.name, classTier: userProfile.classTier },
+      {
+        userId: userProfile.id,
+        name: userProfile.name,
+        classTier: userProfile.classTier ?? '',
+        teamId: '',
+        teamName: '',
+        teamSlug: '',
+        rosterRole: '',
+      },
     ]
     mockRaceMembersMap.set(raceId, nextMembers)
   }
@@ -1317,7 +1411,6 @@ export async function removeRaceEventMember(
       eventId,
       raceId,
       userId,
-      Authorization: authorization,
     })
   }
 
@@ -1371,8 +1464,14 @@ function recomputeMockOverview(eventId: string) {
     event.pointsOverview = event.members.map((member) => ({
       userId: member.userId,
       name: member.name,
+      slug: member.slug ?? '',
+      image: member.image ?? '',
+      siteRole: member.siteRole ?? 'USER',
       points: pointsTotals[member.userId] ?? 0,
-      resultStatus: statusTotals[member.userId] ?? null,
+      teamId: member.teamId ?? '',
+      teamName: member.teamName ?? '',
+      teamSlug: member.teamSlug ?? '',
+      rosterRole: member.rosterRole ?? '',
     })).sort((a, b) => b.points - a.points)
   }
 }
@@ -1389,7 +1488,6 @@ export async function listAdminUsers(
 ): Promise<{ users: auth.UserProfile[]; total: number }> {
   if (!MOCK_MODE) {
     return appClient.auth.ListUsers({
-      Authorization: authorization,
       Search: search ?? '',
       Limit: limit ?? 0,
       Offset: offset ?? 0,
@@ -1415,6 +1513,60 @@ export async function listAdminUsers(
   return { users, total }
 }
 
+export async function searchUsers(
+  search: string,
+  limit = 10,
+): Promise<{ users: auth.UserSearchItem[] }> {
+  if (!MOCK_MODE) {
+    try {
+      return await appClient.auth.SearchUsers({
+        Search: search,
+        Limit: limit,
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : ''
+      if (msg.includes('endpoint not found') || msg.includes('not_found') || msg.includes('404')) {
+        const fallback = await appClient.auth.ListUsers({
+          Search: search,
+          Limit: limit,
+          Offset: 0,
+        })
+        return {
+          users: (fallback.users || []).map((u) => ({
+            id: u.id,
+            name: u.name,
+            slug: u.slug ?? '',
+            image: u.image ?? '',
+            vrchatUsername: u.vrchatUsername ?? '',
+            classTier: u.classTier ?? '',
+          })),
+        }
+      }
+      throw err
+    }
+  }
+
+  let users = Array.from(mockUserProfiles.values())
+  if (search) {
+    const lower = search.toLowerCase()
+    users = users.filter((u) =>
+      u.name.toLowerCase().includes(lower) ||
+      (u.slug && u.slug.toLowerCase().includes(lower)) ||
+      (u.vrchatUsername && u.vrchatUsername.toLowerCase().includes(lower))
+    )
+  }
+  return {
+    users: users.slice(0, limit).map((u) => ({
+      id: u.id,
+      name: u.name,
+      slug: u.slug ?? '',
+      image: u.image ?? '',
+      vrchatUsername: u.vrchatUsername ?? '',
+      classTier: u.classTier ?? '',
+    })),
+  }
+}
+
 export async function getAdminUserProfile(userId: string): Promise<auth.UserProfile> {
   if (!MOCK_MODE) {
     return appClient.auth.GetUser(userId)
@@ -1436,7 +1588,6 @@ export async function updateAdminUserSiteRole(
   if (!MOCK_MODE) {
     return appClient.auth.SetUserSiteRole({
       id: userId,
-      Authorization: authorization,
       siteRole,
     })
   }
@@ -1472,7 +1623,6 @@ export async function updateAdminUserProfile(
   if (!MOCK_MODE) {
     return appClient.auth.UpdateUser({
       id: userId,
-      Authorization: authorization,
       ...params,
     } as unknown as auth.UpdateUserRequest)
   }
@@ -1497,34 +1647,104 @@ export async function updateAdminUserProfile(
   return updated
 }
 
+const mockOrgClassGrades = new Map<string, Map<string, ClassTier>>()
+
 export async function updateAdminUserClass(
   userId: string,
+  organizationId: string,
   classTier: ClassTier | null,
-  authorization: string,
-): Promise<{ userId: string; classTier: ClassTier | null }> {
+  _authorization: string,
+): Promise<{ userId: string; organizationId: string; classTier: ClassTier | null }> {
   if (!MOCK_MODE) {
     const res = await appClient.eventmanager.SetUserClass({
       userId,
-      Authorization: authorization,
-      organizationId: null,
-      classTier,
-    } as unknown as eventmanager.SetUserClassRequest)
-    return { userId: res.userId, classTier: res.classTier as ClassTier | null }
+      organizationId,
+      classTier: classTier ?? '',
+    })
+    return {
+      userId: res.userId,
+      organizationId: res.organizationId,
+      classTier: (res.classTier || null) as ClassTier | null,
+    }
   }
 
-  const existing = mockUserProfiles.get(userId)
-  if (!existing) {
-    throw new Error(`User ${userId} was not found in mock records`)
+  let orgMap = mockOrgClassGrades.get(organizationId)
+  if (!orgMap) {
+    orgMap = new Map<string, ClassTier>()
+    mockOrgClassGrades.set(organizationId, orgMap)
+  }
+  if (classTier) {
+    orgMap.set(userId, classTier)
+  } else {
+    orgMap.delete(userId)
   }
 
-  const updated: auth.UserProfile = {
-    ...existing,
-    classTier: classTier ?? existing.classTier,
-    updatedAt: new Date().toISOString(),
+  return { userId, organizationId, classTier }
+}
+
+export async function listOrgClassGrades(
+  organizationId: string,
+  search = '',
+  limit = 20,
+  offset = 0,
+): Promise<eventmanager.ListOrgClassesResponse> {
+  if (!MOCK_MODE) {
+    return appClient.eventmanager.ListOrgClasses({
+      OrganizationID: organizationId,
+      Search: search,
+      Limit: limit,
+      Offset: offset,
+    })
   }
 
-  mockUserProfiles.set(userId, updated)
-  return { userId, classTier }
+  const orgMap = mockOrgClassGrades.get(organizationId) ?? new Map<string, ClassTier>()
+  const entries: eventmanager.OrgClassEntry[] = []
+  for (const [uid, tier] of orgMap.entries()) {
+    const u = mockUserProfiles.get(uid)
+    const name = u?.vrchatUsername ?? u?.name ?? uid
+    const slug = u?.slug ?? ''
+    if (search) {
+      const lower = search.toLowerCase()
+      if (!name.toLowerCase().includes(lower) && !(slug && slug.toLowerCase().includes(lower))) {
+        continue
+      }
+    }
+    entries.push({
+      userId: uid,
+      name,
+      slug,
+      image: u?.image ?? '',
+      classTier: tier,
+      updatedAt: new Date().toISOString(),
+    })
+  }
+  return {
+    entries: entries.slice(offset, offset + limit),
+    total: entries.length,
+  }
+}
+
+export async function listUserOrgClassGrades(
+  userId: string,
+): Promise<eventmanager.ListUserOrgClassesResponse> {
+  if (!MOCK_MODE) {
+    return appClient.eventmanager.ListUserOrgClasses({ UserID: userId })
+  }
+
+  const classes: eventmanager.UserOrgClassEntry[] = []
+  for (const [orgId, orgMap] of mockOrgClassGrades.entries()) {
+    const tier = orgMap.get(userId)
+    if (tier) {
+      classes.push({
+        organizationId: orgId,
+        organizationName: orgId,
+        organizationSlug: orgId,
+        classTier: tier,
+        updatedAt: new Date().toISOString(),
+      })
+    }
+  }
+  return { classes }
 }
 
 // -----------------------------------------------------------------------------
@@ -1544,11 +1764,15 @@ export async function listAdminTeams(
     })
   }
 
-  let filtered = mockTeamsList.map((t) => ({
+  let filtered: teammanager.TeamListItem[] = mockTeamsList.map((t) => ({
     id: t.id,
     name: t.name,
     slug: t.slug,
-    logo: t.logo,
+    logo: t.logo ?? '',
+    description: t.description ?? '',
+    status: t.status ?? 'APPROVED',
+    primaryOrganizationId: t.primaryOrganizationId ?? '',
+    organizations: t.organizations ?? [],
     administratorSlotsRemaining: t.administratorSlotsRemaining,
     memberCount: t.members.length,
   }))
@@ -1583,7 +1807,7 @@ export async function getAdminTeam(id: string): Promise<teammanager.Team> {
 
 export async function listAdminOrganizations(search = '', limit = 10, offset = 0) {
   if (!MOCK_MODE) {
-    return appClient.teammanager.ListAdminOrganizations({ search, limit, offset })
+    return appClient.teammanager.ListAdminOrganizations({ Search: search, Limit: limit, Offset: offset })
   }
   return { organizations: [], total: 0 }
 }
@@ -1597,15 +1821,15 @@ export async function getAdminOrganization(id: string): Promise<teammanager.Admi
 
 export async function createAdminOrganization(
   params: { name: string; logo?: string | null; discordInvite?: string | null; vrchatGroupId?: string | null },
-  authHeader: string
+  _authHeader: string
 ): Promise<teammanager.AdminOrganizationDetail> {
   if (!MOCK_MODE) {
     return appClient.teammanager.CreateAdminOrganization({
-      Authorization: authHeader,
       name: params.name,
-      logo: params.logo ?? undefined,
-      discordInvite: params.discordInvite ?? undefined,
-      vrchatGroupId: params.vrchatGroupId ?? undefined,
+      logo: params.logo ?? '',
+      description: '',
+      discordInvite: params.discordInvite ?? '',
+      vrchatGroupId: params.vrchatGroupId ?? '',
     })
   }
   throw new Error('Not implemented in mock mode')
@@ -1614,20 +1838,19 @@ export async function createAdminOrganization(
 export async function updateAdminOrganization(
   id: string,
   params: { name?: string; slug?: string; logo?: string | null; clearLogo?: boolean; description?: string | null; clearDescription?: boolean; discordInvite?: string | null; vrchatGroupId?: string | null },
-  authHeader: string
+  _authHeader: string
 ): Promise<teammanager.AdminOrganizationDetail> {
   if (!MOCK_MODE) {
     return appClient.teammanager.UpdateAdminOrganization({
       id,
-      Authorization: authHeader,
-      name: params.name,
-      slug: params.slug,
-      logo: params.logo ?? undefined,
-      clearLogo: params.clearLogo,
-      description: params.description ?? undefined,
-      clearDescription: params.clearDescription,
-      discordInvite: params.discordInvite ?? undefined,
-      vrchatGroupId: params.vrchatGroupId ?? undefined,
+      name: params.name ?? '',
+      slug: params.slug ?? '',
+      logo: params.logo ?? '',
+      clearLogo: params.clearLogo ?? false,
+      description: params.description ?? '',
+      clearDescription: params.clearDescription ?? false,
+      discordInvite: params.discordInvite ?? '',
+      vrchatGroupId: params.vrchatGroupId ?? '',
     })
   }
   throw new Error('Not implemented in mock mode')
@@ -1641,12 +1864,11 @@ export async function updateAdminTeamStats(
     seasonRank?: number | null
     averagePointsPerEvent?: number | null
   },
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.Team> {
   if (!MOCK_MODE) {
     return appClient.teammanager.UpdateTeamStats({
       id,
-      Authorization: authorization,
       ...params,
     } as unknown as teammanager.UpdateTeamStatsRequest)
   }
@@ -1656,6 +1878,7 @@ export async function updateAdminTeamStats(
   const team = mockTeamsList[teamIndex]
 
   team.stats = {
+    ...team.stats,
     rankingAverage: params.rankingAverage ?? team.stats.rankingAverage,
     pointsAverage: params.pointsAverage ?? team.stats.pointsAverage,
     seasonRank: params.seasonRank ?? team.stats.seasonRank,
@@ -1674,7 +1897,7 @@ let mockOrgApplications: teammanager.OrgApplicationView[] = [
     id: 'app_org_001',
     name: 'Horizon Esports',
     slug: 'horizon-esports',
-    logo: null,
+    logo: '',
     orgType: 'ORGANIZATION',
     status: 'PENDING',
     discordInvite: 'https://discord.gg/horizon',
@@ -1683,7 +1906,7 @@ let mockOrgApplications: teammanager.OrgApplicationView[] = [
     createdAt: now,
     updatedAt: now,
     members: [
-      { userId: 'mock-user-1', name: 'Thunder Bolt', slug: 'thunder-bolt', role: 'administrator' },
+      { userId: 'mock-user-1', name: 'Thunder Bolt', slug: 'thunder-bolt', image: '', role: 'administrator', siteRole: 'USER' },
     ],
   },
 ]
@@ -1693,7 +1916,7 @@ let mockTeamApplications: teammanager.TeamApplicationView[] = [
     id: 'app_team_001',
     name: 'Velocity Red',
     slug: 'velocity-red',
-    logo: null,
+    logo: '',
     status: 'PENDING',
     submittedByUserId: 'mock-user-2',
     createdAt: now,
@@ -1702,14 +1925,16 @@ let mockTeamApplications: teammanager.TeamApplicationView[] = [
       id: 'org_mock_urs',
       name: 'URS Mock Team',
       slug: 'urs-mock-team',
-      logo: null,
+      logo: '',
+      description: '',
       orgType: 'ORGANIZATION',
       status: 'APPROVED',
       isPrimary: true,
+      memberCount: 2,
     },
     secondaryOrganizations: [],
     members: [
-      { userId: 'mock-user-2', name: 'Shadow Runner', slug: 'shadow-runner', role: 'member' },
+      { userId: 'mock-user-2', name: 'Shadow Runner', slug: 'shadow-runner', image: '', role: 'member', siteRole: 'USER' },
     ],
   },
 ]
@@ -1723,11 +1948,10 @@ export async function submitOrganizationApplication(
     vrchatGroupId: string
     initialRoster?: string[]
   },
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.OrgApplicationView> {
   if (!MOCK_MODE) {
     return appClient.teammanager.SubmitOrganizationApplication({
-      Authorization: authorization,
       name: params.name,
       slug: params.slug ?? null,
       logo: params.logo ?? null,
@@ -1743,7 +1967,7 @@ export async function submitOrganizationApplication(
     id,
     name: params.name,
     slug,
-    logo: params.logo ?? null,
+    logo: params.logo ?? '',
     orgType: 'ORGANIZATION',
     status: 'PENDING',
     discordInvite: params.discordInvite,
@@ -1753,7 +1977,7 @@ export async function submitOrganizationApplication(
     updatedAt: new Date().toISOString(),
     members: (params.initialRoster || []).map((uid) => {
       const u = mockUserProfiles.get(uid)
-      return { userId: uid, name: u ? u.name : uid, slug: u ? u.slug : null, role: 'administrator' }
+      return { userId: uid, name: u ? u.name : uid, slug: u?.slug ?? '', image: u?.image ?? '', role: 'administrator', siteRole: u?.siteRole ?? 'USER' }
     }),
   }
   mockOrgApplications.push(appView)
@@ -1762,12 +1986,11 @@ export async function submitOrganizationApplication(
 
 export async function convertAdminTeamToOrg(
   teamId: string,
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.AdminOrganizationDetail> {
   if (!MOCK_MODE) {
     return appClient.teammanager.ConvertTeamToOrg({
       teamId,
-      Authorization: authorization,
     })
   }
 
@@ -1784,11 +2007,10 @@ export async function submitTeamApplication(
     secondaryOrganizationIds?: string[]
     initialRoster?: string[]
   },
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.TeamApplicationView> {
   if (!MOCK_MODE) {
     return appClient.teammanager.SubmitTeamApplication({
-      Authorization: authorization,
       teamId: params.teamId ?? null,
       name: params.name,
       slug: params.slug ?? null,
@@ -1805,7 +2027,7 @@ export async function submitTeamApplication(
     id,
     name: params.name,
     slug,
-    logo: params.logo ?? null,
+    logo: params.logo ?? '',
     status: 'PENDING',
     submittedByUserId: 'mock-admin-1',
     createdAt: new Date().toISOString(),
@@ -1814,23 +2036,27 @@ export async function submitTeamApplication(
       id: params.primaryOrganizationId,
       name: 'URS Mock Team',
       slug: 'urs-mock-team',
-      logo: null,
+      logo: '',
+      description: '',
       orgType: 'ORGANIZATION',
       status: 'APPROVED',
       isPrimary: true,
+      memberCount: 2,
     },
     secondaryOrganizations: (params.secondaryOrganizationIds || []).map((secId) => ({
       id: secId,
       name: `Secondary Org (${secId})`,
       slug: secId,
-      logo: null,
+      logo: '',
+      description: '',
       orgType: 'ORGANIZATION',
       status: 'APPROVED',
       isPrimary: false,
+      memberCount: 0,
     })),
     members: (params.initialRoster || []).map((uid) => {
       const u = mockUserProfiles.get(uid)
-      return { userId: uid, name: u ? u.name : uid, slug: u ? u.slug : null, role: 'member' }
+      return { userId: uid, name: u ? u.name : uid, slug: u?.slug ?? '', image: u?.image ?? '', role: 'member', siteRole: u?.siteRole ?? 'USER' }
     }),
   }
   mockTeamApplications.push(appView)
@@ -1838,10 +2064,10 @@ export async function submitTeamApplication(
 }
 
 export async function listAdminApplications(
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.ListApplicationsResponse> {
   if (!MOCK_MODE) {
-    return appClient.teammanager.ListApplications({ Authorization: authorization })
+    return appClient.teammanager.ListApplications({})
   }
 
   return {
@@ -1861,7 +2087,6 @@ export async function reviewAdminApplication(
       id,
       type,
       action,
-      Authorization: authorization,
     })
     return
   }
@@ -1902,7 +2127,6 @@ export async function linkSecondaryOrganization(
     return appClient.teammanager.LinkSecondaryOrganization({
       teamId,
       organizationId,
-      Authorization: authorization,
     })
   }
 
@@ -1933,7 +2157,6 @@ export async function unlinkSecondaryOrganization(
     return appClient.teammanager.UnlinkSecondaryOrganization({
       teamId,
       organizationId,
-      Authorization: authorization,
     })
   }
 
@@ -1956,10 +2179,12 @@ export async function listApprovedOrganizations(): Promise<teammanager.ListOrgan
         id: 'org_mock_urs',
         name: 'URS Mock Team',
         slug: 'urs-mock-team',
-        logo: null,
+        logo: '',
+        description: '',
         orgType: 'ORGANIZATION',
         status: 'APPROVED',
         isPrimary: false,
+        memberCount: 2,
       },
     ],
   }
@@ -1971,15 +2196,21 @@ export async function updateAdminTeam(
     name?: string
     slug?: string
     logo?: string | null
+    clearLogo?: boolean
     description?: string | null
+    clearDescription?: boolean
   },
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.Team> {
   if (!MOCK_MODE) {
     return appClient.teammanager.UpdateTeam({
       id,
-      Authorization: authorization,
-      ...params,
+      name: params.name,
+      slug: params.slug,
+      logo: params.logo ?? undefined,
+      clearLogo: params.clearLogo,
+      description: params.description ?? undefined,
+      clearDescription: params.clearDescription,
     } as unknown as teammanager.UpdateTeamRequest)
   }
 
@@ -1989,9 +2220,15 @@ export async function updateAdminTeam(
 
   team.name = params.name ?? team.name
   team.slug = params.slug ?? team.slug
-  team.logo = params.logo ?? team.logo
-  if (params.description !== undefined) {
-    team.description = params.description
+  if (params.clearLogo) {
+    team.logo = ''
+  } else if (params.logo !== undefined) {
+    team.logo = params.logo ?? team.logo
+  }
+  if (params.clearDescription) {
+    team.description = ''
+  } else if (params.description !== undefined) {
+    team.description = params.description ?? ''
   }
 
   return team
@@ -2049,10 +2286,10 @@ export async function listAdminTeamMembers(
 
 export async function recomputeEventPoints(
   eventId: string,
-  authorization: string,
+  _authorization: string,
 ): Promise<{ success: boolean }> {
   if (!MOCK_MODE) {
-    return appClient.eventmanager.RecomputeEventPoints({ id: eventId, Authorization: authorization })
+    return appClient.eventmanager.RecomputeEventPoints({ id: eventId })
   }
   recomputeMockOverview(eventId)
   return { success: true }
@@ -2074,7 +2311,7 @@ export async function createAdminDataset(
   source: string,
   rows: number,
   status: string,
-  authHeader: string
+  _authHeader: string
 ): Promise<eventmanager.DatasetView> {
   if (!MOCK_MODE) {
     return appClient.eventmanager.CreateDataset({
@@ -2082,7 +2319,6 @@ export async function createAdminDataset(
       source,
       rows,
       status,
-      Authorization: authHeader,
     })
   }
   const id = `dataset_${Math.floor(Math.random() * 10000)}`
@@ -2102,14 +2338,13 @@ export async function updateAdminDatasetStatus(
   eventId: string,
   datasetId: string,
   status: string,
-  authHeader: string
+  _authHeader: string
 ): Promise<eventmanager.DatasetView> {
   if (!MOCK_MODE) {
     return appClient.eventmanager.UpdateDatasetStatus({
       eventId,
       datasetId,
       status,
-      Authorization: authHeader,
     })
   }
   return {
@@ -2125,14 +2360,14 @@ export async function updateAdminDatasetStatus(
 }
 
 export async function createAdminTeam(
-  params: { name: string; logo?: string | null; primaryOrganizationId?: string | null },
-  authorization: string,
+  params: { name: string; logo?: string | null; description?: string | null; primaryOrganizationId?: string | null },
+  _authorization: string,
 ): Promise<teammanager.Team> {
   if (!MOCK_MODE) {
     return appClient.teammanager.CreateTeam({
-      Authorization: authorization,
       name: params.name,
       logo: params.logo ?? null,
+      description: params.description ?? null,
       primaryOrganizationId: params.primaryOrganizationId ?? null,
     } as unknown as teammanager.CreateTeamRequest)
   }
@@ -2151,12 +2386,19 @@ export async function createAdminTeam(
     id,
     name: params.name,
     slug,
-    logo: params.logo ?? null,
+    logo: params.logo ?? '',
     stats: {
-      rankingAverage: null,
-      pointsAverage: null,
-      seasonRank: null,
-      averagePointsPerEvent: null,
+      rankingAverage: 0,
+      pointsAverage: 0,
+      seasonRank: 0,
+      averagePointsPerEvent: 0,
+      teamEventsParticipated: 0,
+      teamTotalPoints: 0,
+      teamAveragePoints: 0,
+      teamEventRankAverage: 0,
+      seasonRankSource: 'MEMBER_AVERAGE',
+      year: new Date().getUTCFullYear(),
+      availableYears: [new Date().getUTCFullYear()],
     },
     administratorSlotsRemaining: 3,
     members: [],
@@ -2169,12 +2411,11 @@ export async function createAdminTeam(
 export async function addAdminTeamMember(
   teamId: string,
   params: { userId: string; role?: string },
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.Team> {
   if (!MOCK_MODE) {
     return appClient.teammanager.AddTeamMember({
       id: teamId,
-      Authorization: authorization,
       userId: params.userId,
       role: params.role ?? 'member',
     })
@@ -2203,10 +2444,10 @@ export async function addAdminTeamMember(
     }
   }
 
-  team.members.push({ userId: user.id, name: user.name, role })
+  team.members.push({ userId: user.id, name: user.name, slug: user.slug ?? '', image: user.image ?? '', role, siteRole: user.siteRole ?? 'USER' })
   team.administratorSlotsRemaining = Math.max(3 - team.members.filter((m) => m.role === 'administrator').length, 0)
 
-  user.teams = [...user.teams, { organizationId: team.id, name: team.name, slug: team.slug, role }]
+  user.teams = [...user.teams, { organizationId: team.id, name: team.name, slug: team.slug, logo: team.logo ?? '', role }]
   mockUserProfiles.set(user.id, user)
 
   return team
@@ -2216,13 +2457,12 @@ export async function updateAdminTeamMemberRole(
   teamId: string,
   userId: string,
   role: string,
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.Team> {
   if (!MOCK_MODE) {
     return appClient.teammanager.UpdateTeamMemberRole({
       id: teamId,
       userId,
-      Authorization: authorization,
       role,
     })
   }
@@ -2261,13 +2501,12 @@ export async function updateAdminTeamMemberRole(
 export async function removeAdminTeamMember(
   teamId: string,
   userId: string,
-  authorization: string,
+  _authorization: string,
 ): Promise<teammanager.Team> {
   if (!MOCK_MODE) {
     return appClient.teammanager.RemoveTeamMember({
       ID: teamId,
       UserID: userId,
-      Authorization: authorization,
     })
   }
 
@@ -2293,3 +2532,251 @@ export async function removeAdminTeamMember(
 
   return team
 }
+
+export async function recalculateRatings(
+  _authorization: string,
+): Promise<{
+  racesProcessed: number
+  resultsUpdated: number
+  usersRated: number
+  yearsProcessed: number[]
+  calculatedAt: string
+}> {
+  if (!MOCK_MODE) {
+    return appClient.scorecalc.RecalculateRatings()
+  }
+  return {
+    racesProcessed: 4,
+    resultsUpdated: 10,
+    usersRated: 3,
+    yearsProcessed: [new Date().getUTCFullYear()],
+    calculatedAt: new Date().toISOString(),
+  }
+}
+
+let mockOrgNewsletters: teammanager.Newsletter[] = [
+  {
+    id: 'nl_mock_001',
+    organizationId: 'org_mock_urs',
+    organizationName: 'Uma Racing Society',
+    organizationSlug: 'urs',
+    organizationLogo: '',
+    ownerType: 'ORGANIZATION',
+    teamId: '',
+    authorId: 'mock-admin-1',
+    authorName: 'Mock Admin',
+    authorSlug: 'mock-admin',
+    authorImage: '',
+    authorSiteRole: 'SITE_ADMIN',
+    title: 'Season 4 Grand Prix Schedule & Rule Updates',
+    slug: 'season-4-grand-prix-schedule',
+    summary: 'Key dates, track rotations, and class tier adjustments for the upcoming Season 4 Grand Prix.',
+    thumbnailUrl: '',
+    content: '# Season 4 Grand Prix\n\nWelcome racers! Here is everything you need to know for **Season 4**.',
+    status: 'PUBLISHED',
+    publishedAt: now,
+    editedAt: '',
+    editedByUserId: '',
+    editedByName: '',
+    editedBySlug: '',
+    editedBySiteRole: '',
+    createdAt: now,
+    updatedAt: now,
+  },
+]
+
+export async function listOrgNewsletters(
+  organizationId: string,
+  limit = 50,
+  offset = 0,
+): Promise<teammanager.ListNewslettersResponse> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.ListOrgNewsletters({ OrganizationID: organizationId, Limit: limit, Offset: offset })
+  }
+  const items = mockOrgNewsletters.filter((n) => n.organizationId === organizationId || n.teamId === organizationId)
+  return {
+    newsletters: items.slice(offset, offset + limit),
+    total: items.length,
+  }
+}
+
+export async function listAdminNewsletters(
+  params: Partial<teammanager.ListAdminNewslettersRequest> = {},
+): Promise<teammanager.ListNewslettersResponse> {
+  const req: teammanager.ListAdminNewslettersRequest = {
+    Search: params.Search ?? '',
+    Status: params.Status ?? '',
+    OwnerType: params.OwnerType ?? '',
+    OwnerID: params.OwnerID ?? '',
+    Limit: params.Limit ?? 20,
+    Offset: params.Offset ?? 0,
+  }
+  if (!MOCK_MODE) {
+    return appClient.teammanager.ListAdminNewsletters(req)
+  }
+  let items = [...mockOrgNewsletters]
+  if (req.Status) {
+    items = items.filter((n) => n.status === req.Status)
+  }
+  if (req.OwnerType) {
+    items = items.filter((n) => n.ownerType === req.OwnerType)
+  }
+  if (req.OwnerID) {
+    items = items.filter((n) => n.organizationId === req.OwnerID || n.teamId === req.OwnerID)
+  }
+  if (req.Search.trim()) {
+    const q = req.Search.trim().toLowerCase()
+    items = items.filter(
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        (n.summary ?? '').toLowerCase().includes(q) ||
+        n.organizationName.toLowerCase().includes(q) ||
+        n.authorName.toLowerCase().includes(q),
+    )
+  }
+  return {
+    newsletters: items.slice(req.Offset, req.Offset + req.Limit),
+    total: items.length,
+  }
+}
+
+export async function getAdminNewsletter(id: string): Promise<teammanager.Newsletter> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.GetAdminNewsletter(id)
+  }
+  const found = mockOrgNewsletters.find((n) => n.id === id)
+  if (!found) {
+    throw new Error('Newsletter not found')
+  }
+  return found
+}
+
+export async function createNewsletter(
+  params: teammanager.CreateNewsletterRequest,
+): Promise<teammanager.Newsletter> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.CreateNewsletter(params)
+  }
+  const timestamp = new Date().toISOString()
+  const item: teammanager.Newsletter = {
+    id: `nl_mock_${Date.now()}`,
+    organizationId: params.organizationId,
+    organizationName: 'Organization',
+    organizationSlug: params.organizationId,
+    organizationLogo: '',
+    ownerType: 'ORGANIZATION',
+    teamId: '',
+    authorId: 'mock-admin-1',
+    authorName: 'Mock Admin',
+    authorSlug: 'mock-admin',
+    authorImage: '',
+    authorSiteRole: 'SITE_ADMIN',
+    title: params.title,
+    slug: params.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'newsletter',
+    summary: params.summary ?? '',
+    thumbnailUrl: params.thumbnailUrl ?? '',
+    content: params.content,
+    status: params.status || 'DRAFT',
+    publishedAt: params.status === 'PUBLISHED' ? timestamp : '',
+    editedAt: '',
+    editedByUserId: '',
+    editedByName: '',
+    editedBySlug: '',
+    editedBySiteRole: '',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }
+  mockOrgNewsletters = [item, ...mockOrgNewsletters]
+  return item
+}
+
+export async function updateNewsletter(
+  params: teammanager.UpdateNewsletterRequest,
+): Promise<teammanager.Newsletter> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.UpdateNewsletter(params)
+  }
+  const idx = mockOrgNewsletters.findIndex((n) => n.id === params.id)
+  if (idx === -1) {
+    throw new Error('Newsletter not found')
+  }
+  const existing = mockOrgNewsletters[idx]
+  const nextStatus = params.status ?? existing.status
+  const nextTitle = params.title ?? existing.title
+  const nextSummary = params.clearSummary ? '' : (params.summary !== undefined ? params.summary : existing.summary)
+  const nextThumb = params.clearThumbnail ? '' : (params.thumbnailUrl !== undefined ? params.thumbnailUrl : existing.thumbnailUrl)
+  const nextContent = params.content ?? existing.content
+  const contentChanged =
+    nextTitle !== existing.title ||
+    nextSummary !== existing.summary ||
+    nextThumb !== existing.thumbnailUrl ||
+    nextContent !== existing.content
+  const timestamp = new Date().toISOString()
+  const updated: teammanager.Newsletter = {
+    ...existing,
+    title: nextTitle,
+    summary: nextSummary,
+    thumbnailUrl: nextThumb,
+    content: nextContent,
+    status: nextStatus,
+    publishedAt: nextStatus === 'PUBLISHED' ? (existing.publishedAt || timestamp) : '',
+    editedAt: contentChanged ? timestamp : existing.editedAt,
+    editedByUserId: contentChanged ? 'mock-admin-1' : existing.editedByUserId,
+    editedByName: contentChanged ? 'Mock Admin' : existing.editedByName,
+    updatedAt: timestamp,
+  }
+  mockOrgNewsletters[idx] = updated
+  return updated
+}
+
+export async function deleteNewsletter(id: string): Promise<void> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.DeleteNewsletter(id)
+  }
+  mockOrgNewsletters = mockOrgNewsletters.filter((n) => n.id !== id)
+}
+
+export async function deleteAdminUser(
+  userId: string,
+  authorization: string,
+): Promise<{ deleted: boolean }> {
+  if (!MOCK_MODE) {
+    return appClient.auth.DeleteUser(userId)
+  }
+  if (!mockUserProfiles.has(userId)) {
+    throw new Error('Mock user not found')
+  }
+  mockUserProfiles.delete(userId)
+  return { deleted: true }
+}
+
+export async function deleteAdminOrganization(
+  orgId: string,
+  authorization: string,
+): Promise<{ deleted: boolean }> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.DeleteAdminOrganization(orgId)
+  }
+  const idx = mockTeamsList.findIndex((t) => t.id === orgId || t.slug === orgId)
+  if (idx !== -1) {
+    mockTeamsList.splice(idx, 1)
+  }
+  return { deleted: true }
+}
+
+export async function deleteAdminTeam(
+  teamId: string,
+  authorization: string,
+): Promise<{ deleted: boolean }> {
+  if (!MOCK_MODE) {
+    return appClient.teammanager.DeleteAdminTeam(teamId)
+  }
+  const idx = mockTeamsList.findIndex((t) => t.id === teamId || t.slug === teamId)
+  if (idx === -1) {
+    throw new Error('Mock team not found')
+  }
+  mockTeamsList.splice(idx, 1)
+  return { deleted: true }
+}
+
+

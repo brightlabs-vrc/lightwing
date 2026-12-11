@@ -17,10 +17,16 @@ FROM "race_result" r
 JOIN "race_event" re ON re.id = r."raceEventId"
 JOIN "event" e ON e.id = re."eventId"
 WHERE r."userId" = $1
+  AND ($2::int = 0 OR EXTRACT(YEAR FROM COALESCE(e."scheduledAt", e."createdAt"))::int = $2::int)
 `
 
-func (q *Queries) CountUserRaceRecords(ctx context.Context, userid string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countUserRaceRecords, userid)
+type CountUserRaceRecordsParams struct {
+	UserId  string
+	Column2 int32
+}
+
+func (q *Queries) CountUserRaceRecords(ctx context.Context, arg CountUserRaceRecordsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUserRaceRecords, arg.UserId, arg.Column2)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -34,6 +40,10 @@ SELECT
     r."finishTime",
     r."resultStatus",
     r."createdAt" AS "resultCreatedAt",
+    r."ratingBefore",
+    r."ratingAfter",
+    r."ratingDelta",
+    r."rdAfter",
     re.id AS "raceId",
     re.name AS "raceName",
     re.sequence AS "raceSequence",
@@ -41,11 +51,17 @@ SELECT
     e.id AS "eventId",
     e.name AS "eventName",
     e.tag AS "eventTag",
-    e."scheduledAt" AS "eventScheduledAt"
+    e."scheduledAt" AS "eventScheduledAt",
+    em."teamId" AS "teamId",
+    CASE WHEN e.status = 'CONCLUDED' THEN COALESCE(em."teamNameSnapshot", t.name) ELSE COALESCE(t.name, em."teamNameSnapshot") END AS "teamName",
+    CASE WHEN e.status = 'CONCLUDED' THEN COALESCE(em."teamSlugSnapshot", t.slug) ELSE COALESCE(t.slug, em."teamSlugSnapshot") END AS "teamSlug"
 FROM "race_result" r
 JOIN "race_event" re ON re.id = r."raceEventId"
 JOIN "event" e ON e.id = re."eventId"
+LEFT JOIN "event_member" em ON em."eventId" = e.id AND em."userId" = r."userId"
+LEFT JOIN "team" t ON t.id = em."teamId"
 WHERE r."userId" = $1
+  AND ($4::int = 0 OR EXTRACT(YEAR FROM COALESCE(e."scheduledAt", e."createdAt"))::int = $4::int)
 ORDER BY e."createdAt" DESC, re.sequence ASC
 LIMIT NULLIF($2::int, 0) OFFSET $3::int
 `
@@ -54,6 +70,7 @@ type ListUserRaceRecordsParams struct {
 	UserId  string
 	Column2 int32
 	Column3 int32
+	Column4 int32
 }
 
 type ListUserRaceRecordsRow struct {
@@ -63,6 +80,10 @@ type ListUserRaceRecordsRow struct {
 	FinishTime       sql.NullString
 	ResultStatus     sql.NullString
 	ResultCreatedAt  time.Time
+	RatingBefore     sql.NullInt32
+	RatingAfter      sql.NullInt32
+	RatingDelta      sql.NullInt32
+	RdAfter          sql.NullInt32
 	RaceId           string
 	RaceName         string
 	RaceSequence     int32
@@ -71,11 +92,14 @@ type ListUserRaceRecordsRow struct {
 	EventName        string
 	EventTag         string
 	EventScheduledAt sql.NullTime
+	TeamId           sql.NullString
+	TeamName         sql.NullString
+	TeamSlug         sql.NullString
 }
 
 // User race records query.
 func (q *Queries) ListUserRaceRecords(ctx context.Context, arg ListUserRaceRecordsParams) ([]ListUserRaceRecordsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listUserRaceRecords, arg.UserId, arg.Column2, arg.Column3)
+	rows, err := q.db.QueryContext(ctx, listUserRaceRecords, arg.UserId, arg.Column2, arg.Column3, arg.Column4)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +114,10 @@ func (q *Queries) ListUserRaceRecords(ctx context.Context, arg ListUserRaceRecor
 			&i.FinishTime,
 			&i.ResultStatus,
 			&i.ResultCreatedAt,
+			&i.RatingBefore,
+			&i.RatingAfter,
+			&i.RatingDelta,
+			&i.RdAfter,
 			&i.RaceId,
 			&i.RaceName,
 			&i.RaceSequence,
@@ -98,6 +126,9 @@ func (q *Queries) ListUserRaceRecords(ctx context.Context, arg ListUserRaceRecor
 			&i.EventName,
 			&i.EventTag,
 			&i.EventScheduledAt,
+			&i.TeamId,
+			&i.TeamName,
+			&i.TeamSlug,
 		); err != nil {
 			return nil, err
 		}

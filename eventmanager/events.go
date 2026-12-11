@@ -61,6 +61,7 @@ type EventListItem struct {
 	ID                              string  `json:"id"`
 	Name                            string  `json:"name"`
 	Description                     *string `json:"description"`
+	BannerURL                       *string `json:"bannerUrl,omitempty"`
 	OwnerType                       string  `json:"ownerType"`
 	OrganizationID                  *string `json:"organizationId"`
 	OwnerUserID                     *string `json:"ownerUserId"`
@@ -78,17 +79,28 @@ type EventListItem struct {
 	ScheduledAt                     *string `json:"scheduledAt"`
 	ParticipantLimit                *int    `json:"participantLimit"`
 	MaxConcurrentRaceParticipations *int    `json:"maxConcurrentRaceParticipations"`
+	IsTeamEvent                     bool    `json:"isTeamEvent"`
+	MaxPrimaryRosterSize            *int    `json:"maxPrimaryRosterSize"`
+	MaxBackupRosterSize             *int    `json:"maxBackupRosterSize"`
 	RaceCount                       int     `json:"raceCount"`
 	MemberCount                     int     `json:"memberCount"`
+	TeamCount                       int     `json:"teamCount"`
 	CreatedAt                       string  `json:"createdAt"`
 	UpdatedAt                       string  `json:"updatedAt"`
 }
 
 // EventMemberView is a single event participant.
 type EventMemberView struct {
-	UserID    string  `json:"userId"`
-	Name      string  `json:"name"`
-	ClassTier *string `json:"classTier"`
+	UserID     string  `json:"userId"`
+	Name       string  `json:"name"`
+	Slug       *string `json:"slug,omitempty"`
+	Image      *string `json:"image,omitempty"`
+	SiteRole   string  `json:"siteRole,omitempty"`
+	ClassTier  *string `json:"classTier"`
+	TeamID     *string `json:"teamId,omitempty"`
+	TeamName   *string `json:"teamName,omitempty"`
+	TeamSlug   *string `json:"teamSlug,omitempty"`
+	RosterRole *string `json:"rosterRole,omitempty"`
 }
 
 // EventScheduleView is a single schedule slot.
@@ -102,26 +114,44 @@ type EventScheduleView struct {
 
 // PointsEntryView is one row of the points overview.
 type PointsEntryView struct {
-	UserID string `json:"userId"`
-	Name   string `json:"name"`
-	Points int    `json:"points"`
+	UserID     string  `json:"userId"`
+	Name       string  `json:"name"`
+	Slug       *string `json:"slug,omitempty"`
+	Image      *string `json:"image,omitempty"`
+	SiteRole   string  `json:"siteRole,omitempty"`
+	Points     int     `json:"points"`
+	TeamID     *string `json:"teamId,omitempty"`
+	TeamName   *string `json:"teamName,omitempty"`
+	TeamSlug   *string `json:"teamSlug,omitempty"`
+	RosterRole *string `json:"rosterRole,omitempty"`
 }
 
 // LadderEntryView is one row of the ladder overview.
 type LadderEntryView struct {
-	UserID string `json:"userId"`
-	Name   string `json:"name"`
-	Elo    int    `json:"elo"`
-	Wins   int    `json:"wins"`
-	Losses int    `json:"losses"`
-	Rank   int    `json:"rank"`
+	UserID     string  `json:"userId"`
+	Name       string  `json:"name"`
+	Slug       *string `json:"slug,omitempty"`
+	Image      *string `json:"image,omitempty"`
+	SiteRole   string  `json:"siteRole,omitempty"`
+	Elo        int     `json:"elo"`
+	Wins       int     `json:"wins"`
+	Losses     int     `json:"losses"`
+	Rank       int     `json:"rank"`
+	TeamID     *string `json:"teamId,omitempty"`
+	TeamName   *string `json:"teamName,omitempty"`
+	TeamSlug   *string `json:"teamSlug,omitempty"`
+	RosterRole *string `json:"rosterRole,omitempty"`
 }
 
 // RaceEventMemberView is a single race participant.
 type RaceEventMemberView struct {
-	UserID    string  `json:"userId"`
-	Name      string  `json:"name"`
-	ClassTier *string `json:"classTier"`
+	UserID     string  `json:"userId"`
+	Name       string  `json:"name"`
+	ClassTier  *string `json:"classTier"`
+	TeamID     *string `json:"teamId,omitempty"`
+	TeamName   *string `json:"teamName,omitempty"`
+	TeamSlug   *string `json:"teamSlug,omitempty"`
+	RosterRole *string `json:"rosterRole,omitempty"`
 }
 
 // RaceEventView is a race belonging to an event.
@@ -137,43 +167,51 @@ type RaceEventView struct {
 	ClassRestriction *string               `json:"classRestriction"`
 	StartsAt         *string               `json:"startsAt"`
 	EndsAt           *string               `json:"endsAt"`
-	ParticipantLimit *int                  `json:"participantLimit"`
-	Members          []RaceEventMemberView `json:"members"`
+	ParticipantLimit  *int                  `json:"participantLimit"`
+	MaxMembersPerTeam *int                  `json:"maxMembersPerTeam"`
+	Members           []RaceEventMemberView `json:"members"`
 }
 
 // EventDetail is the full event payload.
 //
 // Mirrors ts-legacy/eventmanager/events.ts EventDetail.
 type EventDetail struct {
-	ID                              string              `json:"id"`
-	Name                            string              `json:"name"`
-	Description                     *string             `json:"description"`
-	OwnerType                       string              `json:"ownerType"`
-	OrganizationID                  *string             `json:"organizationId"`
-	OwnerUserID                     *string             `json:"ownerUserId"`
-	OwnerName                       *string             `json:"ownerName"`
-	OwnerSlug                       *string             `json:"ownerSlug,omitempty"`
-	OwnerLogo                       *string             `json:"ownerLogo,omitempty"`
-	Status                          string              `json:"status"`
-	Tag                             string              `json:"tag"`
-	DeletedAt                       *string             `json:"deletedAt,omitempty"`
-	ScoringType                     int                 `json:"scoringType"`
-	ScoringTypeLabel                string              `json:"scoringTypeLabel"`
-	ScoringRulesMode                *string             `json:"scoringRulesMode"`
-	CustomScoringTables             json.RawMessage     `json:"customScoringTables"`
-	ClassRestriction                *string             `json:"classRestriction"`
-	GranularParticipation           bool                `json:"granularParticipation"`
-	SignupsLocked                   bool                `json:"signupsLocked"`
-	ScheduledAt                     *string             `json:"scheduledAt"`
-	ParticipantLimit                *int                `json:"participantLimit"`
-	MaxConcurrentRaceParticipations *int                `json:"maxConcurrentRaceParticipations"`
-	RaceEvents                      []RaceEventView     `json:"raceEvents"`
-	Members                         []EventMemberView   `json:"members"`
-	Schedules                       []EventScheduleView `json:"schedules"`
-	PointsOverview                  []PointsEntryView   `json:"pointsOverview"`
-	LadderOverview                  []LadderEntryView   `json:"ladderOverview"`
-	CreatedAt                       string              `json:"createdAt"`
-	UpdatedAt                       string              `json:"updatedAt"`
+	ID                              string                `json:"id"`
+	Name                            string                `json:"name"`
+	Description                     *string               `json:"description"`
+	BannerURL                       *string               `json:"bannerUrl,omitempty"`
+	OwnerType                       string                `json:"ownerType"`
+	OrganizationID                  *string               `json:"organizationId"`
+	OwnerUserID                     *string               `json:"ownerUserId"`
+	OwnerName                       *string               `json:"ownerName"`
+	OwnerSlug                       *string               `json:"ownerSlug,omitempty"`
+	OwnerLogo                       *string               `json:"ownerLogo,omitempty"`
+	OwnerSiteRole                   string                `json:"ownerSiteRole,omitempty"`
+	Status                          string                `json:"status"`
+	Tag                             string                `json:"tag"`
+	DeletedAt                       *string               `json:"deletedAt,omitempty"`
+	ScoringType                     int                   `json:"scoringType"`
+	ScoringTypeLabel                string                `json:"scoringTypeLabel"`
+	ScoringRulesMode                *string               `json:"scoringRulesMode"`
+	CustomScoringTables             json.RawMessage       `json:"customScoringTables"`
+	ClassRestriction                *string               `json:"classRestriction"`
+	GranularParticipation           bool                  `json:"granularParticipation"`
+	SignupsLocked                   bool                  `json:"signupsLocked"`
+	ScheduledAt                     *string               `json:"scheduledAt"`
+	ParticipantLimit                *int                  `json:"participantLimit"`
+	MaxConcurrentRaceParticipations *int                  `json:"maxConcurrentRaceParticipations"`
+	IsTeamEvent                     bool                  `json:"isTeamEvent"`
+	MaxPrimaryRosterSize            *int                  `json:"maxPrimaryRosterSize"`
+	MaxBackupRosterSize             *int                  `json:"maxBackupRosterSize"`
+	RaceEvents                      []RaceEventView       `json:"raceEvents"`
+	Members                         []EventMemberView     `json:"members"`
+	Teams                           []EventTeamView       `json:"teams"`
+	Schedules                       []EventScheduleView   `json:"schedules"`
+	PointsOverview                  []PointsEntryView     `json:"pointsOverview"`
+	TeamPointsOverview              []TeamPointsEntryView `json:"teamPointsOverview,omitempty"`
+	LadderOverview                  []LadderEntryView     `json:"ladderOverview"`
+	CreatedAt                       string                `json:"createdAt"`
+	UpdatedAt                       string                `json:"updatedAt"`
 }
 
 // nullString converts sql.NullString to *string.
@@ -227,6 +265,7 @@ type eventRow struct {
 	ID                              string
 	Name                            string
 	Description                     sql.NullString
+	BannerURL                       sql.NullString
 	OwnerType                       string
 	OrganizationID                  sql.NullString
 	OwnerUserID                     sql.NullString
@@ -245,6 +284,9 @@ type eventRow struct {
 	ScheduledAt                     *time.Time
 	ParticipantLimit                sql.NullInt64
 	MaxConcurrentRaceParticipations sql.NullInt64
+	IsTeamEvent                     bool
+	MaxPrimaryRosterSize            sql.NullInt64
+	MaxBackupRosterSize             sql.NullInt64
 	CreatedAt                       time.Time
 	UpdatedAt                       time.Time
 }
@@ -256,7 +298,7 @@ func toEventRow(r sqlc.GetEventRowRow) *eventRow {
 		customTables = r.CustomScoringTables.RawMessage
 	}
 	return &eventRow{
-		ID: r.ID, Name: r.Name, Description: r.Description,
+		ID: r.ID, Name: r.Name, Description: r.Description, BannerURL: r.BannerUrl,
 		OwnerType:      stringFromAny(r.OwnerType),
 		OrganizationID: r.OrganizationId, OwnerUserID: r.OwnerUserId,
 		OwnerName: sql.NullString{String: r.OwnerName, Valid: r.OwnerName != ""},
@@ -270,6 +312,9 @@ func toEventRow(r sqlc.GetEventRowRow) *eventRow {
 		ScheduledAt:                     timePtrFromNull(r.ScheduledAt),
 		ParticipantLimit:                sql.NullInt64{Int64: int64(r.ParticipantLimit.Int32), Valid: r.ParticipantLimit.Valid},
 		MaxConcurrentRaceParticipations: sql.NullInt64{Int64: int64(r.MaxConcurrentRaceParticipations.Int32), Valid: r.MaxConcurrentRaceParticipations.Valid},
+		IsTeamEvent:                     r.IsTeamEvent,
+		MaxPrimaryRosterSize:            sql.NullInt64{Int64: int64(r.MaxPrimaryRosterSize.Int32), Valid: r.MaxPrimaryRosterSize.Valid},
+		MaxBackupRosterSize:             sql.NullInt64{Int64: int64(r.MaxBackupRosterSize.Int32), Valid: r.MaxBackupRosterSize.Valid},
 		CreatedAt:                       r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }
@@ -295,9 +340,10 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 		ScoringType      sql.NullInt64
 		Grade            sql.NullString
 		ClassRestriction sql.NullString
-		StartsAt         *time.Time
-		EndsAt           *time.Time
-		ParticipantLimit sql.NullInt64
+		StartsAt          *time.Time
+		EndsAt            *time.Time
+		ParticipantLimit  sql.NullInt64
+		MaxMembersPerTeam sql.NullInt64
 	}
 	var races []raceRow
 	rrows, err := q().ListEventRaces(ctx, id)
@@ -311,7 +357,8 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 			ScoringType: sql.NullInt64{Int64: int64(rr.ScoringType.Int16), Valid: rr.ScoringType.Valid},
 			Grade:       rr.Grade, ClassRestriction: nullStringFromAny(rr.ClassRestriction),
 			StartsAt: timePtrFromNull(rr.StartsAt), EndsAt: timePtrFromNull(rr.EndsAt),
-			ParticipantLimit: sql.NullInt64{Int64: int64(rr.ParticipantLimit.Int32), Valid: rr.ParticipantLimit.Valid},
+			ParticipantLimit:  sql.NullInt64{Int64: int64(rr.ParticipantLimit.Int32), Valid: rr.ParticipantLimit.Valid},
+			MaxMembersPerTeam: sql.NullInt64{Int64: int64(rr.MaxMembersPerTeam.Int32), Valid: rr.MaxMembersPerTeam.Valid},
 		})
 	}
 
@@ -327,25 +374,60 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 			tier := nullStringFromAny(m.ClassTier)
 			raceMembers[m.RaceEventId] = append(raceMembers[m.RaceEventId], RaceEventMemberView{
 				UserID: m.UserId, Name: m.VrchatUsername, ClassTier: classTierPtr(tier),
+				TeamID: nullString(m.TeamId), TeamName: nullString(m.TeamName),
+				TeamSlug: nullString(m.TeamSlug), RosterRole: nullString(m.RosterRole),
 			})
 			activeUserIDs[m.UserId] = true
 		}
 	}
 
 	// Event members.
-	type memberRow struct {
-		UserID string
-		Name   string
-		Tier   sql.NullString
-	}
-	var members []memberRow
+	memberViews := []EventMemberView{}
+	membersByTeam := map[string][]EventMemberView{}
 	emrows, err := q().ListEventMembersByEvent(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	for _, em := range emrows {
-		m := memberRow{UserID: em.UserId, Name: em.VrchatUsername, Tier: nullStringFromAny(em.ClassTier)}
-		members = append(members, m)
+		mv := EventMemberView{
+			UserID: em.UserId, Name: em.VrchatUsername, ClassTier: classTierPtr(nullStringFromAny(em.ClassTier)),
+			TeamID: nullString(em.TeamId), TeamName: nullString(em.TeamName),
+			TeamSlug: nullString(em.TeamSlug), RosterRole: nullString(em.RosterRole),
+		}
+		memberViews = append(memberViews, mv)
+		if em.TeamId.Valid && em.TeamId.String != "" {
+			membersByTeam[em.TeamId.String] = append(membersByTeam[em.TeamId.String], mv)
+		}
+	}
+
+	// Event teams (for team-based events).
+	teamViews := []EventTeamView{}
+	if e.IsTeamEvent {
+		etrows, err := q().ListEventTeamsByEvent(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, et := range etrows {
+			primary := []EventMemberView{}
+			backup := []EventMemberView{}
+			for _, mv := range membersByTeam[et.TeamId] {
+				if mv.RosterRole != nil && *mv.RosterRole == RosterRoleBackup {
+					backup = append(backup, mv)
+				} else {
+					primary = append(primary, mv)
+				}
+			}
+			teamViews = append(teamViews, EventTeamView{
+				ID:            et.ID,
+				TeamID:        et.TeamId,
+				Name:          et.Name,
+				Slug:          et.Slug,
+				Logo:          nullString(et.Logo),
+				PrimaryRoster: primary,
+				BackupRoster:  backup,
+				CreatedAt:     isoTime(et.CreatedAt),
+			})
+		}
 	}
 
 	// Schedules.
@@ -363,6 +445,7 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 
 	// Scoring overviews matching the event's scoring type (the other stays null).
 	var pointsOverview []PointsEntryView
+	var teamPointsOverview []TeamPointsEntryView
 	var ladderOverview []LadderEntryView
 	if e.ScoringType == ScoringPoints {
 		pointsOverview = []PointsEntryView{}
@@ -373,7 +456,26 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 		for _, pr := range prows {
 			pointsOverview = append(pointsOverview, PointsEntryView{
 				UserID: pr.UserId, Name: pr.VrchatUsername, Points: int(pr.Points),
+				TeamID: nullString(pr.TeamId), TeamName: nullString(pr.TeamName),
+				TeamSlug: nullString(pr.TeamSlug), RosterRole: nullString(pr.RosterRole),
 			})
+		}
+		if e.IsTeamEvent {
+			teamPointsOverview = []TeamPointsEntryView{}
+			trows, err := q().ListTeamPointsOverview(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			for _, tr := range trows {
+				teamPointsOverview = append(teamPointsOverview, TeamPointsEntryView{
+					TeamID:      tr.TeamId,
+					Name:        tr.Name,
+					Slug:        tr.Slug,
+					Logo:        nullString(tr.Logo),
+					Points:      int(tr.Points),
+					MemberCount: int(tr.MemberCount),
+				})
+			}
 		}
 	} else if e.ScoringType == ScoringLadder {
 		ladderOverview = []LadderEntryView{}
@@ -387,6 +489,8 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 			ladderOverview = append(ladderOverview, LadderEntryView{
 				UserID: lr.UserId, Name: lr.VrchatUsername,
 				Elo: int(lr.Elo), Wins: int(lr.Wins), Losses: int(lr.Losses), Rank: rank,
+				TeamID: nullString(lr.TeamId), TeamName: nullString(lr.TeamName),
+				TeamSlug: nullString(lr.TeamSlug), RosterRole: nullString(lr.RosterRole),
 			})
 		}
 	}
@@ -409,25 +513,114 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 			DistanceMeters: r.DistanceMeters, TrackType: r.TrackType, Location: r.Location,
 			ScoringType: nullInt(r.ScoringType), Grade: nullString(r.Grade),
 			ClassRestriction: classTierPtr(r.ClassRestriction),
-			StartsAt:         nullTime(r.StartsAt), EndsAt: nullTime(r.EndsAt),
-			ParticipantLimit: nullInt(r.ParticipantLimit), Members: mems,
-		})
-	}
-	memberViews := make([]EventMemberView, 0, len(members))
-	for _, m := range members {
-		memberViews = append(memberViews, EventMemberView{
-			UserID: m.UserID, Name: m.Name, ClassTier: classTierPtr(m.Tier),
+			StartsAt:          nullTime(r.StartsAt), EndsAt: nullTime(r.EndsAt),
+			ParticipantLimit:  nullInt(r.ParticipantLimit),
+			MaxMembersPerTeam: nullInt(r.MaxMembersPerTeam),
+			Members:           mems,
 		})
 	}
 	if schedules == nil {
 		schedules = []EventScheduleView{}
 	}
 
+	// Batch-enrich participants, team rosters, standings, and user organizer with slug, avatar image, and siteRole.
+	userIDSet := make(map[string]bool)
+	for _, m := range memberViews {
+		if m.UserID != "" {
+			userIDSet[m.UserID] = true
+		}
+	}
+	for _, p := range pointsOverview {
+		if p.UserID != "" {
+			userIDSet[p.UserID] = true
+		}
+	}
+	for _, l := range ladderOverview {
+		if l.UserID != "" {
+			userIDSet[l.UserID] = true
+		}
+	}
+	if e.OwnerType == "USER" && e.OwnerUserID.Valid && e.OwnerUserID.String != "" {
+		userIDSet[e.OwnerUserID.String] = true
+	}
+
+	type eventUserMeta struct {
+		Slug     *string
+		Image    *string
+		SiteRole string
+	}
+	userMeta := make(map[string]eventUserMeta, len(userIDSet))
+	if len(userIDSet) > 0 {
+		ids := make([]string, 0, len(userIDSet))
+		for uid := range userIDSet {
+			ids = append(ids, uid)
+		}
+		if uRows, uErr := db.Query(ctx, `SELECT id, slug, image, COALESCE("siteRole"::text, 'USER') FROM "user" WHERE id = ANY($1)`, ids); uErr == nil {
+			defer uRows.Close()
+			for uRows.Next() {
+				var uid, role string
+				var slugVal, imgVal sql.NullString
+				if sErr := uRows.Scan(&uid, &slugVal, &imgVal, &role); sErr == nil {
+					userMeta[uid] = eventUserMeta{
+						Slug:     nullString(slugVal),
+						Image:    nullString(imgVal),
+						SiteRole: role,
+					}
+				}
+			}
+		}
+	}
+
+	for i := range memberViews {
+		if meta, ok := userMeta[memberViews[i].UserID]; ok {
+			memberViews[i].Slug = meta.Slug
+			memberViews[i].Image = meta.Image
+			memberViews[i].SiteRole = meta.SiteRole
+		}
+	}
+	for ti := range teamViews {
+		for pi := range teamViews[ti].PrimaryRoster {
+			if meta, ok := userMeta[teamViews[ti].PrimaryRoster[pi].UserID]; ok {
+				teamViews[ti].PrimaryRoster[pi].Slug = meta.Slug
+				teamViews[ti].PrimaryRoster[pi].Image = meta.Image
+				teamViews[ti].PrimaryRoster[pi].SiteRole = meta.SiteRole
+			}
+		}
+		for bi := range teamViews[ti].BackupRoster {
+			if meta, ok := userMeta[teamViews[ti].BackupRoster[bi].UserID]; ok {
+				teamViews[ti].BackupRoster[bi].Slug = meta.Slug
+				teamViews[ti].BackupRoster[bi].Image = meta.Image
+				teamViews[ti].BackupRoster[bi].SiteRole = meta.SiteRole
+			}
+		}
+	}
+	for i := range pointsOverview {
+		if meta, ok := userMeta[pointsOverview[i].UserID]; ok {
+			pointsOverview[i].Slug = meta.Slug
+			pointsOverview[i].Image = meta.Image
+			pointsOverview[i].SiteRole = meta.SiteRole
+		}
+	}
+	for i := range ladderOverview {
+		if meta, ok := userMeta[ladderOverview[i].UserID]; ok {
+			ladderOverview[i].Slug = meta.Slug
+			ladderOverview[i].Image = meta.Image
+			ladderOverview[i].SiteRole = meta.SiteRole
+		}
+	}
+	ownerSiteRole := ""
+	if e.OwnerType == "USER" && e.OwnerUserID.Valid {
+		if meta, ok := userMeta[e.OwnerUserID.String]; ok {
+			ownerSiteRole = meta.SiteRole
+		}
+	}
+
 	return &EventDetail{
-		ID: e.ID, Name: e.Name, Description: nullString(e.Description),
+		ID: e.ID, Name: e.Name, Description: nullString(e.Description), BannerURL: nullString(e.BannerURL),
 		OwnerType: e.OwnerType, OrganizationID: nullString(e.OrganizationID),
 		OwnerUserID: nullString(e.OwnerUserID), OwnerName: nullString(e.OwnerName),
 		OwnerSlug: nullString(e.OwnerSlug), OwnerLogo: nullString(e.OwnerLogo),
+		OwnerSiteRole: ownerSiteRole,
 		Status: e.Status, Tag: e.Tag,
 		DeletedAt:   nullTime(e.DeletedAt),
 		ScoringType: e.ScoringType, ScoringTypeLabel: scoringLabel(e.ScoringType),
@@ -437,8 +630,11 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 		ScheduledAt:                     nullTime(e.ScheduledAt),
 		ParticipantLimit:                nullInt(e.ParticipantLimit),
 		MaxConcurrentRaceParticipations: nullInt(e.MaxConcurrentRaceParticipations),
-		RaceEvents:                      raceViews, Members: memberViews, Schedules: schedules,
-		PointsOverview: pointsOverview, LadderOverview: ladderOverview,
+		IsTeamEvent:                     e.IsTeamEvent,
+		MaxPrimaryRosterSize:            nullInt(e.MaxPrimaryRosterSize),
+		MaxBackupRosterSize:             nullInt(e.MaxBackupRosterSize),
+		RaceEvents:                      raceViews, Members: memberViews, Teams: teamViews, Schedules: schedules,
+		PointsOverview: pointsOverview, TeamPointsOverview: teamPointsOverview, LadderOverview: ladderOverview,
 		CreatedAt: isoTime(e.CreatedAt), UpdatedAt: isoTime(e.UpdatedAt),
 	}, nil
 }
@@ -466,6 +662,7 @@ func EnsureEventStandingsRow(ctx context.Context, eventID, userID string, scorin
 type CreateEventRequest struct {
 	Name                            string          `json:"name"`
 	Description                     *string         `json:"description,omitempty"`
+	BannerURL                       *string         `json:"bannerUrl,omitempty"`
 	OwnerType                       string          `json:"ownerType"`
 	OrganizationID                  *string         `json:"organizationId,omitempty"`
 	OwnerUserID                     *string         `json:"ownerUserId,omitempty"`
@@ -478,6 +675,9 @@ type CreateEventRequest struct {
 	ScheduledAt                     *string         `json:"scheduledAt,omitempty"`
 	ParticipantLimit                OptInt          `json:"participantLimit,omitempty"`
 	MaxConcurrentRaceParticipations OptInt          `json:"maxConcurrentRaceParticipations,omitempty"`
+	IsTeamEvent                     bool            `json:"isTeamEvent,omitempty"`
+	MaxPrimaryRosterSize            OptInt          `json:"maxPrimaryRosterSize,omitempty"`
+	MaxBackupRosterSize             OptInt          `json:"maxBackupRosterSize,omitempty"`
 }
 
 // CreateEventCore creates an event and returns its detail.
@@ -550,7 +750,7 @@ func CreateEventCore(ctx context.Context, actor *auth.Actor, p *CreateEventReque
 			if len(p.CustomScoringTables) > 0 && string(p.CustomScoringTables) != "null" {
 				var v any
 				if err := json.Unmarshal(p.CustomScoringTables, &v); err == nil {
-					if _, err := ValidateCustomScoringTables(v); err == nil {
+					if err := ValidateStandardCustomScoringTables(v); err == nil {
 						customTables = v
 					}
 				}
@@ -567,14 +767,33 @@ func CreateEventCore(ctx context.Context, actor *auth.Actor, p *CreateEventReque
 	if p.MaxConcurrentRaceParticipations.Set {
 		maxConcurrent = p.MaxConcurrentRaceParticipations.Value
 	}
-	if isGranular {
+	if isGranular && !p.IsTeamEvent {
 		if participantLimit != nil {
-			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "Granular events cannot have an event-level participant limit"}
+			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "Granular events cannot have an event-level participant limit unless it is a team event"}
 		}
-	} else {
+	} else if !isGranular {
 		if maxConcurrent != nil {
 			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "Regular events cannot have a maxConcurrentRaceParticipations limit"}
 		}
+	}
+
+	var maxPrimaryRoster, maxBackupRoster *int
+	if p.MaxPrimaryRosterSize.Set {
+		maxPrimaryRoster = p.MaxPrimaryRosterSize.Value
+	}
+	if p.MaxBackupRosterSize.Set {
+		maxBackupRoster = p.MaxBackupRosterSize.Value
+	}
+	if p.IsTeamEvent {
+		if maxPrimaryRoster != nil && *maxPrimaryRoster < 1 {
+			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "maxPrimaryRosterSize must be at least 1"}
+		}
+		if maxBackupRoster != nil && *maxBackupRoster < 0 {
+			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "maxBackupRosterSize must be 0 or greater"}
+		}
+	} else {
+		maxPrimaryRoster = nil
+		maxBackupRoster = nil
 	}
 
 	var scheduledAt *time.Time
@@ -639,21 +858,29 @@ func CreateEventCore(ctx context.Context, actor *auth.Actor, p *CreateEventReque
 	if classRestriction != nil {
 		classRestr = *classRestriction
 	}
-	var participantLimitNull, maxConcurrentNull sql.NullInt32
+	var participantLimitNull, maxConcurrentNull, maxPrimaryNull, maxBackupNull sql.NullInt32
 	if participantLimit != nil {
 		participantLimitNull = sql.NullInt32{Int32: int32(*participantLimit), Valid: true}
 	}
 	if maxConcurrent != nil {
 		maxConcurrentNull = sql.NullInt32{Int32: int32(*maxConcurrent), Valid: true}
 	}
+	if maxPrimaryRoster != nil {
+		maxPrimaryNull = sql.NullInt32{Int32: int32(*maxPrimaryRoster), Valid: true}
+	}
+	if maxBackupRoster != nil {
+		maxBackupNull = sql.NullInt32{Int32: int32(*maxBackupRoster), Valid: true}
+	}
 	if err := q().CreateEvent(ctx, sqlc.CreateEventParams{
 		ID: id, Name: truncate(p.Name, 255), Description: nullStringFromPtr(description),
+		BannerUrl: nullStringFromPtr(p.BannerURL),
 		OwnerType: p.OwnerType, OrganizationId: nullStringFromPtr(organizationID),
 		OwnerUserId: nullStringFromPtr(ownerUserID), Tag: tag,
 		ScoringType: int16(p.ScoringType), ScoringRulesMode: nullStringFromPtr(scoringRulesMode),
 		CustomScoringTables: customTablesParam, ClassRestriction: classRestr,
 		GranularParticipation: isGranular, ScheduledAt: nullTimeFromPtr(scheduledAt),
 		ParticipantLimit: participantLimitNull, MaxConcurrentRaceParticipations: maxConcurrentNull,
+		IsTeamEvent: p.IsTeamEvent, MaxPrimaryRosterSize: maxPrimaryNull, MaxBackupRosterSize: maxBackupNull,
 		CreatedAt: now,
 	}); err != nil {
 		return nil, err
@@ -706,7 +933,7 @@ type ListEventsResponse struct {
 // toListItem maps a sqlc list row onto the public EventListItem.
 func toListItem(r sqlc.ListEventsRow) EventListItem {
 	return EventListItem{
-		ID: r.ID, Name: r.Name, Description: nullString(r.Description),
+		ID: r.ID, Name: r.Name, Description: nullString(r.Description), BannerURL: nullString(r.BannerUrl),
 		OwnerType:      stringFromAny(r.OwnerType),
 		OrganizationID: nullString(r.OrganizationId),
 		OwnerUserID:    nullString(r.OwnerUserId),
@@ -720,7 +947,10 @@ func toListItem(r sqlc.ListEventsRow) EventListItem {
 		ScheduledAt:                     nullTime(timePtrFromNull(r.ScheduledAt)),
 		ParticipantLimit:                nullInt(sql.NullInt64{Int64: int64(r.ParticipantLimit.Int32), Valid: r.ParticipantLimit.Valid}),
 		MaxConcurrentRaceParticipations: nullInt(sql.NullInt64{Int64: int64(r.MaxConcurrentRaceParticipations.Int32), Valid: r.MaxConcurrentRaceParticipations.Valid}),
-		RaceCount:                       int(r.Count), MemberCount: int(r.Count_2),
+		IsTeamEvent:                     r.IsTeamEvent,
+		MaxPrimaryRosterSize:            nullInt(sql.NullInt64{Int64: int64(r.MaxPrimaryRosterSize.Int32), Valid: r.MaxPrimaryRosterSize.Valid}),
+		MaxBackupRosterSize:             nullInt(sql.NullInt64{Int64: int64(r.MaxBackupRosterSize.Int32), Valid: r.MaxBackupRosterSize.Valid}),
+		RaceCount:                       int(r.Count), MemberCount: int(r.Count_2), TeamCount: int(r.TeamCount),
 		CreatedAt: isoTime(r.CreatedAt), UpdatedAt: isoTime(r.UpdatedAt),
 	}
 }
@@ -729,15 +959,18 @@ func toListItem(r sqlc.ListEventsRow) EventListItem {
 // shared list-row shape.
 func toPublicListItem(r sqlc.ListPublicEventsRow) sqlc.ListEventsRow {
 	return sqlc.ListEventsRow{
-		ID: r.ID, Name: r.Name, Description: r.Description, OwnerType: r.OwnerType,
+		ID: r.ID, Name: r.Name, Description: r.Description, BannerUrl: r.BannerUrl, OwnerType: r.OwnerType,
 		OrganizationId: r.OrganizationId, OwnerUserId: r.OwnerUserId,
 		Status: r.Status, Tag: r.Tag, DeletedAt: r.DeletedAt,
 		ScoringType: r.ScoringType, ClassRestriction: r.ClassRestriction,
 		GranularParticipation: r.GranularParticipation, SignupsLocked: r.SignupsLocked,
 		ScheduledAt: r.ScheduledAt, ParticipantLimit: r.ParticipantLimit,
 		MaxConcurrentRaceParticipations: r.MaxConcurrentRaceParticipations,
+		IsTeamEvent:                     r.IsTeamEvent,
+		MaxPrimaryRosterSize:            r.MaxPrimaryRosterSize,
+		MaxBackupRosterSize:             r.MaxBackupRosterSize,
 		CreatedAt:                       r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Count: r.Count, Count_2: r.Count_2,
+		Count: r.Count, Count_2: r.Count_2, TeamCount: r.TeamCount,
 		OwnerName: r.OwnerName, OwnerSlug: r.OwnerSlug, OwnerLogo: r.OwnerLogo,
 	}
 }

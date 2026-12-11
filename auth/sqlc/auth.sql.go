@@ -66,6 +66,19 @@ func (q *Queries) DeleteVerificationByIdentifier(ctx context.Context, identifier
 	return err
 }
 
+const deleteUserByID = `-- name: DeleteUserByID :execrows
+DELETE FROM "user" WHERE id = $1
+`
+
+// Delete user by ID (hard delete; cascades via foreign keys).
+func (q *Queries) DeleteUserByID(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUserByID, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const eventAdminExists = `-- name: EventAdminExists :one
 SELECT EXISTS(SELECT 1 FROM "event_admin" WHERE "eventId" = $1 AND "userId" = $2)
 `
@@ -444,11 +457,23 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 }
 
 const listTeamAffiliations = `-- name: ListTeamAffiliations :many
-SELECT m."userId", o.id, o.name, o.slug, o.logo, m.role
-FROM "member" m
-JOIN "organization" o ON o.id = m."organizationId"
-WHERE m."userId" = ANY($1::text[])
-ORDER BY o."createdAt" ASC
+SELECT "userId", id, name, slug, logo, role FROM (
+  SELECT m."userId", o.id, o.name, o.slug, o.logo, m.role, o."createdAt"
+  FROM "member" m
+  JOIN "organization" o ON o.id = m."organizationId"
+  WHERE m."userId" = ANY($1::text[])
+  UNION ALL
+  SELECT tm."userId", t.id, t.name, t.slug, t.logo, COALESCE(tm.role, 'member') AS role, t."createdAt"
+  FROM "teamMember" tm
+  JOIN "team" t ON t.id = tm."teamId"
+  WHERE tm."userId" = ANY($1::text[])
+    AND t.status = 'APPROVED'
+    AND NOT EXISTS (
+      SELECT 1 FROM "member" m2
+      WHERE m2."organizationId" = t.id AND m2."userId" = tm."userId"
+    )
+) affils
+ORDER BY "createdAt" ASC
 `
 
 type ListTeamAffiliationsRow struct {
@@ -556,6 +581,93 @@ func (q *Queries) ListUserRows(ctx context.Context, arg ListUserRowsParams) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const searchPublicUsers = `-- name: SearchPublicUsers :many
+SELECT id, name, image, slug, "vrchatUsername", "classTier"::text
+FROM "user"
+WHERE ($1::text = '' OR name ILIKE $1 ESCAPE '\' OR "vrchatUsername" ILIKE $1 ESCAPE '\' OR slug ILIKE $1 ESCAPE '\')
+ORDER BY "createdAt" ASC
+LIMIT $2::int
+`
+
+type SearchPublicUsersParams struct {
+	Column1 string
+	Column2 int32
+}
+
+type SearchPublicUsersRow struct {
+	ID             string
+	Name           string
+	Image          sql.NullString
+	Slug           sql.NullString
+	VrchatUsername sql.NullString
+	ClassTier      sql.NullString
+}
+
+// Lightweight public user search for authenticated pickers (excludes email and siteRole).
+func (q *Queries) SearchPublicUsers(ctx context.Context, arg SearchPublicUsersParams) ([]SearchPublicUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchPublicUsers, arg.Column1, arg.Column2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchPublicUsersRow
+	for rows.Next() {
+		var i SearchPublicUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Image,
+			&i.Slug,
+			&i.VrchatUsername,
+			&i.ClassTier,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const hasAnyManagementRole = `-- name: HasAnyManagementRole :one
+SELECT (
+  EXISTS (
+    SELECT 1 FROM "member"
+    WHERE "userId" = $1
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin',
+        'eventadmin', 'event_admin', 'eventadministrator'
+      )
+  )
+  OR EXISTS (
+    SELECT 1 FROM "teamMember"
+    WHERE "userId" = $1
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin'
+      )
+  )
+  OR EXISTS (
+    SELECT 1 FROM "event_admin"
+    WHERE "userId" = $1
+  )
+)::boolean
+`
+
+// Check whether a user holds any org admin, org event admin, team admin, or explicit event admin role.
+func (q *Queries) HasAnyManagementRole(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasAnyManagementRole, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const storeOAuthState = `-- name: StoreOAuthState :exec

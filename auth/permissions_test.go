@@ -89,3 +89,55 @@ func Test_isSiteAdmin(t *testing.T) {
 		})
 	}
 }
+
+func Test_normalizeOrgRole(t *testing.T) {
+	adminVariants := []string{
+		"administrator",
+		"Administrator",
+		"  administrator  ",
+		"organizationAdministrator",
+		"organization_administrator",
+		"org_admin",
+		"orgAdmin",
+		"owner",
+		"OWNER",
+		"admin",
+	}
+	for _, role := range adminVariants {
+		if !IsOrgAdminRole(role) {
+			t.Errorf("IsOrgAdminRole(%q) = false, want true", role)
+		}
+		if NormalizeOrgRole(role) != AdministratorRole {
+			t.Errorf("NormalizeOrgRole(%q) = %q, want %q", role, NormalizeOrgRole(role), AdministratorRole)
+		}
+		if !roleHasPermission(role, ResourceMember, ActionCreate) {
+			t.Errorf("roleHasPermission(%q, member, create) = false, want true", role)
+		}
+	}
+
+	eventAdminVariants := []string{"eventAdmin", "event_admin", "eventAdministrator", " EventAdmin "}
+	for _, role := range eventAdminVariants {
+		if !IsOrgEventAdminRole(role) {
+			t.Errorf("IsOrgEventAdminRole(%q) = false, want true", role)
+		}
+		if IsOrgAdminRole(role) {
+			t.Errorf("IsOrgAdminRole(%q) = true, want false", role)
+		}
+		if !roleHasPermission(role, ResourceEvent, ActionCreate) {
+			t.Errorf("roleHasPermission(%q, event, create) = false, want true", role)
+		}
+		if roleHasPermission(role, ResourceMember, ActionCreate) {
+			t.Errorf("roleHasPermission(%q, member, create) = true, want false", role)
+		}
+	}
+
+	for _, nonAdmin := range []string{"member", "Member", "guest", ""} {
+		if IsOrgAdminRole(nonAdmin) {
+			t.Errorf("IsOrgAdminRole(%q) = true, want false", nonAdmin)
+		}
+		if IsOrgEventAdminRole(nonAdmin) {
+			t.Errorf("IsOrgEventAdminRole(%q) = true, want false", nonAdmin)
+		}
+	}
+}
+

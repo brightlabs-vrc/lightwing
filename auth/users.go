@@ -382,13 +382,24 @@ func likePattern(s string) string {
 }
 
 // listUsers returns paginated user profiles with optional case-insensitive
-// search across name, VRChat username, email, and slug. Gated on the caller
-// being a site administrator.
+// search across name, VRChat username, email, and slug. Accessible to
+// SITE_ADMIN, EVENT_ADMIN, and users holding org/team/event admin roles
+// (non-SITE_ADMIN callers receive redacted email fields).
 //
 // Mirrors ts-legacy/auth/users.ts listUsers
 func listUsers(ctx context.Context, actor *Actor, q ListUsersQuery) (*ListUsersResponse, error) {
-	if !isSiteAdmin(actor.SiteRole) {
-		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin required"}
+	if actor == nil {
+		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+	}
+	isGlobalSiteAdmin := isSiteAdmin(actor.SiteRole)
+	if !isGlobalSiteAdmin && !isEventAdmin(actor.SiteRole) {
+		hasMgmtRole, err := sqlc.New(db.Stdlib()).HasAnyManagementRole(ctx, actor.UserID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check management role: %w", err)
+		}
+		if !hasMgmtRole {
+			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required"}
+		}
 	}
 
 	pattern := ""
@@ -435,7 +446,11 @@ func listUsers(ctx context.Context, actor *Actor, q ListUsersQuery) (*ListUsersR
 		if teams == nil {
 			teams = []TeamAffiliation{}
 		}
-		resp.Users = append(resp.Users, *r.toProfile(teams))
+		profile := *r.toProfile(teams)
+		if !isGlobalSiteAdmin {
+			profile.Email = ""
+		}
+		resp.Users = append(resp.Users, profile)
 	}
 	return resp, nil
 }
@@ -530,4 +545,132 @@ type ListUsersRequest struct {
 func (s *Service) ListUsers(ctx context.Context, p *ListUsersRequest) (*ListUsersResponse, error) {
 	actor := encoreauth.Data().(*Actor)
 	return listUsers(ctx, actor, ListUsersQuery{Search: p.Search, Limit: p.Limit, Offset: p.Offset})
+}
+
+// UserSearchItem is a lightweight public user summary returned by SearchUsers
+// for roster/member picker comboboxes (omits email and siteRole).
+type UserSearchItem struct {
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	Slug           *string `json:"slug"`
+	Image          *string `json:"image"`
+	VrchatUsername *string `json:"vrchatUsername"`
+	ClassTier      *string `json:"classTier"`
+}
+
+// SearchUsersRequest carries query params for authenticated user search.
+type SearchUsersRequest struct {
+	Search string `query:"search"`
+	Limit  int    `query:"limit"`
+}
+
+// SearchUsersResponse is the response for SearchUsers.
+type SearchUsersResponse struct {
+	Users []UserSearchItem `json:"users"`
+}
+
+const (
+	defaultUserSearchLimit = 10
+	maxUserSearchLimit     = 25
+)
+
+// searchUsers returns lightweight public user summaries matching search across
+// name, VRChat username, and slug. Accessible to any authenticated user so
+// org/team/event admins and applicants can pick users without requiring SITE_ADMIN.
+func searchUsers(ctx context.Context, actor *Actor, search string, limit int) (*SearchUsersResponse, error) {
+	if actor == nil {
+		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+	}
+
+	if limit <= 0 {
+		limit = defaultUserSearchLimit
+	} else if limit > maxUserSearchLimit {
+		limit = maxUserSearchLimit
+	}
+
+	trimmed := strings.TrimSpace(search)
+	pattern := ""
+	if trimmed != "" {
+		pattern = likePattern(trimmed)
+	}
+
+	rows, err := sqlc.New(db.Stdlib()).SearchPublicUsers(ctx, sqlc.SearchPublicUsersParams{
+		Column1: pattern,
+		Column2: int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to search users: %w", err)
+	}
+
+	items := make([]UserSearchItem, 0, len(rows))
+	for _, r := range rows {
+		displayName := r.Name
+		if r.VrchatUsername.Valid && r.VrchatUsername.String != "" {
+			displayName = r.VrchatUsername.String
+		}
+		items = append(items, UserSearchItem{
+			ID:             r.ID,
+			Name:           displayName,
+			Slug:           nullToPtr(r.Slug),
+			Image:          nullToPtr(r.Image),
+			VrchatUsername: nullToPtr(r.VrchatUsername),
+			ClassTier:      nullToPtr(r.ClassTier),
+		})
+	}
+	return &SearchUsersResponse{Users: items}, nil
+}
+
+// SearchUsers searches public user profiles for authenticated pickers.
+// It lives at /api/users-search to avoid conflicting with /api/users/:id.
+//
+//encore:api auth method=GET path=/api/users-search
+func (s *Service) SearchUsers(ctx context.Context, p *SearchUsersRequest) (*SearchUsersResponse, error) {
+	actor := encoreauth.Data().(*Actor)
+	return searchUsers(ctx, actor, p.Search, p.Limit)
+}
+
+// DeleteUserResponse confirms hard deletion of a user account.
+type DeleteUserResponse struct {
+	Deleted bool `json:"deleted"`
+}
+
+func deleteUser(ctx context.Context, actor *Actor, targetUserID string) (*DeleteUserResponse, error) {
+	if actor == nil {
+		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+	}
+	if !isSiteAdmin(actor.SiteRole) {
+		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin required"}
+	}
+	if actor.UserID == targetUserID {
+		return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "cannot delete your own active administrator account"}
+	}
+
+	existing, err := loadUserRow(ctx, targetUserID)
+	if err != nil {
+		return nil, err
+	}
+
+	affected, err := q().DeleteUserByID(ctx, existing.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to delete user: %w", err)
+	}
+	if affected == 0 {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "user not found"}
+	}
+
+	slug := ""
+	if existing.Slug.Valid {
+		slug = existing.Slug.String
+	}
+	invalidateUserProfileCache(ctx, existing.ID, slug)
+	return &DeleteUserResponse{Deleted: true}, nil
+}
+
+// DeleteUser permanently deletes a user account and cascades related records.
+// Restricted to SITE_ADMIN and blocks self-deletion.
+//
+//encore:api auth method=DELETE path=/api/admin/users/:id
+func (s *Service) DeleteUser(ctx context.Context, id string) (*DeleteUserResponse, error) {
+	actor := encoreauth.Data().(*Actor)
+	return deleteUser(ctx, actor, id)
 }

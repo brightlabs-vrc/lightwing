@@ -161,8 +161,31 @@ func createTeam(ctx context.Context, actor *auth.Actor, name string, logo, descr
 	if actor == nil {
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
+
+	resolvedPrimOrgID := ""
+	if primaryOrganizationID != nil && *primaryOrganizationID != "" {
+		if orgRow, oErr := q().GetOrgByID(ctx, *primaryOrganizationID); oErr == nil {
+			resolvedPrimOrgID = orgRow.ID
+		} else if slugRow, sErr := q().GetOrgBySlug(ctx, *primaryOrganizationID); sErr == nil {
+			resolvedPrimOrgID = slugRow.ID
+		} else {
+			resolvedPrimOrgID = *primaryOrganizationID
+		}
+	}
+
 	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
-		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required"}
+		authorized := false
+		if resolvedPrimOrgID != "" {
+			if role, rErr := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
+				OrganizationId: resolvedPrimOrgID,
+				UserId:         actor.UserID,
+			}); rErr == nil && auth.IsOrgAdminRole(role) {
+				authorized = true
+			}
+		}
+		if !authorized {
+			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required"}
+		}
 	}
 
 	slug := slugifyTeamName(name)
@@ -197,12 +220,13 @@ func createTeam(ctx context.Context, actor *auth.Actor, name string, logo, descr
 		return nil, err
 	}
 
-	if primaryOrganizationID != nil && *primaryOrganizationID != "" {
+	if resolvedPrimOrgID != "" {
 		_ = q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
 			TeamId:         id,
-			OrganizationId: *primaryOrganizationID,
+			OrganizationId: resolvedPrimOrgID,
 			IsPrimary:      true,
 		})
+		invalidateTeamCache(ctx, resolvedPrimOrgID)
 	}
 
 	return loadTeam(ctx, id)
@@ -226,30 +250,19 @@ func updateTeam(ctx context.Context, actor *auth.Actor, id string, p *UpdateTeam
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
 
-	// Try resolving primary org for team
-	primOrg, err := q().GetPrimaryOrgForTeam(ctx, id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	allowed, err := hasTeamAdminPermission(ctx, actor, id)
+	if err != nil {
 		return nil, err
 	}
-
-	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
-		if primOrg.ID != "" {
-			role, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
-				OrganizationId: primOrg.ID,
-				UserId:         actor.UserID,
-			})
-			if err != nil || role != auth.AdministratorRole {
-				return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team metadata"}
-			}
-		} else {
-			if _, _, err := auth.RequirePermission(ctx, actor, id, "organization", "update"); err != nil {
-				return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team metadata"}
-			}
-		}
+	if !allowed {
+		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update team metadata"}
 	}
 
-	// Check if in `team` table
+	// Check if in `team` table (by ID or slug)
 	existingTeam, err := q().GetTeamByID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		existingTeam, err = q().GetTeamBySlug(ctx, id)
+	}
 	if err == nil {
 		nextSlug := existingTeam.Slug
 		if p.Slug != nil && *p.Slug != existingTeam.Slug {
@@ -281,7 +294,7 @@ func updateTeam(ctx context.Context, actor *auth.Actor, id string, p *UpdateTeam
 			Description:      desc,
 			ClearLogo:        p.ClearLogo,
 			Logo:             logo,
-			ID:               id,
+			ID:               existingTeam.ID,
 		})
 		if isUniqueViolation(err) {
 			return nil, &errs.Error{Code: errs.AlreadyExists, Message: "team slug is already in use"}
@@ -290,7 +303,65 @@ func updateTeam(ctx context.Context, actor *auth.Actor, id string, p *UpdateTeam
 			return nil, err
 		}
 		invalidateTeamCache(ctx, id)
-		return loadTeam(ctx, id)
+		invalidateTeamCache(ctx, existingTeam.ID)
+		invalidateTeamCache(ctx, existingTeam.Slug)
+		invalidateTeamCache(ctx, nextSlug)
+		return loadTeam(ctx, existingTeam.ID)
+	}
+
+	// Fallback: check if in `organization` table (by ID or slug)
+	var existingOrgID, existingOrgSlug string
+	if orgRow, oErr := q().GetOrgByID(ctx, id); oErr == nil {
+		existingOrgID = orgRow.ID
+		existingOrgSlug = orgRow.Slug
+	} else if slugRow, sErr := q().GetOrgBySlug(ctx, id); sErr == nil {
+		existingOrgID = slugRow.ID
+		existingOrgSlug = slugRow.Slug
+	}
+	if existingOrgID != "" {
+		nextSlug := existingOrgSlug
+		if p.Slug != nil && *p.Slug != existingOrgSlug {
+			if !auth.IsValidSlug(*p.Slug) {
+				return nil, &errs.Error{Code: errs.InvalidArgument, Message: "invalid slug format or length"}
+			}
+			if _, err := q().OrgIDBySlug(ctx, *p.Slug); err == nil {
+				return nil, &errs.Error{Code: errs.AlreadyExists, Message: "organization slug is already in use"}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			nextSlug = *p.Slug
+		}
+		var name, logo, desc sql.NullString
+		if p.Name != nil {
+			name = sql.NullString{String: *p.Name, Valid: true}
+		}
+		if p.Logo != nil {
+			logo = sql.NullString{String: *p.Logo, Valid: true}
+		}
+		if p.Description != nil {
+			desc = sql.NullString{String: *p.Description, Valid: true}
+		}
+		err = q().UpdateOrg(ctx, sqlc.UpdateOrgParams{
+			Slug:             nextSlug,
+			UpdatedAt:        sql.NullTime{Time: time.Now().UTC(), Valid: true},
+			Name:             name,
+			ClearDescription: p.ClearDescription,
+			Description:      desc,
+			ClearLogo:        p.ClearLogo,
+			Logo:             logo,
+			ID:               existingOrgID,
+		})
+		if isUniqueViolation(err) {
+			return nil, &errs.Error{Code: errs.AlreadyExists, Message: "organization slug is already in use"}
+		}
+		if err != nil {
+			return nil, err
+		}
+		invalidateTeamCache(ctx, id)
+		invalidateTeamCache(ctx, existingOrgID)
+		invalidateTeamCache(ctx, existingOrgSlug)
+		invalidateTeamCache(ctx, nextSlug)
+		return loadTeam(ctx, existingOrgID)
 	}
 
 	return nil, &errs.Error{Code: errs.NotFound, Message: "team not found"}
@@ -335,12 +406,8 @@ func convertTeamToOrg(ctx context.Context, actor *auth.Actor, teamID string) (*A
 	// 1. Fetch team roster before removing team records
 	roster, _ := q().ListRosterForTeam(ctx, targetTeamID)
 
-	// 2. Delete team links and team record, freeing targetSlug in the team table
-	_ = q().DeleteTeamOrganizationsForTeam(ctx, targetTeamID)
-	_ = q().DeleteTeamMembersForTeam(ctx, targetTeamID)
-	_ = q().DeleteTeam(ctx, targetTeamID)
-
-	// 3. Create or update organization record
+	// 2. Create or update organization record BEFORE deleting the team row so
+	//    any team-owned newsletters can be migrated before ON DELETE CASCADE runs.
 	orgID := targetTeamID
 	existingOrg, errOrg := q().GetOrgByID(ctx, targetTeamID)
 	if errOrg == nil {
@@ -394,10 +461,19 @@ func convertTeamToOrg(ctx context.Context, actor *auth.Actor, teamID string) (*A
 		}
 	}
 
+	// 3. Migrate team newsletters to the organization, then delete team records
+	_ = q().MigrateTeamNewslettersToOrg(ctx, sqlc.MigrateTeamNewslettersToOrgParams{
+		OrganizationID: orgID,
+		TeamID:         targetTeamID,
+	})
+	_ = q().DeleteTeamOrganizationsForTeam(ctx, targetTeamID)
+	_ = q().DeleteTeamMembersForTeam(ctx, targetTeamID)
+	_ = q().DeleteTeam(ctx, targetTeamID)
+
 	// 4. Migrate roster into member table
 	for _, m := range roster {
 		mRole := auth.MemberRole
-		if m.Role.Valid && m.Role.String == auth.AdministratorRole {
+		if m.Role.Valid && auth.IsOrgAdminRole(m.Role.String) {
 			mRole = auth.AdministratorRole
 		}
 		_ = q().InsertMember(ctx, sqlc.InsertMemberParams{
@@ -405,6 +481,7 @@ func convertTeamToOrg(ctx context.Context, actor *auth.Actor, teamID string) (*A
 			UserId:         m.UserId,
 			Role:           mRole,
 		})
+		_ = auth.InvalidateMemberRole(ctx, orgID, m.UserId)
 	}
 
 	invalidateTeamCache(ctx, targetTeamID)
@@ -755,6 +832,7 @@ func createAdminOrganization(ctx context.Context, actor *auth.Actor, name string
 		UserId:         actor.UserID,
 		Role:           auth.AdministratorRole,
 	})
+	_ = auth.InvalidateMemberRole(ctx, id, actor.UserID)
 
 	return getAdminOrganization(ctx, id)
 }
@@ -764,25 +842,26 @@ func updateAdminOrganization(ctx context.Context, actor *auth.Actor, id string, 
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
 
-	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
-		role, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
-			OrganizationId: id,
-			UserId:         actor.UserID,
-		})
-		if err != nil || role != auth.AdministratorRole {
-			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update organization metadata"}
-		}
-	}
-
 	existingOrgID := id
 	existingOrgSlug := ""
 	if row, err := q().GetOrgByID(ctx, id); err == nil {
+		existingOrgID = row.ID
 		existingOrgSlug = row.Slug
 	} else if slugRow, errSlug := q().GetOrgBySlug(ctx, id); errSlug == nil {
 		existingOrgID = slugRow.ID
 		existingOrgSlug = slugRow.Slug
 	} else {
 		return nil, &errs.Error{Code: errs.NotFound, Message: "organization not found"}
+	}
+
+	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
+		role, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
+			OrganizationId: existingOrgID,
+			UserId:         actor.UserID,
+		})
+		if err != nil || !auth.IsOrgAdminRole(role) {
+			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "cannot update organization metadata"}
+		}
 	}
 
 	nextSlug := existingOrgSlug
@@ -879,6 +958,108 @@ func (s *Service) UpdateAdminOrganization(ctx context.Context, p *UpdateAdminOrg
 func (s *Service) ConvertTeamToOrg(ctx context.Context, p *ConvertTeamToOrgRequest) (*AdminOrganizationDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return convertTeamToOrg(ctx, actor, p.TeamID)
+}
+
+type DeleteEntityResponse struct {
+	Deleted bool `json:"deleted"`
+}
+
+func deleteAdminOrganization(ctx context.Context, actor *auth.Actor, id string) (*DeleteEntityResponse, error) {
+	if actor == nil {
+		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+	}
+	if !auth.IsSiteAdmin(actor.SiteRole) {
+		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin required"}
+	}
+
+	var existingID, existingSlug string
+	if row, err := q().GetOrgByID(ctx, id); err == nil {
+		existingID = row.ID
+		existingSlug = row.Slug
+	} else if slugRow, errSlug := q().GetOrgBySlug(ctx, id); errSlug == nil {
+		existingID = slugRow.ID
+		existingSlug = slugRow.Slug
+	} else {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "organization not found"}
+	}
+
+	affected, err := q().DeleteOrg(ctx, existingID)
+	if err != nil {
+		return nil, err
+	}
+	if affected == 0 {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "organization not found"}
+	}
+
+	// Clean up any legacy team row sharing the same ID.
+	_ = q().DeleteTeam(ctx, existingID)
+
+	invalidateTeamCache(ctx, id)
+	invalidateTeamCache(ctx, existingID)
+	if existingSlug != "" {
+		invalidateTeamCache(ctx, existingSlug)
+	}
+	return &DeleteEntityResponse{Deleted: true}, nil
+}
+
+func deleteAdminTeam(ctx context.Context, actor *auth.Actor, id string) (*DeleteEntityResponse, error) {
+	if actor == nil {
+		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+	}
+
+	var existingID, existingSlug string
+	if row, err := q().GetTeamByID(ctx, id); err == nil {
+		existingID = row.ID
+		existingSlug = row.Slug
+	} else if slugRow, errSlug := q().GetTeamBySlug(ctx, id); errSlug == nil {
+		existingID = slugRow.ID
+		existingSlug = slugRow.Slug
+	} else {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "team not found"}
+	}
+
+	primOrg, primOrgErr := q().GetPrimaryOrgForTeam(ctx, existingID)
+	if !auth.IsSiteAdmin(actor.SiteRole) {
+		authorized := false
+		if primOrgErr == nil && primOrg.ID != "" {
+			if role, rErr := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
+				OrganizationId: primOrg.ID,
+				UserId:         actor.UserID,
+			}); rErr == nil && auth.IsOrgAdminRole(role) {
+				authorized = true
+			}
+		}
+		if !authorized {
+			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin or primary organization administrator required"}
+		}
+	}
+
+	if err := q().DeleteTeam(ctx, existingID); err != nil {
+		return nil, err
+	}
+
+	invalidateTeamCache(ctx, id)
+	invalidateTeamCache(ctx, existingID)
+	if existingSlug != "" {
+		invalidateTeamCache(ctx, existingSlug)
+	}
+	if primOrgErr == nil && primOrg.ID != "" {
+		invalidateTeamCache(ctx, primOrg.ID)
+		invalidateTeamCache(ctx, primOrg.Slug)
+	}
+	return &DeleteEntityResponse{Deleted: true}, nil
+}
+
+//encore:api auth method=DELETE path=/api/admin/organizations/:id
+func (s *Service) DeleteAdminOrganization(ctx context.Context, id string) (*DeleteEntityResponse, error) {
+	actor := encoreauth.Data().(*auth.Actor)
+	return deleteAdminOrganization(ctx, actor, id)
+}
+
+//encore:api auth method=DELETE path=/api/admin/teams/:id
+func (s *Service) DeleteAdminTeam(ctx context.Context, id string) (*DeleteEntityResponse, error) {
+	actor := encoreauth.Data().(*auth.Actor)
+	return deleteAdminTeam(ctx, actor, id)
 }
 
 // --- HTTP endpoints (thin wrappers over the cores above) ---

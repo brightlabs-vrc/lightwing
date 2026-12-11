@@ -5,6 +5,10 @@ import { usePageHead } from '../../hooks/usePageHead'
 import { requireAuth } from '../../lib/auth-guard'
 import {
   getAdminTeam,
+  getAdminOrganization,
+  createAdminTeam,
+  deleteAdminTeam,
+  listAdminTeams,
   updateAdminTeam,
   addAdminTeamMember,
   updateAdminTeamMemberRole,
@@ -27,12 +31,16 @@ import {
   updateAdminDatasetStatus,
   createRaceEvent,
   addEventMember,
+  listOrgClassGrades,
+  updateAdminUserClass,
 } from '../../lib/admin-api'
 import { UserSearchCombobox } from '../../components/UserSearchCombobox'
 import { RaceMemberCombobox } from '../../components/RaceDetailPane'
 import { Pagination } from '../../components/Pagination'
 import { UserLink } from '../../components/UserLink'
 import { MarkdownView } from '../../components/MarkdownView'
+import { MarkdownEditor } from '../../components/MarkdownEditor'
+import { OrgNewslettersTab } from '../../components/OrgNewslettersTab'
 import type { teammanager, eventmanager } from '../../lib/client'
 import {
   PixelContainer,
@@ -43,7 +51,6 @@ import {
   PixelSectionHeader,
   PixelAlert,
   PixelInput,
-  PixelTextarea,
   PixelModal,
   PixelTable,
   PixelSpinner,
@@ -57,15 +64,27 @@ import { StandingsEditor } from '../../components/StandingsEditor'
 import { DEFAULT_SCORING_TABLES } from '../../lib/scoringDefaults'
 import { toLocalISOString } from '../../lib/datetime'
 import type { ClassTier, EventStatus, EventTag } from '../../types'
+import {
+  PixelSkeletonDetail,
+  PixelSkeletonList,
+  PixelSkeletonTable,
+} from '../../components/LoadingSkeleton'
 
 export const Route = createFileRoute('/teams/manage/$id')({
   beforeLoad: async ({ location }) => {
     await requireAuth(location)
   },
+  pendingComponent: () => (
+    <ManagementLayout>
+      <PixelContainer maxWidth="full" padding="md">
+        <PixelSkeletonDetail />
+      </PixelContainer>
+    </ManagementLayout>
+  ),
   component: ManageOrgPage,
 })
 
-type TabType = 'overview' | 'events' | 'approvals'
+type TabType = 'overview' | 'events' | 'approvals' | 'newsletters'
 
 function ManageOrgPage() {
   const { id: teamId } = Route.useParams()
@@ -93,9 +112,21 @@ function ManageOrgPage() {
   // Roster state
   const [members, setMembers] = useState<Array<{ userId: string; name: string; slug: string | null; role: string }>>([])
   const [totalMembers, setTotalMembers] = useState(0)
+  const [loadingRoster, setLoadingRoster] = useState(true)
   const [memberPage, setMemberPage] = useState(1)
   const [memberPageSize, setMemberPageSize] = useState(10)
   const [memberSearch, setMemberSearch] = useState('')
+
+  // Org Class Grades state
+  const [classGrades, setClassGrades] = useState<eventmanager.OrgClassEntry[]>([])
+  const [totalClassGrades, setTotalClassGrades] = useState(0)
+  const [loadingGrades, setLoadingGrades] = useState(true)
+  const [gradePage, setGradePage] = useState(1)
+  const [gradePageSize, setGradePageSize] = useState(10)
+  const [gradeSearch, setGradeSearch] = useState('')
+  const [newGradeUserId, setNewGradeUserId] = useState('')
+  const [newGradeTier, setNewGradeTier] = useState<ClassTier>('G3')
+  const [savingGrade, setSavingGrade] = useState(false)
 
   // Events state
   const [events, setEvents] = useState<eventmanager.EventListItem[]>([])
@@ -106,20 +137,30 @@ function ManageOrgPage() {
   const [applications, setApplications] = useState<teammanager.TeamApplicationView[]>([])
   const [loadingApplications, setLoadingApplications] = useState(false)
 
-  // Modals state
+  // Modals / Inline Editors state
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false)
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false)
   const [isLinkOrgModalOpen, setIsLinkOrgModalOpen] = useState(false)
   const [isApplyOrgModalOpen, setIsApplyOrgModalOpen] = useState(false)
   const [isCreateEventModalOpen, setIsCreateEventModalOpen] = useState(false)
+  const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false)
 
   // Metadata form state
   const [teamName, setTeamName] = useState('')
   const [teamSlug, setTeamSlug] = useState('')
   const [teamLogo, setTeamLogo] = useState('')
   const [teamDescription, setTeamDescription] = useState('')
+  const [orgDiscordInvite, setOrgDiscordInvite] = useState('')
+  const [orgVrchatGroupId, setOrgVrchatGroupId] = useState('')
   const [updatingTeam, setUpdatingTeam] = useState(false)
   const [teamError, setTeamError] = useState<string | null>(null)
+
+  // Create Affiliated Team form state
+  const [newTeamName, setNewTeamName] = useState('')
+  const [newTeamLogo, setNewTeamLogo] = useState('')
+  const [newTeamDescription, setNewTeamDescription] = useState('')
+  const [creatingTeam, setCreatingTeam] = useState(false)
+  const [createTeamError, setCreateTeamError] = useState<string | null>(null)
 
   // Add Member form state
   const [selectedUserId, setSelectedUserId] = useState('')
@@ -140,6 +181,7 @@ function ManageOrgPage() {
   // Event form state
   const [eventName, setEventName] = useState('')
   const [eventDescription, setEventDescription] = useState('')
+  const [eventBannerUrl, setEventBannerUrl] = useState('')
   const eventTag: EventTag = 'OFFICIAL'
   const [eventScoringType, setEventScoringType] = useState<number>(1)
   const [eventClassRestriction, setEventClassRestriction] = useState<string>('')
@@ -147,6 +189,9 @@ function ManageOrgPage() {
   const [eventScheduledAt, setEventScheduledAt] = useState('')
   const [eventParticipantLimit, setEventParticipantLimit] = useState('')
   const [eventMaxConcurrent, setEventMaxConcurrent] = useState('')
+  const [eventIsTeamEvent, setEventIsTeamEvent] = useState(false)
+  const [eventMaxPrimaryRosterSize, setEventMaxPrimaryRosterSize] = useState('')
+  const [eventMaxBackupRosterSize, setEventMaxBackupRosterSize] = useState('')
   const [eventScoringRulesMode, setEventScoringRulesMode] = useState<'STANDARD' | 'CUSTOM'>('STANDARD')
   const [eventCustomScoringTables, setEventCustomScoringTables] = useState<Record<string, Record<number, number>>>(DEFAULT_SCORING_TABLES)
   const [creatingEvent, setCreatingEvent] = useState(false)
@@ -169,6 +214,21 @@ function ManageOrgPage() {
       setTeamLogo(loadedTeam.logo || '')
       setTeamDescription(loadedTeam.description || '')
 
+      const loadedIsOrg =
+        loadedTeam.isOrganization ?? (!loadedTeam.primaryOrganizationId || loadedTeam.primaryOrganizationId === loadedTeam.id)
+      if (loadedIsOrg) {
+        try {
+          const orgDetail = await getAdminOrganization(loadedTeam.id)
+          setOrgDiscordInvite(orgDetail.discordInvite || '')
+          setOrgVrchatGroupId(orgDetail.vrchatGroupId || '')
+        } catch {
+          // non-fatal if org detail metadata is unavailable
+        }
+      } else {
+        setOrgDiscordInvite('')
+        setOrgVrchatGroupId('')
+      }
+
       const orgsRes = await listApprovedOrganizations()
       setApprovedOrgs(orgsRes.organizations || [])
     } catch (cause) {
@@ -178,21 +238,26 @@ function ManageOrgPage() {
     }
   }
 
+  const resolvedEntityId = team?.id || teamId
+
   async function fetchRoster() {
+    setLoadingRoster(true)
     try {
       const offset = (memberPage - 1) * memberPageSize
-      const response = await listAdminTeamMembers(teamId, memberSearch, memberPageSize, offset)
+      const response = await listAdminTeamMembers(resolvedEntityId, memberSearch, memberPageSize, offset)
       setMembers(response.members)
       setTotalMembers(response.total)
     } catch (cause) {
       console.error('Failed to load roster', cause)
+    } finally {
+      setLoadingRoster(false)
     }
   }
 
   async function fetchOrgEvents() {
     setLoadingEvents(true)
     try {
-      const res = await listAdminEvents(teamId, undefined, 50, 0, undefined, undefined, true)
+      const res = await listAdminEvents(resolvedEntityId, undefined, 50, 0, undefined, undefined, true)
       setEvents(res.events || [])
     } catch (cause) {
       console.error('Failed to load org events', cause)
@@ -206,7 +271,7 @@ function ManageOrgPage() {
     setLoadingApplications(true)
     try {
       const res = await listAdminApplications(authHeader)
-      setApplications((res.teams || []).filter((app) => app.primaryOrganization.id === teamId))
+      setApplications((res.teams || []).filter((app) => app.primaryOrganization.id === resolvedEntityId))
     } catch (cause) {
       console.error('Failed to load applications', cause)
     } finally {
@@ -214,9 +279,33 @@ function ManageOrgPage() {
     }
   }
 
+  async function fetchClassGrades() {
+    if (!isOrg) {
+      setLoadingGrades(false)
+      return
+    }
+    setLoadingGrades(true)
+    try {
+      const offset = (gradePage - 1) * gradePageSize
+      const response = await listOrgClassGrades(resolvedEntityId, gradeSearch, gradePageSize, offset)
+      setClassGrades(response.entries)
+      setTotalClassGrades(response.total)
+    } catch (cause) {
+      console.error('Failed to load org class grades', cause)
+    } finally {
+      setLoadingGrades(false)
+    }
+  }
+
   useEffect(() => {
     void loadTeamData()
   }, [teamId, authHeader])
+
+  useEffect(() => {
+    if (isOrg && team?.id && authHeader) {
+      void fetchApplications()
+    }
+  }, [isOrg, team?.id, authHeader])
 
   useEffect(() => {
     if (!isOrg && activeTab !== 'overview') {
@@ -227,12 +316,15 @@ function ManageOrgPage() {
   useEffect(() => {
     if (activeTab === 'overview') {
       void fetchRoster()
+      if (isOrg) {
+        void fetchClassGrades()
+      }
     } else if (activeTab === 'events' && isOrg) {
       void fetchOrgEvents()
     } else if (activeTab === 'approvals' && isOrg) {
       void fetchApplications()
     }
-  }, [teamId, activeTab, memberPage, memberPageSize, memberSearch, isOrg])
+  }, [resolvedEntityId, activeTab, memberPage, memberPageSize, memberSearch, gradePage, gradePageSize, gradeSearch, isOrg, authHeader])
 
   async function handleUpdateTeam(evt: React.FormEvent) {
     evt.preventDefault()
@@ -241,42 +333,100 @@ function ManageOrgPage() {
     setUpdatingTeam(true)
     setTeamError(null)
     try {
+      const payload = {
+        name: teamName.trim() || undefined,
+        slug: teamSlug.trim() || undefined,
+        logo: teamLogo.trim() || null,
+        clearLogo: !teamLogo.trim(),
+        description: teamDescription.trim() || null,
+        clearDescription: !teamDescription.trim(),
+      }
+      const targetId = resolvedEntityId
       let updated: teammanager.Team
-      try {
-        await updateAdminOrganization(
-          teamId,
-          {
-            name: teamName.trim() || undefined,
-            slug: teamSlug.trim() || undefined,
-            logo: teamLogo.trim() || null,
-            clearLogo: !teamLogo.trim(),
-            description: teamDescription.trim() || null,
-            clearDescription: !teamDescription.trim(),
-          },
-          authHeader
-        )
-        updated = await getAdminTeam(teamId)
-      } catch {
-        updated = await updateAdminTeam(
-          teamId,
-          {
-            name: teamName.trim() || undefined,
-            slug: teamSlug.trim() || undefined,
-            logo: teamLogo.trim() || null,
-            description: teamDescription.trim() || null,
-          },
-          authHeader
-        )
+      if (isOrg) {
+        try {
+          const updatedOrg = await updateAdminOrganization(
+            targetId,
+            {
+              ...payload,
+              discordInvite: orgDiscordInvite.trim() || undefined,
+              vrchatGroupId: orgVrchatGroupId.trim() || undefined,
+            },
+            authHeader
+          )
+          setOrgDiscordInvite(updatedOrg.discordInvite || '')
+          setOrgVrchatGroupId(updatedOrg.vrchatGroupId || '')
+          updated = await getAdminTeam(targetId)
+        } catch {
+          updated = await updateAdminTeam(targetId, payload, authHeader)
+        }
+      } else {
+        updated = await updateAdminTeam(targetId, payload, authHeader)
       }
 
       setTeam(updated)
+      setTeamName(updated.name || '')
+      setTeamSlug(updated.slug || '')
+      setTeamLogo(updated.logo || '')
+      setTeamDescription(updated.description || '')
       setIsTeamModalOpen(false)
-      setSuccess('Organization details updated successfully.')
-      toast({ tone: 'green', title: 'Organization details updated successfully.' })
+      const msg = isOrg
+        ? 'Organization details updated successfully.'
+        : 'Team details updated successfully.'
+      setSuccess(msg)
+      toast({ tone: 'green', title: msg })
     } catch (cause) {
       setTeamError(cause instanceof Error ? cause.message : 'Failed to update metadata')
     } finally {
       setUpdatingTeam(false)
+    }
+  }
+
+  async function handleCreateAffiliatedTeam(evt: React.FormEvent) {
+    evt.preventDefault()
+    if (!authHeader || !newTeamName.trim()) return
+
+    setCreatingTeam(true)
+    setCreateTeamError(null)
+    try {
+      await createAdminTeam(
+        {
+          name: newTeamName.trim(),
+          logo: newTeamLogo.trim() || undefined,
+          description: newTeamDescription.trim() || undefined,
+          primaryOrganizationId: resolvedEntityId,
+        },
+        authHeader
+      )
+      setIsCreateTeamModalOpen(false)
+      setNewTeamName('')
+      setNewTeamLogo('')
+      setNewTeamDescription('')
+      setSuccess('Team created under organization.')
+      toast({ tone: 'green', title: 'Team created under organization.' })
+      void loadTeamData()
+    } catch (cause) {
+      setCreateTeamError(cause instanceof Error ? cause.message : 'Failed to create team')
+    } finally {
+      setCreatingTeam(false)
+    }
+  }
+
+  async function handleDeleteAffiliatedTeam(targetTeamId: string, targetTeamName: string) {
+    if (!authHeader) return
+    if (!confirm(`Are you sure you want to permanently delete team "${targetTeamName}"?`)) return
+
+    setError(null)
+    setSuccess(null)
+    try {
+      await deleteAdminTeam(targetTeamId, authHeader)
+      setSuccess(`Team "${targetTeamName}" deleted.`)
+      toast({ tone: 'green', title: `Team "${targetTeamName}" deleted.` })
+      void loadTeamData()
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : 'Failed to delete team'
+      setError(msg)
+      toast({ tone: 'red', title: msg })
     }
   }
 
@@ -292,7 +442,7 @@ function ManageOrgPage() {
     setMemberError(null)
     try {
       const updated = await addAdminTeamMember(
-        teamId,
+        resolvedEntityId,
         {
           userId: selectedUserId,
           role: selectedRole,
@@ -300,6 +450,7 @@ function ManageOrgPage() {
         authHeader
       )
       setTeam(updated)
+      setSelectedUserId('')
       setIsMemberModalOpen(false)
       setSuccess('Member added successfully.')
       toast({ tone: 'green', title: 'Member added successfully.' })
@@ -318,7 +469,7 @@ function ManageOrgPage() {
     setError(null)
     setSuccess(null)
     try {
-      const updated = await removeAdminTeamMember(teamId, memberUserId, authHeader)
+      const updated = await removeAdminTeamMember(resolvedEntityId, memberUserId, authHeader)
       setTeam(updated)
       setSuccess('Member removed successfully.')
       toast({ tone: 'green', title: 'Member removed.' })
@@ -334,7 +485,7 @@ function ManageOrgPage() {
     setError(null)
     setSuccess(null)
     try {
-      const updated = await updateAdminTeamMemberRole(teamId, memberUserId, newRole, authHeader)
+      const updated = await updateAdminTeamMemberRole(resolvedEntityId, memberUserId, newRole, authHeader)
       setTeam(updated)
       setSuccess(`Member role updated to ${newRole}.`)
       toast({ tone: 'green', title: `Member role updated to ${newRole}.` })
@@ -353,32 +504,60 @@ function ManageOrgPage() {
     try {
       const limitNum = eventParticipantLimit.trim() ? Number(eventParticipantLimit) : null
       const maxConcurrentNum = eventMaxConcurrent.trim() ? Number(eventMaxConcurrent) : null
+      const maxPrimaryNum = eventMaxPrimaryRosterSize.trim() ? Number(eventMaxPrimaryRosterSize) : null
+      const maxBackupNum = eventMaxBackupRosterSize.trim() ? Number(eventMaxBackupRosterSize) : null
+
+      if (eventIsTeamEvent && maxPrimaryNum !== null && (isNaN(maxPrimaryNum) || !Number.isSafeInteger(maxPrimaryNum) || maxPrimaryNum <= 0)) {
+        setEventError('Max primary roster size must be a positive whole number.')
+        setCreatingEvent(false)
+        return
+      }
+      if (eventIsTeamEvent && maxBackupNum !== null && (isNaN(maxBackupNum) || !Number.isSafeInteger(maxBackupNum) || maxBackupNum < 0)) {
+        setEventError('Max backup roster size must be 0 or a positive whole number.')
+        setCreatingEvent(false)
+        return
+      }
 
       await createAdminEvent(
         {
           name: eventName,
           description: eventDescription || null,
+          bannerUrl: eventBannerUrl.trim() || null,
           ownerType: 'ORGANIZATION',
-          organizationId: teamId,
+          organizationId: resolvedEntityId,
           tag: eventTag,
           scoringType: eventScoringType,
           classRestriction: (eventClassRestriction as any) || null,
           granularParticipation: eventGranular,
           scoringRulesMode: eventScoringType === 1 ? eventScoringRulesMode : null,
-          customScoringTables: eventScoringType === 1 && eventScoringRulesMode === 'CUSTOM' ? eventCustomScoringTables : null,
+          customScoringTables:
+            eventScoringType === 1
+              ? eventScoringRulesMode === 'CUSTOM'
+                ? eventCustomScoringTables
+                : (eventCustomScoringTables as any)?.autoDeferEnabled === false
+                  ? { ...DEFAULT_SCORING_TABLES, autoDeferEnabled: false }
+                  : null
+              : null,
           scheduledAt: eventScheduledAt ? new Date(eventScheduledAt).toISOString() : null,
-          participantLimit: !eventGranular ? limitNum : null,
+          participantLimit: !eventGranular || eventIsTeamEvent ? limitNum : null,
           maxConcurrentRaceParticipations: eventGranular ? maxConcurrentNum : null,
+          isTeamEvent: eventIsTeamEvent,
+          maxPrimaryRosterSize: eventIsTeamEvent ? maxPrimaryNum : null,
+          maxBackupRosterSize: eventIsTeamEvent ? maxBackupNum : null,
         },
         authHeader
       )
       setIsCreateEventModalOpen(false)
       setEventName('')
       setEventDescription('')
+      setEventBannerUrl('')
       setEventClassRestriction('')
       setEventScheduledAt('')
       setEventParticipantLimit('')
       setEventMaxConcurrent('')
+      setEventIsTeamEvent(false)
+      setEventMaxPrimaryRosterSize('')
+      setEventMaxBackupRosterSize('')
       setEventScoringRulesMode('STANDARD')
       setEventCustomScoringTables(DEFAULT_SCORING_TABLES)
       setSuccess('Organization event created successfully.')
@@ -423,6 +602,9 @@ function ManageOrgPage() {
       await reviewAdminApplication(appId, 'TEAM', action, authHeader)
       toast({ tone: 'green', title: `Team application ${action.toLowerCase()}d.` })
       void fetchApplications()
+      if (action === 'APPROVE') {
+        void loadTeamData()
+      }
     } catch (cause) {
       toast({ tone: 'red', title: cause instanceof Error ? cause.message : 'Failed to review application' })
     }
@@ -435,7 +617,7 @@ function ManageOrgPage() {
     setLinkingOrg(true)
     setLinkError(null)
     try {
-      const updated = await linkSecondaryOrganization(teamId, targetOrgId, authHeader)
+      const updated = await linkSecondaryOrganization(resolvedEntityId, targetOrgId, authHeader)
       setTeam(updated)
       setIsLinkOrgModalOpen(false)
       setSuccess('Secondary organization linked successfully.')
@@ -452,7 +634,7 @@ function ManageOrgPage() {
     if (!confirm('Are you sure you want to unlink this secondary organization?')) return
 
     try {
-      const updated = await unlinkSecondaryOrganization(teamId, orgId, authHeader)
+      const updated = await unlinkSecondaryOrganization(resolvedEntityId, orgId, authHeader)
       setTeam(updated)
       toast({ tone: 'green', title: 'Secondary organization unlinked.' })
     } catch (cause) {
@@ -557,15 +739,183 @@ function ManageOrgPage() {
 
   return (
     <ManagementLayout>
-      <PixelContainer maxWidth="full" padding="md">
+      <PixelContainer maxWidth="full" padding="none" className="max-w-7xl mx-auto">
+        {loading ? (
+          <PixelSkeletonDetail />
+        ) : isTeamModalOpen && team ? (
+          <PixelStack gap={6}>
+            <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <PixelSectionHeader
+                  title={isOrg ? 'EDIT ORGANIZATION PROFILE' : 'EDIT TEAM PROFILE'}
+                  titleTone="purple"
+                  size="sm"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <PixelButton
+                    variant="outline"
+                    tone="cyan"
+                    size="sm"
+                    asChild
+                  >
+                    <Link to="/$user" params={{ user: team.slug || team.id }}>
+                      VIEW PUBLIC PAGE →
+                    </Link>
+                  </PixelButton>
+                  <PixelButton
+                    variant="ghost"
+                    tone="neutral"
+                    size="sm"
+                    onClick={() => setIsTeamModalOpen(false)}
+                  >
+                    ← BACK TO OVERVIEW
+                  </PixelButton>
+                </div>
+              </div>
+            </PixelCard>
+
+            {teamError && <PixelAlert tone="red" message={teamError} />}
+
+            <form onSubmit={handleUpdateTeam} className="flex flex-col gap-6">
+              {/* Identity & Branding + Live Preview */}
+              <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+                <PixelStack gap={4}>
+                  <PixelSectionHeader title="IDENTITY & BRANDING" titleTone="cyan" size="sm" />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="lg:col-span-2 flex flex-col gap-4">
+                      <PixelInput
+                        label="NAME *"
+                        required
+                        value={teamName}
+                        onChange={(e) => setTeamName(e.target.value)}
+                      />
+
+                      <PixelInput
+                        label="CUSTOM @SLUG *"
+                        required
+                        hint={`Public URL: /@${teamSlug.trim() || 'slug'}`}
+                        value={teamSlug}
+                        onChange={(e) => setTeamSlug(e.target.value)}
+                      />
+
+                      <PixelInput
+                        label="LOGO IMAGE URL"
+                        type="url"
+                        placeholder="https://example.com/logo.png"
+                        value={teamLogo}
+                        onChange={(e) => setTeamLogo(e.target.value)}
+                      />
+
+                      {isOrg && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <PixelInput
+                            label="DISCORD INVITE URL"
+                            placeholder="https://discord.gg/..."
+                            value={orgDiscordInvite}
+                            onChange={(e) => setOrgDiscordInvite(e.target.value)}
+                          />
+                          <PixelInput
+                            label="VRCHAT GROUP ID"
+                            placeholder="grp_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                            value={orgVrchatGroupId}
+                            onChange={(e) => setOrgVrchatGroupId(e.target.value)}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Live Branding Preview */}
+                    <div className="flex flex-col gap-2">
+                      <span className="font-pixel text-[11px] text-retro-muted uppercase tracking-wider">
+                        LIVE HEADER PREVIEW
+                      </span>
+                      <div className="flex-1 p-4 rounded border-2 border-retro-border bg-retro-bg flex flex-col justify-center gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {teamLogo.trim() ? (
+                            <img
+                              src={teamLogo.trim()}
+                              alt={teamName || 'Logo preview'}
+                              className="w-14 h-14 rounded border-2 border-retro-border bg-retro-surface object-cover shrink-0"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none'
+                              }}
+                            />
+                          ) : (
+                            <div className="w-14 h-14 rounded border-2 border-retro-border bg-retro-primary/20 text-retro-primary font-pixel text-lg font-bold flex items-center justify-center shrink-0">
+                              {(teamName || 'OR').slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="font-pixel text-sm font-bold text-retro-text truncate">
+                              {teamName.trim() || 'Entity Name'}
+                            </div>
+                            <div className="font-sans text-xs text-retro-muted font-semibold truncate">
+                              @{teamSlug.trim() || 'slug'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="pt-2 border-t border-retro-border flex items-center gap-2">
+                          <PixelBadge tone={isOrg ? 'purple' : 'cyan'}>
+                            {isOrg ? 'ORGANIZATION' : 'TEAM'}
+                          </PixelBadge>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </PixelStack>
+              </PixelCard>
+
+              {/* Description Editor */}
+              <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+                <PixelStack gap={4}>
+                  <PixelSectionHeader
+                    title="DESCRIPTION"
+                    titleTone="purple"
+                    size="sm"
+                  />
+                  <MarkdownEditor
+                    value={teamDescription}
+                    onChange={setTeamDescription}
+                    minHeight="340px"
+                    defaultMode="split"
+                    placeholder="Describe your organization or team..."
+                    previewFallbackText="No description details set yet."
+                  />
+
+                  <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-retro-border">
+                    <PixelButton
+                      type="button"
+                      variant="ghost"
+                      tone="neutral"
+                      disabled={updatingTeam}
+                      onClick={() => setIsTeamModalOpen(false)}
+                    >
+                      CANCEL
+                    </PixelButton>
+                    <PixelButton
+                      variant="solid"
+                      tone="purple"
+                      type="submit"
+                      loading={updatingTeam}
+                      disabled={updatingTeam}
+                    >
+                      {updatingTeam ? 'SAVING...' : 'SAVE CHANGES'}
+                    </PixelButton>
+                  </div>
+                </PixelStack>
+              </PixelCard>
+            </form>
+          </PixelStack>
+        ) : (
         <PixelStack gap={6}>
           {/* Header Card & Navigation Tabs */}
           <PixelCard className="bg-retro-surface">
             <PixelStack gap={4}>
               <PixelStack direction="row" gap={4} align="center" justify="between" wrap>
-                <PixelStack gap={1}>
+                <PixelStack gap={1} className="min-w-0">
                   <div className="flex items-center gap-3 flex-wrap">
-                    <h1 className="text-2xl font-pixel text-retro-text font-bold">
+                    <h1 className="text-xl sm:text-2xl font-pixel text-retro-text font-bold break-words">
                       {team ? team.name.toUpperCase() : 'MANAGEMENT CONSOLE'}
                     </h1>
                     {team && (
@@ -575,7 +925,7 @@ function ManageOrgPage() {
                     )}
                   </div>
                   {team && (
-                    <div className="text-xs font-pixel text-retro-muted">
+                    <div className="text-xs font-pixel text-retro-muted break-all">
                       SLUG: @{team.slug} | ID: {team.id}
                     </div>
                   )}
@@ -607,12 +957,12 @@ function ManageOrgPage() {
                 </PixelStack>
               </PixelStack>
 
-              {/* Management Tabs */}
-              <div className="flex items-center gap-2 border-b-2 border-retro-border pt-2">
+              {/* Management Tabs (Horizontally scrollable on mobile) */}
+              <div className="flex items-center gap-2 border-b-2 border-retro-border pt-2 overflow-x-auto no-scrollbar whitespace-nowrap">
                 <button
                   type="button"
                   onClick={() => setActiveTab('overview')}
-                  className={`px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] ${
+                  className={`px-3 sm:px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] shrink-0 ${
                     activeTab === 'overview'
                       ? 'border-retro-primary text-retro-primary bg-retro-bg'
                       : 'border-transparent text-retro-muted hover:text-retro-text'
@@ -625,7 +975,7 @@ function ManageOrgPage() {
                     <button
                       type="button"
                       onClick={() => setActiveTab('events')}
-                      className={`px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] ${
+                      className={`px-3 sm:px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] shrink-0 ${
                         activeTab === 'events'
                           ? 'border-retro-primary text-retro-primary bg-retro-bg'
                           : 'border-transparent text-retro-muted hover:text-retro-text'
@@ -636,7 +986,7 @@ function ManageOrgPage() {
                     <button
                       type="button"
                       onClick={() => setActiveTab('approvals')}
-                      className={`px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] ${
+                      className={`px-3 sm:px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] shrink-0 ${
                         activeTab === 'approvals'
                           ? 'border-retro-primary text-retro-primary bg-retro-bg'
                           : 'border-transparent text-retro-muted hover:text-retro-text'
@@ -646,6 +996,19 @@ function ManageOrgPage() {
                     </button>
                   </>
                 )}
+                {(isOrg || team?.status === 'APPROVED') && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('newsletters')}
+                    className={`px-3 sm:px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] shrink-0 ${
+                      activeTab === 'newsletters'
+                        ? 'border-retro-primary text-retro-primary bg-retro-bg'
+                        : 'border-transparent text-retro-muted hover:text-retro-text'
+                    }`}
+                  >
+                    NEWSLETTERS
+                  </button>
+                )}
               </div>
             </PixelStack>
           </PixelCard>
@@ -653,9 +1016,7 @@ function ManageOrgPage() {
           {error && <PixelAlert tone="red" message={error} />}
           {success && <PixelAlert tone="green" message={success} />}
 
-          {loading ? (
-            <div className="font-pixel text-xs text-retro-muted">LOADING DETAILS...</div>
-          ) : team ? (
+          {team ? (
             <>
               {/* TAB 1: OVERVIEW & ROSTER */}
               {activeTab === 'overview' && (
@@ -674,6 +1035,71 @@ function ManageOrgPage() {
                       </PixelStack>
                     </PixelCard>
 
+                    {isOrg ? (
+                      <PixelCard className="bg-retro-surface">
+                        <PixelStack gap={4}>
+                          <PixelStack direction="row" align="center" justify="between">
+                            <PixelSectionHeader title={`AFFILIATED TEAMS (${(team.teams || []).length})`} size="sm" />
+                            <PixelButton
+                              variant="solid"
+                              tone="purple"
+                              size="sm"
+                              onClick={() => {
+                                setCreateTeamError(null)
+                                setIsCreateTeamModalOpen(true)
+                              }}
+                            >
+                              + CREATE TEAM
+                            </PixelButton>
+                          </PixelStack>
+
+                          <div className="flex flex-col gap-2">
+                            {(team.teams || []).map((affiliated) => (
+                              <div
+                                key={affiliated.id}
+                                className="flex justify-between items-center gap-2 p-3 rounded bg-retro-bg border border-retro-border"
+                              >
+                                <div className="flex flex-col min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-pixel text-xs text-retro-text font-bold truncate">
+                                      {affiliated.name}
+                                    </span>
+                                    {affiliated.isPrimary && <PixelBadge tone="green">PRIMARY</PixelBadge>}
+                                  </div>
+                                  <span className="text-xs font-sans text-retro-muted truncate">
+                                    @{affiliated.slug}
+                                    {typeof affiliated.memberCount === 'number' ? ` · ${affiliated.memberCount} members` : ''}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <PixelButton asChild variant="outline" tone="cyan" size="sm">
+                                    <Link to="/teams/manage/$id" params={{ id: affiliated.id }}>
+                                      MANAGE →
+                                    </Link>
+                                  </PixelButton>
+                                  {affiliated.isPrimary && (
+                                    <PixelButton
+                                      variant="ghost"
+                                      tone="red"
+                                      size="sm"
+                                      onClick={() => handleDeleteAffiliatedTeam(affiliated.id, affiliated.name)}
+                                    >
+                                      DELETE
+                                    </PixelButton>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            {(team.teams || []).length === 0 && (
+                              <span className="font-pixel text-xs text-retro-muted">
+                                NO AFFILIATED TEAMS YET. CREATE ONE OR APPROVE A TEAM APPLICATION.
+                              </span>
+                            )}
+                          </div>
+                        </PixelStack>
+                      </PixelCard>
+                    ) : (
                     <PixelCard className="bg-retro-surface">
                       <PixelStack gap={4}>
                         <PixelStack direction="row" align="center" justify="between">
@@ -741,6 +1167,7 @@ function ManageOrgPage() {
                         </PixelButton>
                       </PixelStack>
                     </PixelCard>
+                    )}
                   </div>
 
                   {/* Right Column: Roster Table */}
@@ -757,11 +1184,13 @@ function ManageOrgPage() {
                               setMemberSearch(e.target.value)
                               setMemberPage(1)
                             }}
-                            className="px-3 py-1 bg-retro-bg border border-retro-border rounded font-sans text-xs text-retro-text focus:outline-none focus:border-retro-primary w-48"
+                            className="px-3 py-1 bg-retro-bg border border-retro-border rounded font-sans text-xs text-retro-text focus:outline-none focus:border-retro-primary w-full sm:w-48"
                           />
                         </PixelStack>
 
-                        {members.length > 0 ? (
+                        {loadingRoster ? (
+                          <PixelSkeletonTable rows={5} />
+                        ) : members.length > 0 ? (
                           <>
                             <div className="public-table">
                               <PixelTable
@@ -785,6 +1214,176 @@ function ManageOrgPage() {
                         )}
                       </PixelStack>
                     </PixelCard>
+
+                    {isOrg && (
+                      <PixelCard className="bg-retro-surface mt-6">
+                        <PixelStack gap={4}>
+                          <PixelStack direction="row" align="center" justify="between" wrap>
+                            <PixelSectionHeader title={`PARTICIPANT CLASS GRADES (${totalClassGrades})`} size="sm" />
+                            <input
+                              type="text"
+                              placeholder="Search participant or @username..."
+                              value={gradeSearch}
+                              onChange={(e) => {
+                                setGradeSearch(e.target.value)
+                                setGradePage(1)
+                              }}
+                              className="px-3 py-1 bg-retro-bg border border-retro-border rounded font-sans text-xs text-retro-text focus:outline-none focus:border-retro-primary w-full sm:w-56"
+                            />
+                          </PixelStack>
+
+                          <div className="flex flex-wrap gap-2 items-center">
+                            <div className="flex-1 min-w-[200px]">
+                              <UserSearchCombobox
+                                value={newGradeUserId}
+                                onChange={setNewGradeUserId}
+                                placeholder="Search participant by name, @username or email..."
+                              />
+                            </div>
+                            <select
+                              value={newGradeTier}
+                              onChange={(e) => setNewGradeTier(e.target.value as ClassTier)}
+                              className="px-2.5 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-xs text-retro-text font-sans"
+                            >
+                              <option value="G3">G3</option>
+                              <option value="G2">G2</option>
+                              <option value="G1">G1</option>
+                            </select>
+                            <PixelButton
+                              variant="solid"
+                              tone="purple"
+                              size="sm"
+                              disabled={!newGradeUserId || savingGrade}
+                              onClick={async () => {
+                                if (!newGradeUserId || !authHeader) return
+                                setSavingGrade(true)
+                                try {
+                                  await updateAdminUserClass(newGradeUserId, teamId, newGradeTier, authHeader)
+                                  setNewGradeUserId('')
+                                  const offset = (gradePage - 1) * gradePageSize
+                                  const res = await listOrgClassGrades(teamId, gradeSearch, gradePageSize, offset)
+                                  setClassGrades(res.entries)
+                                  setTotalClassGrades(res.total)
+                                  toast({ tone: 'green', title: 'Assigned organization class grade.' })
+                                } catch (err) {
+                                  toast({ tone: 'red', title: err instanceof Error ? err.message : 'Failed to assign class grade' })
+                                } finally {
+                                  setSavingGrade(false)
+                                }
+                              }}
+                            >
+                              ASSIGN GRADE
+                            </PixelButton>
+                          </div>
+
+                          {loadingGrades ? (
+                            <PixelSkeletonTable rows={4} />
+                          ) : classGrades.length > 0 ? (
+                            <>
+                              <div className="public-table">
+                                <PixelTable
+                                  columns={[
+                                    {
+                                      key: 'name',
+                                      header: 'PARTICIPANT',
+                                      width: '45%',
+                                      render: (cg: eventmanager.OrgClassEntry) => (
+                                        <div>
+                                          <UserLink userId={cg.userId} name={cg.name} slug={cg.slug} />
+                                          {cg.slug && (
+                                            <div className="font-sans text-xs text-retro-muted">@{cg.slug}</div>
+                                          )}
+                                        </div>
+                                      ),
+                                    },
+                                    {
+                                      key: 'classTier',
+                                      header: 'CLASS GRADE',
+                                      width: '30%',
+                                      render: (cg: eventmanager.OrgClassEntry) => (
+                                        <select
+                                          value={cg.classTier || ''}
+                                          disabled={savingGrade}
+                                          onChange={async (e) => {
+                                            if (!authHeader) return
+                                            const v = e.target.value as ClassTier | ''
+                                            setSavingGrade(true)
+                                            try {
+                                              await updateAdminUserClass(cg.userId, teamId, v === '' ? null : v, authHeader)
+                                              const offset = (gradePage - 1) * gradePageSize
+                                              const res = await listOrgClassGrades(teamId, gradeSearch, gradePageSize, offset)
+                                              setClassGrades(res.entries)
+                                              setTotalClassGrades(res.total)
+                                              toast({ tone: 'green', title: v ? 'Updated class grade.' : 'Cleared class grade.' })
+                                            } catch (err) {
+                                              toast({ tone: 'red', title: err instanceof Error ? err.message : 'Failed to update class grade' })
+                                            } finally {
+                                              setSavingGrade(false)
+                                            }
+                                          }}
+                                          className="px-2 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text font-sans"
+                                        >
+                                          <option value="">OPEN (Clear)</option>
+                                          <option value="G3">G3</option>
+                                          <option value="G2">G2</option>
+                                          <option value="G1">G1</option>
+                                        </select>
+                                      ),
+                                    },
+                                    {
+                                      key: 'action',
+                                      header: 'ACTION',
+                                      width: '25%',
+                                      render: (cg: eventmanager.OrgClassEntry) => (
+                                        <PixelButton
+                                          variant="ghost"
+                                          tone="red"
+                                          size="sm"
+                                          disabled={savingGrade}
+                                          onClick={async () => {
+                                            if (!authHeader) return
+                                            setSavingGrade(true)
+                                            try {
+                                              await updateAdminUserClass(cg.userId, teamId, null, authHeader)
+                                              const offset = (gradePage - 1) * gradePageSize
+                                              const res = await listOrgClassGrades(teamId, gradeSearch, gradePageSize, offset)
+                                              setClassGrades(res.entries)
+                                              setTotalClassGrades(res.total)
+                                              toast({ tone: 'green', title: 'Cleared class grade.' })
+                                            } catch (err) {
+                                              toast({ tone: 'red', title: err instanceof Error ? err.message : 'Failed to clear class grade' })
+                                            } finally {
+                                              setSavingGrade(false)
+                                            }
+                                          }}
+                                        >
+                                          CLEAR
+                                        </PixelButton>
+                                      ),
+                                    },
+                                  ]}
+                                  data={classGrades}
+                                  emptyState={<span className="font-pixel text-xs text-retro-muted">NO CLASS GRADES ASSIGNED</span>}
+                                />
+                              </div>
+
+                              <Pagination
+                                page={gradePage}
+                                pageSize={gradePageSize}
+                                total={totalClassGrades}
+                                onPageChange={setGradePage}
+                                onPageSizeChange={setGradePageSize}
+                                variant="pixel"
+                              />
+                            </>
+                          ) : (
+                            <span className="font-pixel text-xs text-retro-muted">
+                              NO ORGANIZATION-SCOPED CLASS GRADES ASSIGNED YET.
+                            </span>
+                          )}
+                        </PixelStack>
+                      </PixelCard>
+                    )}
                   </div>
                 </div>
               )}
@@ -819,7 +1418,7 @@ function ManageOrgPage() {
                       </PixelStack>
 
                       {loadingEvents ? (
-                        <div className="font-pixel text-xs text-retro-muted py-4">LOADING EVENTS...</div>
+                        <PixelSkeletonList count={2} />
                       ) : events.length > 0 ? (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {events.map((evt) => (
@@ -917,7 +1516,7 @@ function ManageOrgPage() {
                     <PixelSectionHeader title={`PENDING TEAM APPLICATIONS (${applications.length})`} size="sm" />
 
                     {loadingApplications ? (
-                      <div className="font-pixel text-xs text-retro-muted py-4">LOADING APPLICATIONS...</div>
+                      <PixelSkeletonList count={2} />
                     ) : applications.length > 0 ? (
                       <div className="space-y-4">
                         {applications.map((app) => (
@@ -964,57 +1563,13 @@ function ManageOrgPage() {
                   </PixelStack>
                 </PixelCard>
               )}
+
+              {/* TAB 4: NEWSLETTERS */}
+              {activeTab === 'newsletters' && (isOrg || team.status === 'APPROVED') && (
+                <OrgNewslettersTab organizationId={team.id} organization={team} />
+              )}
             </>
           ) : null}
-
-          {/* EDIT METADATA MODAL */}
-          {isTeamModalOpen && (
-            <PixelModal
-              open={isTeamModalOpen}
-              onClose={() => setIsTeamModalOpen(false)}
-              title="EDIT METADATA"
-            >
-              <form onSubmit={handleUpdateTeam} className="space-y-4">
-                {teamError && <PixelAlert tone="red" message={teamError} />}
-
-                <PixelInput
-                  label="NAME"
-                  required
-                  value={teamName}
-                  onChange={(e) => setTeamName(e.target.value)}
-                />
-
-                <PixelInput
-                  label="SLUG"
-                  required
-                  value={teamSlug}
-                  onChange={(e) => setTeamSlug(e.target.value)}
-                />
-
-                <PixelInput
-                  label="LOGO URL"
-                  value={teamLogo}
-                  onChange={(e) => setTeamLogo(e.target.value)}
-                />
-
-                <PixelTextarea
-                  label="DESCRIPTION (MARKDOWN SUPPORTED)"
-                  value={teamDescription}
-                  onChange={(e) => setTeamDescription(e.target.value)}
-                  rows={4}
-                />
-
-                <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-                  <PixelButton variant="ghost" tone="neutral" onClick={() => setIsTeamModalOpen(false)}>
-                    CANCEL
-                  </PixelButton>
-                  <PixelButton variant="solid" tone="purple" type="submit" loading={updatingTeam}>
-                    SAVE CHANGES
-                  </PixelButton>
-                </div>
-              </form>
-            </PixelModal>
-          )}
 
           {/* ADD MEMBER MODAL */}
           {isMemberModalOpen && (
@@ -1058,6 +1613,56 @@ function ManageOrgPage() {
             </PixelModal>
           )}
 
+          {/* CREATE AFFILIATED TEAM MODAL */}
+          {isCreateTeamModalOpen && isOrg && (
+            <PixelModal
+              open={isCreateTeamModalOpen}
+              onClose={() => setIsCreateTeamModalOpen(false)}
+              title="CREATE AFFILIATED TEAM"
+            >
+              <form onSubmit={handleCreateAffiliatedTeam} className="space-y-4">
+                {createTeamError && <PixelAlert tone="red" message={createTeamError} />}
+
+                <PixelInput
+                  label="TEAM NAME *"
+                  required
+                  placeholder="e.g., Racing Squad Alpha"
+                  value={newTeamName}
+                  onChange={(e) => setNewTeamName(e.target.value)}
+                />
+
+                <PixelInput
+                  label="TEAM LOGO URL (OPTIONAL)"
+                  type="url"
+                  placeholder="https://example.com/team-logo.png"
+                  value={newTeamLogo}
+                  onChange={(e) => setNewTeamLogo(e.target.value)}
+                />
+
+                <PixelInput
+                  label="DESCRIPTION (OPTIONAL)"
+                  placeholder="Short team summary..."
+                  value={newTeamDescription}
+                  onChange={(e) => setNewTeamDescription(e.target.value)}
+                />
+
+                <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
+                  <PixelButton
+                    type="button"
+                    variant="ghost"
+                    tone="neutral"
+                    onClick={() => setIsCreateTeamModalOpen(false)}
+                  >
+                    CANCEL
+                  </PixelButton>
+                  <PixelButton variant="solid" tone="purple" type="submit" loading={creatingTeam}>
+                    CREATE TEAM
+                  </PixelButton>
+                </div>
+              </form>
+            </PixelModal>
+          )}
+
           {/* CREATE EVENT MODAL */}
           {isCreateEventModalOpen && (
             <PixelModal
@@ -1075,11 +1680,20 @@ function ManageOrgPage() {
                   onChange={(e) => setEventName(e.target.value)}
                 />
 
-                <PixelTextarea
+                <PixelInput
+                  label="BANNER IMAGE URL (OPTIONAL)"
+                  type="url"
+                  value={eventBannerUrl}
+                  onChange={(e) => setEventBannerUrl(e.target.value)}
+                  placeholder="https://example.com/event-banner.png"
+                />
+
+                <MarkdownEditor
                   label="DESCRIPTION"
                   value={eventDescription}
-                  onChange={(e) => setEventDescription(e.target.value)}
-                  rows={3}
+                  onChange={setEventDescription}
+                  minHeight="180px"
+                  defaultMode="write"
                 />
 
                 <div>
@@ -1120,14 +1734,14 @@ function ManageOrgPage() {
                       <option value="CUSTOM">Custom Event Tables (Configure below)</option>
                     </select>
 
-                    {eventScoringRulesMode === 'CUSTOM' && (
-                      <div className="mt-2">
-                        <EventScoringTablesEditor
-                          value={eventCustomScoringTables}
-                          onChange={setEventCustomScoringTables}
-                        />
-                      </div>
-                    )}
+                    <div className="mt-2">
+                      <EventScoringTablesEditor
+                        mode={eventScoringRulesMode}
+                        variant="pixel"
+                        value={eventCustomScoringTables}
+                        onChange={setEventCustomScoringTables}
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -1137,6 +1751,44 @@ function ManageOrgPage() {
                   value={eventScheduledAt}
                   onChange={(e) => setEventScheduledAt(e.target.value)}
                 />
+
+                <div className="flex items-center gap-2 pt-2">
+                  <input
+                    type="checkbox"
+                    id="is-team-event"
+                    checked={eventIsTeamEvent}
+                    onChange={(e) => {
+                      setEventIsTeamEvent(e.target.checked)
+                      if (!e.target.checked) {
+                        setEventMaxPrimaryRosterSize('')
+                        setEventMaxBackupRosterSize('')
+                      }
+                    }}
+                    className="w-4 h-4 accent-retro-primary"
+                  />
+                  <label htmlFor="is-team-event" className="font-pixel text-xs text-retro-text cursor-pointer">
+                    Team-Based Event (Primary &amp; Backup Rosters + Team Standings)
+                  </label>
+                </div>
+
+                {eventIsTeamEvent && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <PixelInput
+                      label="MAX PRIMARY ROSTER (PER TEAM)"
+                      type="number"
+                      placeholder="e.g. 3 (blank = unlimited)"
+                      value={eventMaxPrimaryRosterSize}
+                      onChange={(e) => setEventMaxPrimaryRosterSize(e.target.value)}
+                    />
+                    <PixelInput
+                      label="MAX BACKUP ROSTER (PER TEAM)"
+                      type="number"
+                      placeholder="e.g. 2 (blank = unlimited)"
+                      value={eventMaxBackupRosterSize}
+                      onChange={(e) => setEventMaxBackupRosterSize(e.target.value)}
+                    />
+                  </div>
+                )}
 
                 <div className="flex items-center gap-2 pt-2">
                   <input
@@ -1151,15 +1803,17 @@ function ManageOrgPage() {
                   </label>
                 </div>
 
-                {!eventGranular ? (
+                {(!eventGranular || eventIsTeamEvent) && (
                   <PixelInput
-                    label="PARTICIPANT LIMIT"
+                    label={eventIsTeamEvent ? 'TEAM LIMIT' : 'PARTICIPANT LIMIT'}
                     type="number"
-                    placeholder="e.g. 20"
+                    placeholder={eventIsTeamEvent ? 'e.g. 12 teams' : 'e.g. 20'}
                     value={eventParticipantLimit}
                     onChange={(e) => setEventParticipantLimit(e.target.value)}
                   />
-                ) : (
+                )}
+
+                {eventGranular && (
                   <PixelInput
                     label="MAX RACES PER PARTICIPANT"
                     type="number"
@@ -1265,6 +1919,7 @@ function ManageOrgPage() {
             </PixelModal>
           )}
         </PixelStack>
+        )}
       </PixelContainer>
     </ManagementLayout>
   )
@@ -1306,6 +1961,9 @@ function OrgEventDetailView({
     handleRestoreEvent,
     handleAddMember,
     handleRemoveMember,
+    handleUpsertEventTeamRoster,
+    handleSubstituteTeamMember,
+    handleRemoveEventTeam,
     handleAddRaceMember,
     handleRemoveRaceMember,
     handleCreateRace,
@@ -1328,10 +1986,13 @@ function OrgEventDetailView({
   const [showEditModal, setShowEditModal] = useState(false)
   const [editName, setEditName] = useState('')
   const [editDescription, setEditDescription] = useState('')
+  const [editBannerUrl, setEditBannerUrl] = useState('')
   const [editClassRestriction, setEditClassRestriction] = useState('')
   const [editScheduledAt, setEditScheduledAt] = useState('')
   const [editParticipantLimit, setEditParticipantLimit] = useState('')
   const [editMaxConcurrent, setEditMaxConcurrent] = useState('')
+  const [editMaxPrimaryRosterSize, setEditMaxPrimaryRosterSize] = useState('')
+  const [editMaxBackupRosterSize, setEditMaxBackupRosterSize] = useState('')
   const [editSignupsLocked, setEditSignupsLocked] = useState(false)
   const [editScoringRulesMode, setEditScoringRulesMode] = useState<'STANDARD' | 'CUSTOM'>('STANDARD')
   const [editCustomScoringTables, setEditCustomScoringTables] = useState<Record<string, Record<number, number>>>(DEFAULT_SCORING_TABLES)
@@ -1339,6 +2000,18 @@ function OrgEventDetailView({
 
   // Member Add State
   const [addMemberUserId, setAddMemberUserId] = useState('')
+
+  // Team Event Roster Management State
+  const [availableTeams, setAvailableTeams] = useState<teammanager.TeamListItem[]>([])
+  const [selectedTeamId, setSelectedTeamId] = useState('')
+  const [selectedTeamDetail, setSelectedTeamDetail] = useState<teammanager.Team | null>(null)
+  const [loadingTeamDetail, setLoadingTeamDetail] = useState(false)
+  const [primaryUserIds, setPrimaryUserIds] = useState<string[]>([])
+  const [backupUserIds, setBackupUserIds] = useState<string[]>([])
+  const [savingTeamRoster, setSavingTeamRoster] = useState(false)
+  const [teamRosterError, setTeamRosterError] = useState<string | null>(null)
+  const [subSwapTargets, setSubSwapTargets] = useState<Record<string, string>>({})
+  const [subReplaceUpcoming, setSubReplaceUpcoming] = useState<Record<string, boolean>>({})
 
   // Create Race Modal State
   const [showCreateRaceModal, setShowCreateRaceModal] = useState(false)
@@ -1358,6 +2031,8 @@ function OrgEventDetailView({
   const [raceEditClassRestriction, setRaceEditClassRestriction] = useState<string>('')
   const [raceEditGrade, setRaceEditGrade] = useState<string>('')
   const [raceEditParticipantLimit, setRaceEditParticipantLimit] = useState<string>('')
+  const [raceEditMaxMembersPerTeam, setRaceEditMaxMembersPerTeam] = useState<string>('')
+  const [raceMaxMembersPerTeam, setRaceMaxMembersPerTeam] = useState<string>('')
   const [raceEditError, setRaceEditError] = useState<string | null>(null)
   const [showRaceGradeConfirm, setShowRaceGradeConfirm] = useState(false)
 
@@ -1375,19 +2050,75 @@ function OrgEventDetailView({
     if (selectedEvent) {
       setEditName(selectedEvent.name)
       setEditDescription(selectedEvent.description ?? '')
+      setEditBannerUrl(selectedEvent.bannerUrl ?? '')
       setEditClassRestriction(selectedEvent.classRestriction ?? '')
       setEditScheduledAt(selectedEvent.scheduledAt ? toLocalISOString(selectedEvent.scheduledAt) : '')
       setEditParticipantLimit(selectedEvent.participantLimit !== null ? String(selectedEvent.participantLimit) : '')
       setEditMaxConcurrent(selectedEvent.maxConcurrentRaceParticipations !== null ? String(selectedEvent.maxConcurrentRaceParticipations) : '')
+      setEditMaxPrimaryRosterSize(selectedEvent.maxPrimaryRosterSize !== null ? String(selectedEvent.maxPrimaryRosterSize) : '')
+      setEditMaxBackupRosterSize(selectedEvent.maxBackupRosterSize !== null ? String(selectedEvent.maxBackupRosterSize) : '')
       setEditSignupsLocked(selectedEvent.signupsLocked)
       setEditScoringRulesMode((selectedEvent.scoringRulesMode as 'STANDARD' | 'CUSTOM') || 'STANDARD')
       if (selectedEvent.customScoringTables) {
-        setEditCustomScoringTables(selectedEvent.customScoringTables as Record<string, Record<number, number>>)
+        setEditCustomScoringTables({
+          ...DEFAULT_SCORING_TABLES,
+          ...(selectedEvent.customScoringTables as Record<string, any>),
+        })
       } else {
         setEditCustomScoringTables(DEFAULT_SCORING_TABLES)
       }
     }
   }, [selectedEvent, showEditModal])
+
+  useEffect(() => {
+    if (!selectedEvent?.isTeamEvent || activeTab !== 'members') return
+    let cancelled = false
+    void listAdminTeams('', 200, 0)
+      .then((res) => {
+        if (!cancelled) {
+          setAvailableTeams((res.teams ?? []).filter((t) => t.status === 'APPROVED'))
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [selectedEvent?.isTeamEvent, activeTab])
+
+  useEffect(() => {
+    if (!selectedEvent?.isTeamEvent || !selectedTeamId) {
+      setSelectedTeamDetail(null)
+      return
+    }
+    let cancelled = false
+    setLoadingTeamDetail(true)
+    setTeamRosterError(null)
+    void getAdminTeam(selectedTeamId)
+      .then((t) => {
+        if (cancelled) return
+        setSelectedTeamDetail(t)
+        const existing = (selectedEvent.teams ?? []).find((et) => et.teamId === selectedTeamId)
+        if (existing) {
+          setPrimaryUserIds((existing.primaryRoster ?? []).map((m) => m.userId))
+          setBackupUserIds((existing.backupRoster ?? []).map((m) => m.userId))
+        } else {
+          setPrimaryUserIds([])
+          setBackupUserIds([])
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSelectedTeamDetail(null)
+          setTeamRosterError(err instanceof Error ? err.message : 'Unable to load team members.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTeamDetail(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedEvent?.isTeamEvent, selectedEvent?.teams, selectedTeamId])
 
   useEffect(() => {
     if (activeTab === 'datasets' && eventId) {
@@ -1435,9 +2166,11 @@ function OrgEventDetailView({
   const performSaveEventDetails = async () => {
     const limitNum = editParticipantLimit.trim() ? Number(editParticipantLimit) : null
     const maxConcurrentNum = editMaxConcurrent.trim() ? Number(editMaxConcurrent) : null
+    const maxPrimaryNum = editMaxPrimaryRosterSize.trim() ? Number(editMaxPrimaryRosterSize) : null
+    const maxBackupNum = editMaxBackupRosterSize.trim() ? Number(editMaxBackupRosterSize) : null
 
-    if (!selectedEvent?.granularParticipation && limitNum !== null && (isNaN(limitNum) || !Number.isSafeInteger(limitNum) || limitNum <= 0)) {
-      alert('Participant limit must be a positive whole number.')
+    if ((!selectedEvent?.granularParticipation || selectedEvent?.isTeamEvent) && limitNum !== null && (isNaN(limitNum) || !Number.isSafeInteger(limitNum) || limitNum <= 0)) {
+      alert(selectedEvent?.isTeamEvent ? 'Team limit must be a positive whole number.' : 'Participant limit must be a positive whole number.')
       return
     }
 
@@ -1446,15 +2179,33 @@ function OrgEventDetailView({
       return
     }
 
+    if (selectedEvent?.isTeamEvent && maxPrimaryNum !== null && (isNaN(maxPrimaryNum) || !Number.isSafeInteger(maxPrimaryNum) || maxPrimaryNum <= 0)) {
+      alert('Max primary roster size must be a positive whole number.')
+      return
+    }
+
+    if (selectedEvent?.isTeamEvent && maxBackupNum !== null && (isNaN(maxBackupNum) || !Number.isSafeInteger(maxBackupNum) || maxBackupNum < 0)) {
+      alert('Max backup roster size must be 0 or a positive whole number.')
+      return
+    }
+
     await handleUpdateEventDetails({
       name: editName,
       description: editDescription || null,
+      bannerUrl: editBannerUrl.trim() || null,
       classRestriction: (editClassRestriction as any) || null,
       scheduledAt: editScheduledAt ? new Date(editScheduledAt).toISOString() : null,
       participantLimit: limitNum,
       maxConcurrentRaceParticipations: maxConcurrentNum,
+      maxPrimaryRosterSize: selectedEvent?.isTeamEvent ? maxPrimaryNum : null,
+      maxBackupRosterSize: selectedEvent?.isTeamEvent ? maxBackupNum : null,
       scoringRulesMode: editScoringRulesMode,
-      customScoringTables: editScoringRulesMode === 'CUSTOM' ? editCustomScoringTables : null,
+      customScoringTables:
+        editScoringRulesMode === 'CUSTOM'
+          ? editCustomScoringTables
+          : (editCustomScoringTables as any)?.autoDeferEnabled === false
+            ? { ...DEFAULT_SCORING_TABLES, autoDeferEnabled: false }
+            : null,
     })
     if (selectedEvent && editSignupsLocked !== selectedEvent.signupsLocked) {
       await handleSetSignupsLocked(editSignupsLocked)
@@ -1489,8 +2240,11 @@ function OrgEventDetailView({
       }
     }
 
+    const prevAutoDeferEnabled = (selectedEvent?.customScoringTables as any)?.autoDeferEnabled !== false
+    const nextAutoDeferEnabled = (editCustomScoringTables as any)?.autoDeferEnabled !== false
     const scoringRulesChanged = selectedEvent && selectedEvent.scoringType === 1 && (
       selectedEvent.scoringRulesMode !== editScoringRulesMode ||
+      prevAutoDeferEnabled !== nextAutoDeferEnabled ||
       (editScoringRulesMode === 'CUSTOM' && JSON.stringify(selectedEvent.customScoringTables) !== JSON.stringify(editCustomScoringTables))
     )
 
@@ -1510,6 +2264,7 @@ function OrgEventDetailView({
     setRaceEditClassRestriction(race.classRestriction || '')
     setRaceEditGrade(race.grade || '')
     setRaceEditParticipantLimit(race.participantLimit !== null ? String(race.participantLimit) : '')
+    setRaceEditMaxMembersPerTeam(race.maxMembersPerTeam !== null ? String(race.maxMembersPerTeam) : '')
     setRaceEditError(null)
     setShowEditRaceModal(true)
   }
@@ -1521,6 +2276,11 @@ function OrgEventDetailView({
       setRaceEditError('Race participant limit must be a positive whole number.')
       return
     }
+    const maxPerTeamNum = raceEditMaxMembersPerTeam.trim() ? Number(raceEditMaxMembersPerTeam) : null
+    if (maxPerTeamNum !== null && (isNaN(maxPerTeamNum) || !Number.isSafeInteger(maxPerTeamNum) || maxPerTeamNum <= 0)) {
+      setRaceEditError('Max racers per team must be a positive whole number.')
+      return
+    }
 
     await handleUpdateRace(editingRace.id, {
       name: raceEditName.trim(),
@@ -1530,6 +2290,7 @@ function OrgEventDetailView({
       classRestriction: (raceEditClassRestriction as any) || null,
       grade: raceEditGrade || null,
       participantLimit: limitNum,
+      maxMembersPerTeam: selectedEvent?.isTeamEvent ? maxPerTeamNum : null,
     })
     setShowEditRaceModal(false)
     setEditingRace(null)
@@ -1584,6 +2345,11 @@ function OrgEventDetailView({
   async function onCreateRaceSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!authHeader || !raceName) return
+    const maxPerTeamNum = raceMaxMembersPerTeam.trim() ? Number(raceMaxMembersPerTeam) : null
+    if (selectedEvent?.isTeamEvent && maxPerTeamNum !== null && (isNaN(maxPerTeamNum) || !Number.isSafeInteger(maxPerTeamNum) || maxPerTeamNum <= 0)) {
+      toast({ tone: 'red', title: 'Max racers per team must be a positive whole number.' })
+      return
+    }
     try {
       await createRaceEvent(
         eventId,
@@ -1594,6 +2360,7 @@ function OrgEventDetailView({
           distanceMeters: raceDistance,
           classRestriction: null,
           grade: raceGrade || 'OP',
+          maxMembersPerTeam: selectedEvent?.isTeamEvent ? maxPerTeamNum : null,
         },
         authHeader,
       )
@@ -1602,6 +2369,7 @@ function OrgEventDetailView({
       setRaceName('')
       setRaceLocation('')
       setRaceGrade('')
+      setRaceMaxMembersPerTeam('')
       toast({ tone: 'green', title: `Successfully created race event "${raceName}".` })
     } catch (err) {
       toast({ tone: 'red', title: err instanceof Error ? err.message : 'Failed to create race' })
@@ -1735,10 +2503,15 @@ function OrgEventDetailView({
           </div>
 
           {/* Sub Navigation Tabs */}
-          <div className="flex items-center gap-2 border-b-2 border-retro-border pt-2">
+          <div className="flex items-center gap-2 border-b-2 border-retro-border pt-2 overflow-x-auto no-scrollbar whitespace-nowrap">
             {[
               { id: 'details', label: 'OVERVIEW & DETAILS' },
-              { id: 'members', label: `MEMBERS (${selectedEvent.members.length})` },
+              {
+                id: 'members',
+                label: selectedEvent.isTeamEvent
+                  ? `TEAMS & ROSTERS (${(selectedEvent.teams ?? []).length})`
+                  : `MEMBERS (${selectedEvent.members.length})`,
+              },
               { id: 'races', label: `RACES (${races.length})` },
               { id: 'datasets', label: 'DATASETS' },
             ].map((tab) => (
@@ -1746,7 +2519,7 @@ function OrgEventDetailView({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] ${
+                className={`px-3 sm:px-4 py-2 font-pixel text-xs font-bold transition-colors border-b-2 -mb-[2px] shrink-0 ${
                   activeTab === tab.id
                     ? 'border-retro-primary text-retro-primary bg-retro-bg'
                     : 'border-transparent text-retro-muted hover:text-retro-text'
@@ -1774,7 +2547,7 @@ function OrgEventDetailView({
                 </PixelButton>
               </PixelStack>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-sans text-xs text-retro-text">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 font-sans text-xs text-retro-text">
                 <div className="p-3 bg-retro-bg rounded border border-retro-border">
                   <div className="font-pixel text-[10px] text-retro-muted uppercase">SCHEDULED AT</div>
                   <div className="font-bold mt-1">
@@ -1795,6 +2568,18 @@ function OrgEventDetailView({
                     {selectedEvent.granularParticipation ? 'Granular (Per-Race)' : 'Regular (Event-wide)'}
                   </div>
                 </div>
+
+                <div className="p-3 bg-retro-bg rounded border border-retro-border">
+                  <div className="font-pixel text-[10px] text-retro-muted uppercase">COMPETITION FORMAT</div>
+                  <div className="font-bold mt-1">
+                    {selectedEvent.isTeamEvent ? 'Team-Based Event' : 'Individual Event'}
+                  </div>
+                  {selectedEvent.isTeamEvent && (
+                    <div className="text-[11px] text-retro-muted mt-0.5">
+                      Primary: {selectedEvent.maxPrimaryRosterSize ?? '∞'} · Backup: {selectedEvent.maxBackupRosterSize ?? '∞'}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="p-4 bg-retro-bg rounded border border-retro-border">
@@ -1807,10 +2592,48 @@ function OrgEventDetailView({
             </PixelStack>
           </PixelCard>
 
+          {/* Team Standings */}
+          {selectedEvent.isTeamEvent && selectedEvent.scoringType === 1 && (
+            <PixelCard className="bg-retro-surface">
+              <PixelStack gap={4}>
+                <PixelSectionHeader title="TEAM STANDINGS" size="sm" />
+                {selectedEvent.teamPointsOverview && selectedEvent.teamPointsOverview.length > 0 ? (
+                  <PixelTable
+                    columns={[
+                      { key: 'rank', header: '#', width: '10%', render: (_, idx) => idx + 1 },
+                      {
+                        key: 'team',
+                        header: 'TEAM',
+                        width: '50%',
+                        render: (t) => (
+                          <Link
+                            to="/$user"
+                            params={{ user: t.slug || t.teamId }}
+                            className="font-bold text-retro-text hover:text-retro-primary"
+                          >
+                            {t.name}
+                          </Link>
+                        ),
+                      },
+                      { key: 'members', header: 'SCORING RACERS', width: '20%', render: (t) => t.memberCount },
+                      { key: 'points', header: 'TEAM POINTS', width: '20%', render: (t) => `${t.points} pts` },
+                    ]}
+                    data={selectedEvent.teamPointsOverview}
+                  />
+                ) : (
+                  <span className="font-pixel text-xs text-retro-muted">NO TEAM STANDINGS RECORDED YET</span>
+                )}
+              </PixelStack>
+            </PixelCard>
+          )}
+
           {/* Standings Overview */}
           <PixelCard className="bg-retro-surface">
             <PixelStack gap={4}>
-              <PixelSectionHeader title="OVERALL EVENT LEADERBOARD" size="sm" />
+              <PixelSectionHeader
+                title={selectedEvent.isTeamEvent ? 'INDIVIDUAL STANDINGS' : 'OVERALL EVENT LEADERBOARD'}
+                size="sm"
+              />
               {selectedEvent.scoringType === 1 ? (
                 selectedEvent.pointsOverview && selectedEvent.pointsOverview.length > 0 ? (
                   <PixelTable
@@ -1820,7 +2643,14 @@ function OrgEventDetailView({
                         key: 'name',
                         header: 'COMPETITOR',
                         width: '60%',
-                        render: (p) => <UserLink userId={p.userId} name={p.name} />,
+                        render: (p) => (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <UserLink userId={p.userId} name={p.name} />
+                            {selectedEvent.isTeamEvent && p.teamName && (
+                              <PixelBadge tone="purple">{p.teamName}</PixelBadge>
+                            )}
+                          </div>
+                        ),
                       },
                       { key: 'points', header: 'POINTS', width: '30%', render: (p) => `${p.points} pts` },
                     ]}
@@ -1838,7 +2668,14 @@ function OrgEventDetailView({
                         key: 'name',
                         header: 'COMPETITOR',
                         width: '50%',
-                        render: (l) => <UserLink userId={l.userId} name={l.name} />,
+                        render: (l) => (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <UserLink userId={l.userId} name={l.name} />
+                            {selectedEvent.isTeamEvent && l.teamName && (
+                              <PixelBadge tone="purple">{l.teamName}</PixelBadge>
+                            )}
+                          </div>
+                        ),
                       },
                       { key: 'elo', header: 'ELO', width: '20%', render: (l) => l.elo },
                       { key: 'wl', header: 'W-L', width: '20%', render: (l) => `${l.wins}W - ${l.losses}L` },
@@ -1854,8 +2691,278 @@ function OrgEventDetailView({
         </PixelStack>
       )}
 
-      {/* SUB-TAB 2: EVENT MEMBERS */}
-      {activeTab === 'members' && (
+      {/* SUB-TAB 2: EVENT MEMBERS OR TEAMS & ROSTERS */}
+      {activeTab === 'members' && selectedEvent.isTeamEvent && (
+        <PixelStack gap={6}>
+          <PixelCard className="bg-retro-surface">
+            <PixelStack gap={4}>
+              <PixelSectionHeader
+                title={`REGISTER OR EDIT TEAM ROSTER (PRIMARY MAX: ${selectedEvent.maxPrimaryRosterSize ?? '∞'} · BACKUP MAX: ${selectedEvent.maxBackupRosterSize ?? '∞'})`}
+                size="sm"
+              />
+              {teamRosterError && <PixelAlert tone="red" message={teamRosterError} />}
+
+              <div>
+                <label className="block font-pixel text-xs text-retro-muted mb-1">SELECT APPROVED TEAM</label>
+                <select
+                  value={selectedTeamId}
+                  onChange={(e) => setSelectedTeamId(e.target.value)}
+                  className="w-full px-3 py-2 bg-retro-bg border-2 border-retro-border rounded font-sans text-sm text-retro-text"
+                >
+                  <option value="">-- Choose a Team --</option>
+                  {availableTeams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} (@{t.slug})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {loadingTeamDetail ? (
+                <PixelSpinner size="sm" label="Loading team members..." />
+              ) : selectedTeamDetail ? (
+                <PixelStack gap={3}>
+                  <div className="flex gap-2 flex-wrap">
+                    <PixelBadge tone="green">
+                      PRIMARY: {primaryUserIds.length} / {selectedEvent.maxPrimaryRosterSize ?? '∞'}
+                    </PixelBadge>
+                    <PixelBadge tone="neutral">
+                      BACKUP: {backupUserIds.length} / {selectedEvent.maxBackupRosterSize ?? '∞'}
+                    </PixelBadge>
+                  </div>
+
+                  <div className="max-h-64 overflow-y-auto space-y-2 border-2 border-retro-border p-2 bg-retro-bg">
+                    {(selectedTeamDetail.members ?? []).map((m) => {
+                      const isPrimary = primaryUserIds.includes(m.userId)
+                      const isBackup = backupUserIds.includes(m.userId)
+                      return (
+                        <div
+                          key={m.userId}
+                          className="flex items-center justify-between gap-2 p-2 border border-retro-border bg-retro-surface"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-retro-text truncate">{m.name}</div>
+                            <div className="text-xs text-retro-muted truncate">{m.role}</div>
+                          </div>
+                          <div className="flex gap-1 flex-shrink-0">
+                            <PixelButton
+                              type="button"
+                              size="sm"
+                              variant={isPrimary ? 'solid' : 'ghost'}
+                              tone={isPrimary ? 'green' : 'neutral'}
+                              onClick={() => {
+                                setTeamRosterError(null)
+                                if (isPrimary) {
+                                  setPrimaryUserIds((prev) => prev.filter((id) => id !== m.userId))
+                                } else {
+                                  if (
+                                    selectedEvent.maxPrimaryRosterSize !== null &&
+                                    selectedEvent.maxPrimaryRosterSize > 0 &&
+                                    primaryUserIds.length >= selectedEvent.maxPrimaryRosterSize
+                                  ) {
+                                    setTeamRosterError(`Primary roster limit is ${selectedEvent.maxPrimaryRosterSize} per team.`)
+                                    return
+                                  }
+                                  setBackupUserIds((prev) => prev.filter((id) => id !== m.userId))
+                                  setPrimaryUserIds((prev) => [...prev, m.userId])
+                                }
+                              }}
+                            >
+                              PRIMARY
+                            </PixelButton>
+                            <PixelButton
+                              type="button"
+                              size="sm"
+                              variant={isBackup ? 'solid' : 'ghost'}
+                              tone={isBackup ? 'cyan' : 'neutral'}
+                              onClick={() => {
+                                setTeamRosterError(null)
+                                if (isBackup) {
+                                  setBackupUserIds((prev) => prev.filter((id) => id !== m.userId))
+                                } else {
+                                  if (
+                                    selectedEvent.maxBackupRosterSize !== null &&
+                                    backupUserIds.length >= selectedEvent.maxBackupRosterSize
+                                  ) {
+                                    setTeamRosterError(`Backup roster limit is ${selectedEvent.maxBackupRosterSize} per team.`)
+                                    return
+                                  }
+                                  setPrimaryUserIds((prev) => prev.filter((id) => id !== m.userId))
+                                  setBackupUserIds((prev) => [...prev, m.userId])
+                                }
+                              }}
+                            >
+                              BACKUP
+                            </PixelButton>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <PixelButton
+                      type="button"
+                      variant="solid"
+                      tone="purple"
+                      size="sm"
+                      loading={savingTeamRoster}
+                      disabled={primaryUserIds.length === 0}
+                      onClick={async () => {
+                        setSavingTeamRoster(true)
+                        setTeamRosterError(null)
+                        try {
+                          await handleUpsertEventTeamRoster(selectedTeamId, primaryUserIds, backupUserIds)
+                          toast({ tone: 'green', title: 'Team roster saved.' })
+                        } catch (err) {
+                          setTeamRosterError(err instanceof Error ? err.message : 'Failed to save team roster')
+                        } finally {
+                          setSavingTeamRoster(false)
+                        }
+                      }}
+                    >
+                      SAVE TEAM ROSTER
+                    </PixelButton>
+                  </div>
+                </PixelStack>
+              ) : null}
+            </PixelStack>
+          </PixelCard>
+
+          <PixelCard className="bg-retro-surface">
+            <PixelStack gap={4}>
+              <PixelSectionHeader
+                title={`REGISTERED TEAMS (${(selectedEvent.teams ?? []).length}${
+                  selectedEvent.participantLimit
+                    ? ` / ${selectedEvent.participantLimit}`
+                    : ''
+                })`}
+                size="sm"
+              />
+              {(selectedEvent.teams ?? []).length === 0 ? (
+                <span className="font-pixel text-xs text-retro-muted">NO TEAMS REGISTERED YET</span>
+              ) : (
+                <PixelStack gap={4}>
+                  {(selectedEvent.teams ?? []).map((t) => (
+                    <div key={t.teamId} className="p-4 bg-retro-bg border-2 border-retro-border rounded space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <span className="font-pixel text-sm font-bold text-retro-text">{t.name}</span>
+                          <PixelBadge tone="green">PRIMARY: {(t.primaryRoster ?? []).length}</PixelBadge>
+                          <PixelBadge tone="neutral">BACKUP: {(t.backupRoster ?? []).length}</PixelBadge>
+                        </div>
+                        <div className="flex gap-2">
+                          <PixelButton
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            tone="cyan"
+                            onClick={() => setSelectedTeamId(t.teamId)}
+                          >
+                            EDIT ROSTER
+                          </PixelButton>
+                          <PixelButton
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            tone="red"
+                            onClick={() => {
+                              if (confirm(`Remove team "${t.name}" and its roster from this event?`)) {
+                                void handleRemoveEventTeam(t.teamId)
+                              }
+                            }}
+                          >
+                            REMOVE TEAM
+                          </PixelButton>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="font-pixel text-[10px] text-retro-muted mb-1">PRIMARY ROSTER</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(t.primaryRoster ?? []).map((m) => (
+                            <PixelBadge key={m.userId} tone="green">
+                              {m.name}
+                            </PixelBadge>
+                          ))}
+                        </div>
+                      </div>
+
+                      {(t.backupRoster ?? []).length > 0 && (
+                        <div className="space-y-2 pt-2 border-t border-retro-border">
+                          <div className="font-pixel text-[10px] text-retro-muted">
+                            BACKUP ROSTER (1-CLICK SUBSTITUTION)
+                          </div>
+                          {(t.backupRoster ?? []).map((bm) => {
+                            const key = `${t.teamId}:${bm.userId}`
+                            const swapOutId = subSwapTargets[key] ?? ''
+                            const replaceUpcoming = subReplaceUpcoming[key] ?? true
+                            return (
+                              <div
+                                key={bm.userId}
+                                className="flex flex-wrap items-center justify-between gap-2 p-2 bg-retro-surface border border-retro-border rounded"
+                              >
+                                <span className="text-xs font-medium text-retro-text">{bm.name}</span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <select
+                                    value={swapOutId}
+                                    onChange={(e) =>
+                                      setSubSwapTargets((prev) => ({ ...prev, [key]: e.target.value }))
+                                    }
+                                    className="px-2 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text"
+                                  >
+                                    <option value="">Promote (No Swap)</option>
+                                    {(t.primaryRoster ?? []).map((pm) => (
+                                      <option key={pm.userId} value={pm.userId}>
+                                        Swap with {pm.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {swapOutId && (
+                                    <label className="flex items-center gap-1 text-[11px] text-retro-muted cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={replaceUpcoming}
+                                        onChange={(e) =>
+                                          setSubReplaceUpcoming((prev) => ({ ...prev, [key]: e.target.checked }))
+                                        }
+                                      />
+                                      Update upcoming races
+                                    </label>
+                                  )}
+                                  <PixelButton
+                                    type="button"
+                                    size="sm"
+                                    variant="solid"
+                                    tone="green"
+                                    onClick={() =>
+                                      void handleSubstituteTeamMember(
+                                        t.teamId,
+                                        bm.userId,
+                                        swapOutId || null,
+                                        replaceUpcoming,
+                                      )
+                                    }
+                                  >
+                                    {swapOutId ? 'SWAP IN' : 'PROMOTE'}
+                                  </PixelButton>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </PixelStack>
+              )}
+            </PixelStack>
+          </PixelCard>
+        </PixelStack>
+      )}
+
+      {/* SUB-TAB 2: EVENT MEMBERS (INDIVIDUAL) */}
+      {activeTab === 'members' && !selectedEvent.isTeamEvent && (
         <PixelCard className="bg-retro-surface">
           <PixelStack gap={4}>
             <PixelSectionHeader title={`EVENT MEMBERS (${selectedEvent.members.length})`} size="sm" />
@@ -1866,8 +2973,8 @@ function OrgEventDetailView({
                 message="Granular Per-Race Participation Enabled. In granular events, competitors enroll directly into individual races on the Races & Tracks tab. Removing a participant below will un-enroll them from all registered races and remove them from the event."
               />
             ) : (
-              <div className="flex items-center gap-3 p-3 bg-retro-bg rounded border border-retro-border">
-                <div className="flex-1">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 bg-retro-bg rounded border border-retro-border">
+                <div className="flex-1 min-w-0">
                   <UserSearchCombobox value={addMemberUserId} onChange={setAddMemberUserId} />
                 </div>
                 <PixelButton
@@ -1905,7 +3012,35 @@ function OrgEventDetailView({
                     key: 'classTier',
                     header: 'CLASS TIER',
                     width: '20%',
-                    render: (m) => <PixelBadge tone="neutral">{m.classTier || 'NONE'}</PixelBadge>,
+                    render: (m) =>
+                      selectedEvent.organizationId && authHeader ? (
+                        <select
+                          value={m.classTier && m.classTier !== 'PRE_OP' && m.classTier !== 'OP' ? m.classTier : ''}
+                          onChange={async (e) => {
+                            const v = e.target.value as ClassTier | ''
+                            try {
+                              await updateAdminUserClass(
+                                m.userId,
+                                selectedEvent.organizationId!,
+                                v === '' ? null : v,
+                                authHeader,
+                              )
+                              await detail.reloadCurrentEvent()
+                              toast({ tone: 'green', title: v ? `Updated class grade to ${v}.` : 'Cleared class grade.' })
+                            } catch (err) {
+                              toast({ tone: 'red', title: err instanceof Error ? err.message : 'Failed to update class grade' })
+                            }
+                          }}
+                          className="px-2 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text font-sans"
+                        >
+                          <option value="">OPEN</option>
+                          <option value="G3">G3</option>
+                          <option value="G2">G2</option>
+                          <option value="G1">G1</option>
+                        </select>
+                      ) : (
+                        <PixelBadge tone="neutral">{m.classTier || 'OPEN'}</PixelBadge>
+                      ),
                   },
                   ...(selectedEvent.granularParticipation
                     ? [
@@ -2076,9 +3211,19 @@ function OrgEventDetailView({
                     })`}
                     size="sm"
                   />
-                  <div className="flex items-center gap-3 p-3 bg-retro-bg rounded border border-retro-border">
-                    <div className="flex-1">
-                      {selectedEvent.granularParticipation ? (
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 bg-retro-bg rounded border border-retro-border">
+                    <div className="flex-1 min-w-0">
+                      {selectedEvent.isTeamEvent ? (
+                        <RaceMemberCombobox
+                          value={addRaceMemberUserId}
+                          onChange={setAddRaceMemberUserId}
+                          members={selectedEvent.members.filter(
+                            (em) =>
+                              em.rosterRole === 'PRIMARY' &&
+                              !(selectedRace.members ?? []).some((rm) => rm.userId === em.userId)
+                          )}
+                        />
+                      ) : selectedEvent.granularParticipation ? (
                         <UserSearchCombobox value={addRaceMemberUserId} onChange={setAddRaceMemberUserId} />
                       ) : (
                         <RaceMemberCombobox
@@ -2105,6 +3250,12 @@ function OrgEventDetailView({
                     </PixelButton>
                   </div>
 
+                  {selectedEvent.isTeamEvent && (
+                    <div className="text-xs text-retro-muted font-sans">
+                      Only <strong>PRIMARY</strong> roster members are eligible for race lineups. To sub in a backup, use <strong>Teams &amp; Rosters</strong>.
+                    </div>
+                  )}
+
                   {(selectedRace.members ?? []).length > 0 ? (
                     <div className="flex flex-wrap gap-2 pt-1">
                       {(selectedRace.members ?? []).map((m) => (
@@ -2113,6 +3264,9 @@ function OrgEventDetailView({
                           className="flex items-center gap-2 px-3 py-1.5 bg-retro-bg border border-retro-border rounded font-pixel text-xs text-retro-text"
                         >
                           <UserLink userId={m.userId} name={m.name} />
+                          {selectedEvent.isTeamEvent && m.teamName && (
+                            <PixelBadge tone="purple">{m.teamName}</PixelBadge>
+                          )}
                           <PixelButton
                             variant="ghost"
                             tone="red"
@@ -2139,7 +3293,7 @@ function OrgEventDetailView({
                   isRaceOngoing={selectedRace.startsAt !== null && selectedRace.endsAt === null}
                   isRaceNotStarted={selectedRace.startsAt === null}
                   loadingResults={loadingResults}
-                  memberCount={selectedEvent.granularParticipation ? (selectedRace.members?.length || 0) : selectedEvent.members.length}
+                  memberCount={derivedStates.length}
                   rows={derivedStates}
                   changeSummary={changeSummary}
                   savingBatch={savingBatch}
@@ -2219,11 +3373,20 @@ function OrgEventDetailView({
           <form onSubmit={onSaveEditDetails} className="space-y-4 max-h-[70vh] overflow-y-auto p-1">
             <PixelInput label="EVENT NAME" required value={editName} onChange={(e) => setEditName(e.target.value)} />
 
-            <PixelTextarea
+            <PixelInput
+              label="BANNER IMAGE URL (OPTIONAL)"
+              type="url"
+              value={editBannerUrl}
+              onChange={(e) => setEditBannerUrl(e.target.value)}
+              placeholder="https://example.com/event-banner.png"
+            />
+
+            <MarkdownEditor
               label="DESCRIPTION"
               value={editDescription}
-              onChange={(e) => setEditDescription(e.target.value)}
-              rows={3}
+              onChange={setEditDescription}
+              minHeight="180px"
+              defaultMode="write"
             />
 
             <div>
@@ -2247,15 +3410,17 @@ function OrgEventDetailView({
               onChange={(e) => setEditScheduledAt(e.target.value)}
             />
 
-            {!selectedEvent.granularParticipation ? (
+            {(!selectedEvent.granularParticipation || selectedEvent.isTeamEvent) && (
               <PixelInput
-                label="PARTICIPANT LIMIT"
+                label={selectedEvent.isTeamEvent ? 'TEAM LIMIT' : 'PARTICIPANT LIMIT'}
                 type="number"
-                placeholder="e.g. 20"
+                placeholder={selectedEvent.isTeamEvent ? 'e.g. 12 teams' : 'e.g. 20'}
                 value={editParticipantLimit}
                 onChange={(e) => setEditParticipantLimit(e.target.value)}
               />
-            ) : (
+            )}
+
+            {selectedEvent.granularParticipation && (
               <PixelInput
                 label="MAX RACES PER PARTICIPANT"
                 type="number"
@@ -2263,6 +3428,25 @@ function OrgEventDetailView({
                 value={editMaxConcurrent}
                 onChange={(e) => setEditMaxConcurrent(e.target.value)}
               />
+            )}
+
+            {selectedEvent.isTeamEvent && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <PixelInput
+                  label="MAX PRIMARY ROSTER (PER TEAM)"
+                  type="number"
+                  placeholder="Blank for unlimited"
+                  value={editMaxPrimaryRosterSize}
+                  onChange={(e) => setEditMaxPrimaryRosterSize(e.target.value)}
+                />
+                <PixelInput
+                  label="MAX BACKUP ROSTER (PER TEAM)"
+                  type="number"
+                  placeholder="Blank for unlimited"
+                  value={editMaxBackupRosterSize}
+                  onChange={(e) => setEditMaxBackupRosterSize(e.target.value)}
+                />
+              </div>
             )}
 
             <div className="flex items-center gap-2 pt-2">
@@ -2290,14 +3474,14 @@ function OrgEventDetailView({
                   <option value="CUSTOM">Custom Event Tables</option>
                 </select>
 
-                {editScoringRulesMode === 'CUSTOM' && (
-                  <div className="mt-3">
-                    <EventScoringTablesEditor
-                      value={editCustomScoringTables}
-                      onChange={setEditCustomScoringTables}
-                    />
-                  </div>
-                )}
+                <div className="mt-3">
+                  <EventScoringTablesEditor
+                    mode={editScoringRulesMode}
+                    variant="pixel"
+                    value={editCustomScoringTables}
+                    onChange={setEditCustomScoringTables}
+                  />
+                </div>
               </div>
             )}
 
@@ -2430,6 +3614,16 @@ function OrgEventDetailView({
               />
             )}
 
+            {selectedEvent.isTeamEvent && (
+              <PixelInput
+                label="MAX RACERS PER TEAM (THIS RACE)"
+                type="number"
+                placeholder="e.g. 2 (leave blank for unlimited)"
+                value={raceEditMaxMembersPerTeam}
+                onChange={(e) => setRaceEditMaxMembersPerTeam(e.target.value)}
+              />
+            )}
+
             <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
               <PixelButton
                 variant="ghost"
@@ -2527,6 +3721,16 @@ function OrgEventDetailView({
                 </select>
               </div>
             </div>
+
+            {selectedEvent.isTeamEvent && (
+              <PixelInput
+                label="MAX RACERS PER TEAM (THIS RACE)"
+                type="number"
+                placeholder="e.g. 2 (leave blank for unlimited)"
+                value={raceMaxMembersPerTeam}
+                onChange={(e) => setRaceMaxMembersPerTeam(e.target.value)}
+              />
+            )}
 
             <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
               <PixelButton variant="ghost" tone="neutral" onClick={() => setShowCreateRaceModal(false)}>

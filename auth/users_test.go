@@ -214,6 +214,39 @@ func Test_listUsers(t *testing.T) {
 		}
 	})
 
+	t.Run("allows org admin with redacted email", func(t *testing.T) {
+		targetID := createUsersTestUser(t, ctx, "OrgAdmin Search Target", string(SiteRoleUser), "", "")
+		orgAdminID := createUsersTestUser(t, ctx, "OrgAdmin List Caller", string(SiteRoleUser), "", "")
+		orgID := "listusers-org-" + orgAdminID
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		if _, err := db.Exec(ctx,
+			`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, $2, $3, $4)`,
+			orgID, "ListUsers Org", orgID, now,
+		); err != nil {
+			t.Fatalf("failed to insert org: %v", err)
+		}
+		if _, err := db.Exec(ctx,
+			`INSERT INTO "member" (id, "organizationId", "userId", role, "createdAt") VALUES ($1, $2, $3, 'administrator', $4)`,
+			"mem-"+orgAdminID, orgID, orgAdminID, now,
+		); err != nil {
+			t.Fatalf("failed to insert member: %v", err)
+		}
+		orgAdmin := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, orgAdminID))
+
+		resp, err := listUsers(ctx, orgAdmin, ListUsersQuery{Search: "OrgAdmin Search Target"})
+		if err != nil {
+			t.Fatalf("listUsers failed for org admin: %v", err)
+		}
+		if !contains(resp.Users, targetID) {
+			t.Fatalf("expected target user %s in results: %+v", targetID, resp.Users)
+		}
+		for _, u := range resp.Users {
+			if u.Email != "" {
+				t.Errorf("expected redacted email for non-SITE_ADMIN, got %q", u.Email)
+			}
+		}
+	})
+
 	t.Run("filters by name or email", func(t *testing.T) {
 		aliceID := createUsersTestUser(t, ctx, "Alice Unique Doe", string(SiteRoleUser), "", "")
 		johnID := createUsersTestUser(t, ctx, "John Unique Doe", string(SiteRoleUser), "", "")
@@ -262,6 +295,56 @@ func Test_listUsers(t *testing.T) {
 		}
 		if len(resp.Users) > 2 {
 			t.Errorf("len(users) = %d, want <= 2", len(resp.Users))
+		}
+	})
+}
+
+func Test_searchUsers(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("rejects unauthenticated caller", func(t *testing.T) {
+		_, err := searchUsers(ctx, nil, "alice", 10)
+		if errs.Code(err) != errs.Unauthenticated {
+			t.Fatalf("code = %v, want unauthenticated", errs.Code(err))
+		}
+	})
+
+	t.Run("allows regular authenticated user / org admin to search by name, vrchatUsername, and slug", func(t *testing.T) {
+		targetID := createUsersTestUser(t, ctx, "Searchable Racer", string(SiteRoleUser), "", "SearchVrcPilot")
+		orgAdminID := createUsersTestUser(t, ctx, "Org Admin Caller", string(SiteRoleUser), "", "")
+		orgAdmin := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, orgAdminID))
+
+		for _, query := range []string{"Searchable Racer", "SearchVrcPilot", targetID} {
+			resp, err := searchUsers(ctx, orgAdmin, query, 10)
+			if err != nil {
+				t.Fatalf("searchUsers(%q) failed: %v", query, err)
+			}
+			found := false
+			for _, u := range resp.Users {
+				if u.ID == targetID {
+					found = true
+					if u.Name != "SearchVrcPilot" {
+						t.Errorf("display name = %q, want SearchVrcPilot", u.Name)
+					}
+					break
+				}
+			}
+			if !found {
+				t.Errorf("searchUsers(%q) missed target user %s: %+v", query, targetID, resp.Users)
+			}
+		}
+	})
+
+	t.Run("caps limit to maxUserSearchLimit", func(t *testing.T) {
+		callerID := createUsersTestUser(t, ctx, "Limit Caller", string(SiteRoleUser), "", "")
+		caller := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, callerID))
+
+		resp, err := searchUsers(ctx, caller, "", 999)
+		if err != nil {
+			t.Fatalf("searchUsers failed: %v", err)
+		}
+		if len(resp.Users) > maxUserSearchLimit {
+			t.Errorf("len(users) = %d, want <= %d", len(resp.Users), maxUserSearchLimit)
 		}
 	})
 }
@@ -337,3 +420,52 @@ func Test_setUserSiteRole(t *testing.T) {
 		}
 	})
 }
+
+func Test_deleteUser(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("site admin can delete another user", func(t *testing.T) {
+		targetID := createUsersTestUser(t, ctx, "Delete Target", string(SiteRoleUser), "", "")
+		adminID := createUsersTestUser(t, ctx, "Delete Admin", string(SiteRoleSiteAdmin), "", "")
+		admin := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, adminID))
+
+		res, err := deleteUser(ctx, admin, targetID)
+		if err != nil {
+			t.Fatalf("deleteUser failed: %v", err)
+		}
+		if !res.Deleted {
+			t.Fatalf("expected deleted = true")
+		}
+		if _, err := getUserProfile(ctx, targetID); errs.Code(err) != errs.NotFound {
+			t.Errorf("expected not_found after delete, got %v", err)
+		}
+	})
+
+	t.Run("blocks self deletion", func(t *testing.T) {
+		adminID := createUsersTestUser(t, ctx, "Self Delete Admin", string(SiteRoleSiteAdmin), "", "")
+		admin := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, adminID))
+
+		_, err := deleteUser(ctx, admin, adminID)
+		if err == nil {
+			t.Fatal("expected error when deleting own account")
+		}
+		if errs.Code(err) != errs.FailedPrecondition {
+			t.Errorf("code = %v, want failed_precondition", errs.Code(err))
+		}
+	})
+
+	t.Run("denies non-site-admin deletion", func(t *testing.T) {
+		targetID := createUsersTestUser(t, ctx, "Protected Target", string(SiteRoleUser), "", "")
+		regularID := createUsersTestUser(t, ctx, "Regular Deleter", string(SiteRoleEventAdmin), "", "")
+		regular := mustResolveActor(t, ctx, createUsersTestSession(t, ctx, regularID))
+
+		_, err := deleteUser(ctx, regular, targetID)
+		if err == nil {
+			t.Fatal("expected permission_denied error")
+		}
+		if errs.Code(err) != errs.PermissionDenied {
+			t.Errorf("code = %v, want permission_denied", errs.Code(err))
+		}
+	})
+}
+

@@ -3,6 +3,7 @@ package auth
 import (
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // permissions.go: RBAC role/permission matrix.
@@ -21,6 +22,7 @@ const (
 	ResourceEvent        Resource = "event"
 	ResourceRaceEvent    Resource = "raceEvent"
 	ResourceRaceResult   Resource = "raceResult"
+	ResourceNewsletter   Resource = "newsletter"
 )
 
 // Action is a CRUD action string.
@@ -79,6 +81,7 @@ var roleStatements = map[string]roleStatement{
 		ResourceEvent:        {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 		ResourceRaceEvent:    {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 		ResourceRaceResult:   {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
+		ResourceNewsletter:   {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 	},
 	"eventAdmin": {
 		ResourceOrganization: {ActionRead},
@@ -87,6 +90,7 @@ var roleStatements = map[string]roleStatement{
 		ResourceEvent:        {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 		ResourceRaceEvent:    {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 		ResourceRaceResult:   {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
+		ResourceNewsletter:   {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 	},
 	"event_admin": {
 		ResourceOrganization: {ActionRead},
@@ -95,6 +99,7 @@ var roleStatements = map[string]roleStatement{
 		ResourceEvent:        {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 		ResourceRaceEvent:    {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 		ResourceRaceResult:   {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
+		ResourceNewsletter:   {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 	},
 	"eventAdministrator": {
 		ResourceOrganization: {ActionRead},
@@ -103,6 +108,7 @@ var roleStatements = map[string]roleStatement{
 		ResourceEvent:        {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 		ResourceRaceEvent:    {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 		ResourceRaceResult:   {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
+		ResourceNewsletter:   {ActionRead, ActionCreate, ActionUpdate, ActionDelete},
 	},
 	memberRole: {
 		ResourceOrganization: {ActionRead},
@@ -111,12 +117,38 @@ var roleStatements = map[string]roleStatement{
 		ResourceEvent:        {ActionRead},
 		ResourceRaceEvent:    {ActionRead},
 		ResourceRaceResult:   {ActionRead},
+		ResourceNewsletter:   {ActionRead},
 	},
+}
+
+// normalizeOrgRole maps legacy and case-variant org/team role strings to their
+// canonical RBAC matrix key. Unknown roles are returned trimmed as-is so they
+// continue to be denied.
+func normalizeOrgRole(role string) string {
+	trimmed := strings.TrimSpace(role)
+	switch strings.ToLower(trimmed) {
+	case "administrator", "organizationadministrator", "organization_administrator", "org_admin", "orgadmin", "owner", "admin":
+		return administratorRole
+	case "eventadmin", "event_admin", "eventadministrator":
+		return "eventAdmin"
+	case "member":
+		return memberRole
+	default:
+		return trimmed
+	}
+}
+
+func isOrgAdminRole(role string) bool {
+	return normalizeOrgRole(role) == administratorRole
+}
+
+func isOrgEventAdminRole(role string) bool {
+	return normalizeOrgRole(role) == "eventAdmin"
 }
 
 // roleActions returns the slice of allowed actions for a given role and resource.
 func roleActions(role string, resource Resource) ([]Action, bool) {
-	statements, ok := roleStatements[role]
+	statements, ok := roleStatements[normalizeOrgRole(role)]
 	if !ok {
 		return nil, false
 	}
@@ -162,6 +194,7 @@ var RESERVED_SLUGS = map[string]bool{
 	"help":        true,
 	"support":     true,
 	"status":      true,
+	"newsletters": true,
 }
 
 func isReservedSlug(slug string) bool {

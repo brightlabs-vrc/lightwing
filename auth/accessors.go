@@ -31,3 +31,20 @@ func InvalidateMemberRole(ctx context.Context, organizationID, userID string) er
 	_, err := memberRoleCache.Delete(ctx, memberRoleCacheKey{Key: organizationID + ":" + userID})
 	return err
 }
+
+// NormalizeOrgRole maps legacy and case-variant org/team role strings to their
+// canonical RBAC matrix key ("administrator", "eventAdmin", or "member").
+func NormalizeOrgRole(role string) string {
+	return normalizeOrgRole(role)
+}
+
+// IsOrgAdminRole reports whether role grants organization/team administrator privileges.
+func IsOrgAdminRole(role string) bool {
+	return isOrgAdminRole(role)
+}
+
+// IsOrgEventAdminRole reports whether role grants organization event-admin privileges.
+func IsOrgEventAdminRole(role string) bool {
+	return isOrgEventAdminRole(role)
+}
+

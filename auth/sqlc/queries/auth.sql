@@ -81,13 +81,25 @@ SELECT id, name, email, image, slug, biography, "careerOverview",
        "vrchatUsername", "classTier", "siteRole"::text, "createdAt", "updatedAt"
 FROM "user" WHERE id = $1;
 
--- Team affiliations for a batch of users (includes organization logo).
+-- Team affiliations for a batch of users (includes organization and team memberships).
 -- name: ListTeamAffiliations :many
-SELECT m."userId", o.id, o.name, o.slug, o.logo, m.role
-FROM "member" m
-JOIN "organization" o ON o.id = m."organizationId"
-WHERE m."userId" = ANY($1::text[])
-ORDER BY o."createdAt" ASC;
+SELECT "userId", id, name, slug, logo, role FROM (
+  SELECT m."userId", o.id, o.name, o.slug, o.logo, m.role, o."createdAt"
+  FROM "member" m
+  JOIN "organization" o ON o.id = m."organizationId"
+  WHERE m."userId" = ANY($1::text[])
+  UNION ALL
+  SELECT tm."userId", t.id, t.name, t.slug, t.logo, COALESCE(tm.role, 'member') AS role, t."createdAt"
+  FROM "teamMember" tm
+  JOIN "team" t ON t.id = tm."teamId"
+  WHERE tm."userId" = ANY($1::text[])
+    AND t.status = 'APPROVED'
+    AND NOT EXISTS (
+      SELECT 1 FROM "member" m2
+      WHERE m2."organizationId" = t.id AND m2."userId" = tm."userId"
+    )
+) affils
+ORDER BY "createdAt" ASC;
 
 -- Discord callback login upsert (used by the OAuth callback tx).
 
@@ -162,3 +174,44 @@ FROM "user"
 WHERE ($1::text = '' OR name ILIKE $1 ESCAPE '\' OR "vrchatUsername" ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\' OR slug ILIKE $1 ESCAPE '\')
 ORDER BY "createdAt" ASC
 LIMIT NULLIF($2::int, 0) OFFSET $3::int;
+
+-- Delete user by ID (hard delete; cascades via foreign keys).
+-- name: DeleteUserByID :execrows
+DELETE FROM "user" WHERE id = $1;
+
+-- Lightweight public user search for authenticated pickers (excludes email and siteRole).
+-- name: SearchPublicUsers :many
+SELECT id, name, image, slug, "vrchatUsername", "classTier"::text
+FROM "user"
+WHERE ($1::text = '' OR name ILIKE $1 ESCAPE '\' OR "vrchatUsername" ILIKE $1 ESCAPE '\' OR slug ILIKE $1 ESCAPE '\')
+ORDER BY "createdAt" ASC
+LIMIT $2::int;
+
+-- Check whether a user holds any org admin, org event admin, team admin, or explicit event admin role.
+-- name: HasAnyManagementRole :one
+SELECT (
+  EXISTS (
+    SELECT 1 FROM "member"
+    WHERE "userId" = $1
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin',
+        'eventadmin', 'event_admin', 'eventadministrator'
+      )
+  )
+  OR EXISTS (
+    SELECT 1 FROM "teamMember"
+    WHERE "userId" = $1
+      AND LOWER(TRIM(COALESCE(role, ''))) IN (
+        'administrator', 'organizationadministrator', 'organization_administrator',
+        'org_admin', 'orgadmin', 'owner', 'admin'
+      )
+  )
+  OR EXISTS (
+    SELECT 1 FROM "event_admin"
+    WHERE "userId" = $1
+  )
+)::boolean;
+
+
+

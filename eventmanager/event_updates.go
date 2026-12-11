@@ -26,6 +26,7 @@ type UpdateEventRequest struct {
 	ID                              string          `json:"id"`
 	Name                            *string         `json:"name,omitempty"`
 	Description                     OptString       `json:"description,omitempty"`
+	BannerURL                       OptString       `json:"bannerUrl,omitempty"`
 	Tag                             *string         `json:"tag,omitempty"`
 	ScoringRulesMode                *string         `json:"scoringRulesMode,omitempty"`
 	CustomScoringTables             json.RawMessage `json:"customScoringTables,omitempty"`
@@ -33,6 +34,8 @@ type UpdateEventRequest struct {
 	ScheduledAt                     OptString       `json:"scheduledAt,omitempty"`
 	ParticipantLimit                OptInt          `json:"participantLimit,omitempty"`
 	MaxConcurrentRaceParticipations OptInt          `json:"maxConcurrentRaceParticipations,omitempty"`
+	MaxPrimaryRosterSize            OptInt          `json:"maxPrimaryRosterSize,omitempty"`
+	MaxBackupRosterSize             OptInt          `json:"maxBackupRosterSize,omitempty"`
 }
 
 // jsonEqual reports whether two JSON documents are semantically equal.
@@ -86,26 +89,38 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 		}
 	}
 
-	if isGranular {
+	if isGranular && !existing.IsTeamEvent {
 		if participantLimit != nil {
-			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "Granular events cannot have an event-level participant limit"}
+			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "Granular events cannot have an event-level participant limit unless it is a team event"}
 		}
-	} else {
+	} else if !isGranular {
 		if maxConcurrent != nil {
 			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "Regular events cannot have a maxConcurrentRaceParticipations limit"}
 		}
 	}
 
 	// Capacity checks before reducing a limit.
-	if !isGranular && participantLimit != nil {
-		currentCount64, err := q().GetEventMemberCount(ctx, p.ID)
-		if err != nil {
-			return nil, err
-		}
-		if err := AssertLimitCanBeReduced(int(currentCount64), *participantLimit,
-			CodeParticipantLimitBelowEnrollment,
-			"Participant limit cannot be lower than the current enrollment"); err != nil {
-			return nil, err
+	if participantLimit != nil && (!isGranular || existing.IsTeamEvent) {
+		if existing.IsTeamEvent {
+			teamCount64, err := q().CountEventTeams(ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := AssertLimitCanBeReduced(int(teamCount64), *participantLimit,
+				CodeParticipantLimitBelowEnrollment,
+				"Team limit cannot be lower than the current number of registered teams"); err != nil {
+				return nil, err
+			}
+		} else {
+			currentCount64, err := q().GetEventMemberCount(ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := AssertLimitCanBeReduced(int(currentCount64), *participantLimit,
+				CodeParticipantLimitBelowEnrollment,
+				"Participant limit cannot be lower than the current enrollment"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if isGranular && maxConcurrent != nil {
@@ -117,6 +132,67 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 			CodeParticipantLimitBelowEnrollment,
 			"Max races limit cannot be lower than any member's current race enrollment count"); err != nil {
 			return nil, err
+		}
+	}
+
+	var maxPrimaryRoster, maxBackupRoster *int
+	var clearMaxPrimary, clearMaxBackup bool
+	if existing.IsTeamEvent {
+		if p.MaxPrimaryRosterSize.Set {
+			if p.MaxPrimaryRosterSize.Value == nil {
+				clearMaxPrimary = true
+			} else {
+				if *p.MaxPrimaryRosterSize.Value < 1 {
+					return nil, &errs.Error{Code: errs.InvalidArgument, Message: "maxPrimaryRosterSize must be at least 1"}
+				}
+				maxEnrolled, err := q().GetMaxTeamRosterCountByRole(ctx, sqlc.GetMaxTeamRosterCountByRoleParams{
+					EventId:    p.ID,
+					RosterRole: sql.NullString{String: RosterRolePrimary, Valid: true},
+				})
+				if err != nil {
+					return nil, err
+				}
+				if err := AssertLimitCanBeReduced(int(maxEnrolled), *p.MaxPrimaryRosterSize.Value,
+					CodeParticipantLimitBelowEnrollment,
+					"Primary roster limit cannot be lower than a team's current primary roster size"); err != nil {
+					return nil, err
+				}
+				maxPrimaryRoster = p.MaxPrimaryRosterSize.Value
+			}
+		}
+		if p.MaxBackupRosterSize.Set {
+			if p.MaxBackupRosterSize.Value == nil {
+				clearMaxBackup = true
+			} else {
+				if *p.MaxBackupRosterSize.Value < 0 {
+					return nil, &errs.Error{Code: errs.InvalidArgument, Message: "maxBackupRosterSize must be 0 or greater"}
+				}
+				maxEnrolled, err := q().GetMaxTeamRosterCountByRole(ctx, sqlc.GetMaxTeamRosterCountByRoleParams{
+					EventId:    p.ID,
+					RosterRole: sql.NullString{String: RosterRoleBackup, Valid: true},
+				})
+				if err != nil {
+					return nil, err
+				}
+				if err := AssertLimitCanBeReduced(int(maxEnrolled), *p.MaxBackupRosterSize.Value,
+					CodeParticipantLimitBelowEnrollment,
+					"Backup roster limit cannot be lower than a team's current backup roster size"); err != nil {
+					return nil, err
+				}
+				maxBackupRoster = p.MaxBackupRosterSize.Value
+			}
+		}
+	}
+
+	prevMode := ""
+	if existing.ScoringRulesMode.Valid {
+		prevMode = existing.ScoringRulesMode.String
+	}
+	var prevCustom any
+	if len(existing.CustomScoringTables) > 0 {
+		var pv any
+		if err := json.Unmarshal(existing.CustomScoringTables, &pv); err == nil {
+			prevCustom = pv
 		}
 	}
 
@@ -153,7 +229,7 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 					if err := json.Unmarshal(p.CustomScoringTables, &v); err != nil {
 						return nil, &errs.Error{Code: errs.InvalidArgument, Message: "customScoringTables must be an object"}
 					}
-					if _, err := ValidateCustomScoringTables(v); err != nil {
+					if err := ValidateStandardCustomScoringTables(v); err != nil {
 						return nil, err
 					}
 					updatedCustomTables = p.CustomScoringTables
@@ -162,23 +238,32 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 				}
 			}
 			updatedScoringRulesMode = &mode
-			if !existing.ScoringRulesMode.Valid || existing.ScoringRulesMode.String != mode {
-				triggerRecomputation = true
-			}
 		}
 		if len(p.CustomScoringTables) > 0 && updatedCustomTables == nil && !clearCustomTables {
 			var v any
 			if err := json.Unmarshal(p.CustomScoringTables, &v); err != nil {
 				return nil, &errs.Error{Code: errs.InvalidArgument, Message: "customScoringTables must be an object"}
 			}
-			if _, err := ValidateCustomScoringTables(v); err != nil {
-				return nil, err
+			if prevMode == "CUSTOM" {
+				if _, err := ValidateCustomScoringTables(v); err != nil {
+					return nil, err
+				}
+			} else {
+				if err := ValidateStandardCustomScoringTables(v); err != nil {
+					return nil, err
+				}
 			}
 			updatedCustomTables = p.CustomScoringTables
 			clearCustomTables = false
-			if !jsonEqual(existing.CustomScoringTables, updatedCustomTables) {
-				triggerRecomputation = true
-			}
+		}
+		if updatedScoringRulesMode != nil && (!existing.ScoringRulesMode.Valid || existing.ScoringRulesMode.String != *updatedScoringRulesMode) {
+			triggerRecomputation = true
+		}
+		if updatedCustomTables != nil && !jsonEqual(existing.CustomScoringTables, updatedCustomTables) {
+			triggerRecomputation = true
+		}
+		if clearCustomTables && len(existing.CustomScoringTables) > 0 && string(existing.CustomScoringTables) != "null" {
+			triggerRecomputation = true
 		}
 	}
 
@@ -210,6 +295,11 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 	if p.Description.Set {
 		params.DescSet = true
 		params.DescVal = nullStringFromPtr(p.Description.Value)
+		hasUpdate = true
+	}
+	if p.BannerURL.Set {
+		params.BannerSet = true
+		params.BannerVal = nullStringFromPtr(p.BannerURL.Value)
 		hasUpdate = true
 	}
 	if updatedScoringRulesMode != nil {
@@ -257,6 +347,20 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 		params.McClear = true
 		hasUpdate = true
 	}
+	if maxPrimaryRoster != nil {
+		params.MprVal = sql.NullInt32{Int32: int32(*maxPrimaryRoster), Valid: true}
+		hasUpdate = true
+	} else if clearMaxPrimary {
+		params.MprClear = true
+		hasUpdate = true
+	}
+	if maxBackupRoster != nil {
+		params.MbrVal = sql.NullInt32{Int32: int32(*maxBackupRoster), Valid: true}
+		hasUpdate = true
+	} else if clearMaxBackup {
+		params.MbrClear = true
+		hasUpdate = true
+	}
 
 	if hasUpdate {
 		if err := q().UpdateEvent(ctx, params); err != nil {
@@ -265,10 +369,30 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 	}
 
 	if triggerRecomputation {
-		if err := recomputeEventPoints(ctx, p.ID); err != nil {
-			return nil, err
+		newMode := prevMode
+		if updatedScoringRulesMode != nil {
+			newMode = *updatedScoringRulesMode
 		}
-		if err := ApplyAutoDeferralsForEvent(ctx, p.ID, nil); err != nil {
+		var newCustom any = prevCustom
+		if clearCustomTables {
+			newCustom = nil
+		} else if updatedCustomTables != nil {
+			var nv any
+			if err := json.Unmarshal(updatedCustomTables, &nv); err == nil {
+				newCustom = nv
+			}
+		}
+
+		if IsAutoDeferEnabled(prevMode, prevCustom) && !IsAutoDeferEnabled(newMode, newCustom) {
+			if err := RevertAutoDeferralsOnDisable(ctx, p.ID, prevMode, prevCustom); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := ApplyAutoDeferralsForEvent(ctx, p.ID, nil); err != nil {
+				return nil, err
+			}
+		}
+		if err := recomputeEventPoints(ctx, p.ID); err != nil {
 			return nil, err
 		}
 	}

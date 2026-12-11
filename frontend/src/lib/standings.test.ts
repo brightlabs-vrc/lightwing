@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { inferFinishTimes, parseMarginToSeconds, parsePenaltyStatus, formatPenaltyStatus, computePenaltyResultDetails, computeRaceEffectiveResults, type DerivedRow, type EditedResult, EMPTY_EDIT } from "./standings";
+import { inferFinishTimes, parseMarginToSeconds, parsePenaltyStatus, formatPenaltyStatus, computePenaltyResultDetails, computeRaceEffectiveResults, editedToRaceResultInput, type DerivedRow, type EditedResult, EMPTY_EDIT } from "./standings";
 
 function makeMockRow(
   userId: string,
@@ -12,7 +12,14 @@ function makeMockRow(
     member: {
       userId,
       name: "User_" + userId,
+      slug: "",
+      image: "",
+      siteRole: "USER",
       classTier: null as unknown as string,
+      teamId: "",
+      teamName: "",
+      teamSlug: "",
+      rosterRole: "",
     },
     savedResult: undefined,
     edit: {
@@ -486,3 +493,44 @@ describe("parseMarginToSeconds (netkeiba scale)", () => {
     }
   });
 });
+
+describe("editedToRaceResultInput", () => {
+  test("sets clearStatus=true and clearPosition=true when fields are cleared", () => {
+    const payload = editedToRaceResultInput("user-1", {
+      ...EMPTY_EDIT,
+      position: "",
+      resultStatus: "",
+    });
+    expect(payload.position).toBeNull();
+    expect(payload.resultStatus).toBeNull();
+    expect(payload.clearPosition).toBe(true);
+    expect(payload.clearStatus).toBe(true);
+  });
+
+  test("sets clearStatus=true when clearing DEFERRED while keeping position", () => {
+    const payload = editedToRaceResultInput("user-1", {
+      ...EMPTY_EDIT,
+      position: "2",
+      points: "12",
+      resultStatus: "",
+    });
+    expect(payload.position).toBe(2);
+    expect(payload.resultStatus).toBeNull();
+    expect(payload.clearPosition).toBe(false);
+    expect(payload.clearStatus).toBe(true);
+  });
+
+  test("sets clearStatus=false and clearPosition=false when values are present", () => {
+    const payload = editedToRaceResultInput("user-1", {
+      ...EMPTY_EDIT,
+      position: "1",
+      points: "15",
+      resultStatus: "DEFERRED",
+    });
+    expect(payload.position).toBe(1);
+    expect(payload.resultStatus).toBe("DEFERRED");
+    expect(payload.clearPosition).toBe(false);
+    expect(payload.clearStatus).toBe(false);
+  });
+});
+

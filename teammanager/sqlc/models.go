@@ -59,6 +59,10 @@ type Event struct {
 	MaxConcurrentRaceParticipations sql.NullInt32
 	Tag                             string
 	DeletedAt                       sql.NullTime
+	BannerUrl                       sql.NullString
+	IsTeamEvent                     bool
+	MaxPrimaryRosterSize            sql.NullInt32
+	MaxBackupRosterSize             sql.NullInt32
 }
 
 type EventAdmin struct {
@@ -80,10 +84,14 @@ type EventLadderEntry struct {
 }
 
 type EventMember struct {
-	ID        string
-	EventId   string
-	UserId    string
-	CreatedAt time.Time
+	ID               string
+	EventId          string
+	UserId           string
+	CreatedAt        time.Time
+	TeamId           sql.NullString
+	RosterRole       sql.NullString
+	TeamNameSnapshot sql.NullString
+	TeamSlugSnapshot sql.NullString
 }
 
 type EventPointsEntry struct {
@@ -105,6 +113,15 @@ type EventSchedule struct {
 	CreatedAt time.Time
 }
 
+type EventTeam struct {
+	ID                 string
+	EventId            string
+	TeamId             string
+	RegisteredByUserId sql.NullString
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
 type Invitation struct {
 	ID             string
 	OrganizationId string
@@ -124,12 +141,21 @@ type Member struct {
 	CreatedAt      time.Time
 }
 
+type OrgClassTier struct {
+	ID              string
+	OrganizationId  string
+	UserId          string
+	ClassTier       interface{}
+	UpdatedByUserId sql.NullString
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type Organization struct {
 	ID                    string
 	Name                  string
 	Slug                  string
 	Logo                  sql.NullString
-	Description           sql.NullString
 	Metadata              pqtype.NullRawMessage
 	CreatedAt             time.Time
 	UpdatedAt             sql.NullTime
@@ -142,24 +168,44 @@ type Organization struct {
 	DiscordInvite         sql.NullString
 	VrchatGroupId         sql.NullString
 	SubmittedByUserId     sql.NullString
+	Description           sql.NullString
+}
+
+type OrganizationNewsletter struct {
+	ID             string
+	OrganizationId sql.NullString
+	AuthorId       string
+	Title          string
+	Slug           string
+	Summary        sql.NullString
+	ThumbnailUrl   sql.NullString
+	Content        string
+	Status         string
+	PublishedAt    sql.NullTime
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	TeamId         sql.NullString
+	EditedAt       sql.NullTime
+	EditedByUserId sql.NullString
 }
 
 type RaceEvent struct {
-	ID               string
-	EventId          string
-	Name             string
-	Sequence         int32
-	DistanceMeters   int32
-	TrackType        string
-	Location         string
-	ScoringType      sql.NullInt16
-	ClassRestriction interface{}
-	StartsAt         sql.NullTime
-	EndsAt           sql.NullTime
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	Grade            sql.NullString
-	ParticipantLimit sql.NullInt32
+	ID                string
+	EventId           string
+	Name              string
+	Sequence          int32
+	DistanceMeters    int32
+	TrackType         string
+	Location          string
+	ScoringType       sql.NullInt16
+	ClassRestriction  interface{}
+	StartsAt          sql.NullTime
+	EndsAt            sql.NullTime
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Grade             sql.NullString
+	ParticipantLimit  sql.NullInt32
+	MaxMembersPerTeam sql.NullInt32
 }
 
 type RaceEventMember struct {
@@ -183,6 +229,10 @@ type RaceResult struct {
 	PassingOrder sql.NullString
 	Final3F      sql.NullString
 	ResultStatus sql.NullString
+	RatingBefore sql.NullInt32
+	RatingAfter  sql.NullInt32
+	RatingDelta  sql.NullInt32
+	RdAfter      sql.NullInt32
 }
 
 type ScoreCalcState struct {
@@ -223,13 +273,13 @@ type Team struct {
 	Name              string
 	Slug              string
 	Logo              sql.NullString
-	Description       sql.NullString
 	Status            string
 	SubmittedByUserId sql.NullString
 	ReviewedByUserId  sql.NullString
 	ReviewedAt        sql.NullTime
 	CreatedAt         time.Time
 	UpdatedAt         sql.NullTime
+	Description       sql.NullString
 }
 
 type TeamMember struct {
@@ -261,6 +311,19 @@ type User struct {
 	SiteRole       interface{}
 	VrchatUsername sql.NullString
 	Slug           sql.NullString
+}
+
+type UserRatingSnapshot struct {
+	UserId            string
+	Year              int32
+	Rating            int32
+	RatingDeviation   int32
+	RatingVolatility  float64
+	PeakRating        int32
+	SeasonRatingDelta int32
+	RatedRaces        int32
+	IsProvisional     bool
+	UpdatedAt         time.Time
 }
 
 type Verification struct {
