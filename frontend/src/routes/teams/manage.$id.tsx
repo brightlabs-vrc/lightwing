@@ -103,6 +103,7 @@ function ManageOrgPage() {
   const isOrg = team
     ? (team.isOrganization ?? (!team.primaryOrganizationId || team.primaryOrganizationId === team.id))
     : true
+  const canAccessNewsletters = isOrg || team?.status === 'APPROVED'
 
   const [approvedOrgs, setApprovedOrgs] = useState<teammanager.LinkedOrganization[]>([])
   const [loading, setLoading] = useState(true)
@@ -308,10 +309,12 @@ function ManageOrgPage() {
   }, [isOrg, team?.id, authHeader])
 
   useEffect(() => {
-    if (!isOrg && activeTab !== 'overview') {
+    if (!isOrg && (activeTab === 'events' || activeTab === 'approvals')) {
+      setActiveTab('overview')
+    } else if (activeTab === 'newsletters' && !canAccessNewsletters) {
       setActiveTab('overview')
     }
-  }, [isOrg, activeTab])
+  }, [isOrg, canAccessNewsletters, activeTab])
 
   useEffect(() => {
     if (activeTab === 'overview') {
@@ -996,7 +999,7 @@ function ManageOrgPage() {
                     </button>
                   </>
                 )}
-                {(isOrg || team?.status === 'APPROVED') && (
+                {canAccessNewsletters && (
                   <button
                     type="button"
                     onClick={() => setActiveTab('newsletters')}
@@ -1565,8 +1568,8 @@ function ManageOrgPage() {
               )}
 
               {/* TAB 4: NEWSLETTERS */}
-              {activeTab === 'newsletters' && (isOrg || team.status === 'APPROVED') && (
-                <OrgNewslettersTab organizationId={team.id} organization={team} />
+              {activeTab === 'newsletters' && canAccessNewsletters && (
+                <OrgNewslettersTab key={team.id} organizationId={team.id} organization={team} />
               )}
             </>
           ) : null}
