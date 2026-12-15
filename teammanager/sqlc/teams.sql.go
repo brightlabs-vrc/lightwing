@@ -55,7 +55,7 @@ func (q *Queries) BatchCountMembersAndAdmins(ctx context.Context, arg BatchCount
 }
 
 const checkTeamOrgLink = `-- name: CheckTeamOrgLink :one
-SELECT "isPrimary" FROM "teamOrganization"
+SELECT "isPrimary", status FROM "teamOrganization"
 WHERE "teamId" = $1 AND "organizationId" = $2
 `
 
@@ -64,11 +64,16 @@ type CheckTeamOrgLinkParams struct {
 	OrganizationId string
 }
 
-func (q *Queries) CheckTeamOrgLink(ctx context.Context, arg CheckTeamOrgLinkParams) (bool, error) {
+type CheckTeamOrgLinkRow struct {
+	IsPrimary bool
+	Status    string
+}
+
+func (q *Queries) CheckTeamOrgLink(ctx context.Context, arg CheckTeamOrgLinkParams) (CheckTeamOrgLinkRow, error) {
 	row := q.db.QueryRowContext(ctx, checkTeamOrgLink, arg.TeamId, arg.OrganizationId)
-	var isPrimary bool
-	err := row.Scan(&isPrimary)
-	return isPrimary, err
+	var i CheckTeamOrgLinkRow
+	err := row.Scan(&i.IsPrimary, &i.Status)
+	return i, err
 }
 
 const countAdmins = `-- name: CountAdmins :one
@@ -787,20 +792,76 @@ func (q *Queries) InsertTeamMemberRow(ctx context.Context, arg InsertTeamMemberR
 }
 
 const insertTeamOrganization = `-- name: InsertTeamOrganization :exec
-
-INSERT INTO "teamOrganization" ("teamId", "organizationId", "isPrimary", "createdAt")
-VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+INSERT INTO "teamOrganization" ("teamId", "organizationId", "isPrimary", "status", "submittedByUserId", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 `
 
 type InsertTeamOrganizationParams struct {
-	TeamId         string
-	OrganizationId string
-	IsPrimary      bool
+	TeamId            string
+	OrganizationId    string
+	IsPrimary         bool
+	Status            string
+	SubmittedByUserId sql.NullString
 }
 
 // teamOrganization queries
 func (q *Queries) InsertTeamOrganization(ctx context.Context, arg InsertTeamOrganizationParams) error {
-	_, err := q.db.ExecContext(ctx, insertTeamOrganization, arg.TeamId, arg.OrganizationId, arg.IsPrimary)
+	_, err := q.db.ExecContext(ctx, insertTeamOrganization,
+		arg.TeamId,
+		arg.OrganizationId,
+		arg.IsPrimary,
+		arg.Status,
+		arg.SubmittedByUserId,
+	)
+	return err
+}
+
+const updateTeamOrgStatus = `-- name: UpdateTeamOrgStatus :exec
+UPDATE "teamOrganization"
+SET status = $1,
+    "reviewedByUserId" = $2,
+    "reviewedAt" = $3,
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE "teamId" = $4 AND "organizationId" = $5
+`
+
+type UpdateTeamOrgStatusParams struct {
+	Status           string
+	ReviewedByUserId sql.NullString
+	ReviewedAt       sql.NullTime
+	TeamId           string
+	OrganizationId   string
+}
+
+func (q *Queries) UpdateTeamOrgStatus(ctx context.Context, arg UpdateTeamOrgStatusParams) error {
+	_, err := q.db.ExecContext(ctx, updateTeamOrgStatus,
+		arg.Status,
+		arg.ReviewedByUserId,
+		arg.ReviewedAt,
+		arg.TeamId,
+		arg.OrganizationId,
+	)
+	return err
+}
+
+const reopenTeamOrgApplication = `-- name: ReopenTeamOrgApplication :exec
+UPDATE "teamOrganization"
+SET status = 'PENDING',
+    "submittedByUserId" = $1,
+    "reviewedByUserId" = NULL,
+    "reviewedAt" = NULL,
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE "teamId" = $2 AND "organizationId" = $3
+`
+
+type ReopenTeamOrgApplicationParams struct {
+	SubmittedByUserId sql.NullString
+	TeamId            string
+	OrganizationId    string
+}
+
+func (q *Queries) ReopenTeamOrgApplication(ctx context.Context, arg ReopenTeamOrgApplicationParams) error {
+	_, err := q.db.ExecContext(ctx, reopenTeamOrgApplication, arg.SubmittedByUserId, arg.TeamId, arg.OrganizationId)
 	return err
 }
 
@@ -901,7 +962,7 @@ const listOrgsForTeam = `-- name: ListOrgsForTeam :many
 SELECT o.id, o.name, o.slug, o.logo, o.description, o."orgType", o.status, tor."isPrimary"
 FROM "organization" o
 JOIN "teamOrganization" tor ON o.id = tor."organizationId"
-WHERE tor."teamId" = $1
+WHERE tor."teamId" = $1 AND tor.status = 'APPROVED'
 ORDER BY tor."isPrimary" DESC, o.name ASC
 `
 
@@ -948,11 +1009,132 @@ func (q *Queries) ListOrgsForTeam(ctx context.Context, teamid string) ([]ListOrg
 	return items, nil
 }
 
+const listPendingOrgsForTeam = `-- name: ListPendingOrgsForTeam :many
+SELECT o.id, o.name, o.slug, o.logo, o.description, o."orgType", o.status, tor."isPrimary"
+FROM "organization" o
+JOIN "teamOrganization" tor ON o.id = tor."organizationId"
+WHERE tor."teamId" = $1 AND tor.status = 'PENDING'
+ORDER BY o.name ASC
+`
+
+type ListPendingOrgsForTeamRow struct {
+	ID          string
+	Name        string
+	Slug        string
+	Logo        sql.NullString
+	Description sql.NullString
+	OrgType     sql.NullString
+	Status      sql.NullString
+	IsPrimary   bool
+}
+
+func (q *Queries) ListPendingOrgsForTeam(ctx context.Context, teamid string) ([]ListPendingOrgsForTeamRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingOrgsForTeam, teamid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingOrgsForTeamRow
+	for rows.Next() {
+		var i ListPendingOrgsForTeamRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Logo,
+			&i.Description,
+			&i.OrgType,
+			&i.Status,
+			&i.IsPrimary,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingTeamOrgLinks = `-- name: ListPendingTeamOrgLinks :many
+SELECT tor."teamId", tor."organizationId", tor."isPrimary", tor.status, tor."submittedByUserId", tor."createdAt", tor."updatedAt",
+       t.name AS team_name, t.slug AS team_slug, t.logo AS team_logo, t.status AS team_status,
+       o.name AS org_name, o.slug AS org_slug, o.logo AS org_logo, o."orgType" AS org_type, o.status AS org_status
+FROM "teamOrganization" tor
+JOIN "team" t ON t.id = tor."teamId"
+JOIN "organization" o ON o.id = tor."organizationId"
+WHERE tor.status = 'PENDING' AND tor."isPrimary" = false
+ORDER BY tor."createdAt" ASC
+`
+
+type ListPendingTeamOrgLinksRow struct {
+	TeamId            string
+	OrganizationId    string
+	IsPrimary         bool
+	Status            string
+	SubmittedByUserId sql.NullString
+	CreatedAt         time.Time
+	UpdatedAt         sql.NullTime
+	TeamName          string
+	TeamSlug          string
+	TeamLogo          sql.NullString
+	TeamStatus        string
+	OrgName           string
+	OrgSlug           string
+	OrgLogo           sql.NullString
+	OrgType           sql.NullString
+	OrgStatus         sql.NullString
+}
+
+func (q *Queries) ListPendingTeamOrgLinks(ctx context.Context) ([]ListPendingTeamOrgLinksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingTeamOrgLinks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingTeamOrgLinksRow
+	for rows.Next() {
+		var i ListPendingTeamOrgLinksRow
+		if err := rows.Scan(
+			&i.TeamId,
+			&i.OrganizationId,
+			&i.IsPrimary,
+			&i.Status,
+			&i.SubmittedByUserId,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TeamName,
+			&i.TeamSlug,
+			&i.TeamLogo,
+			&i.TeamStatus,
+			&i.OrgName,
+			&i.OrgSlug,
+			&i.OrgLogo,
+			&i.OrgType,
+			&i.OrgStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrgsForTeamsBatch = `-- name: ListOrgsForTeamsBatch :many
 SELECT tor."teamId", o.id, o.name, o.slug, o.logo, o.description, o."orgType", o.status, tor."isPrimary"
 FROM "organization" o
 JOIN "teamOrganization" tor ON o.id = tor."organizationId"
-WHERE tor."teamId" = ANY($1::text[])
+WHERE tor."teamId" = ANY($1::text[]) AND tor.status = 'APPROVED'
 ORDER BY tor."isPrimary" DESC, o.name ASC
 `
 
@@ -1420,7 +1602,7 @@ const listTeamsForOrg = `-- name: ListTeamsForOrg :many
 SELECT t.id, t.name, t.slug, t.logo, t.description, t.status, tor."isPrimary"
 FROM "team" t
 JOIN "teamOrganization" tor ON t.id = tor."teamId"
-WHERE tor."organizationId" = $1
+WHERE tor."organizationId" = $1 AND tor.status = 'APPROVED'
 ORDER BY t.name ASC
 `
 

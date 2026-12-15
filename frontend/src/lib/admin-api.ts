@@ -2078,15 +2078,17 @@ export async function listAdminApplications(
 
 export async function reviewAdminApplication(
   id: string,
-  type: 'ORGANIZATION' | 'TEAM',
+  type: 'ORGANIZATION' | 'TEAM' | 'TEAM_ORG',
   action: 'APPROVE' | 'REJECT',
   authorization: string,
+  organizationId?: string,
 ): Promise<void> {
   if (!MOCK_MODE) {
     await appClient.teammanager.ReviewApplication({
       id,
       type,
       action,
+      organizationId: organizationId ?? '',
     })
     return
   }
@@ -2096,8 +2098,25 @@ export async function reviewAdminApplication(
     if (app) {
       app.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED'
     }
+  } else if (type === 'TEAM_ORG') {
+    const app = mockTeamApplications.find(
+      (a) => a.id === id && a.applicationType === 'ORG_AFFILIATION' && a.targetOrganization?.id === organizationId,
+    )
+    if (app) {
+      app.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED'
+      if (action === 'APPROVE' && organizationId) {
+        const team = mockTeamsList.find((t) => t.id === id)
+        if (team && app.targetOrganization) {
+          const orgs = (team as any).organizations || []
+          if (!orgs.some((o: any) => o.id === organizationId)) {
+            orgs.push({ ...app.targetOrganization, status: 'APPROVED', isPrimary: false })
+          }
+          ;(team as any).organizations = orgs
+        }
+      }
+    }
   } else {
-    const app = mockTeamApplications.find((a) => a.id === id)
+    const app = mockTeamApplications.find((a) => a.id === id && a.applicationType !== 'ORG_AFFILIATION')
     if (app) {
       app.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED'
       if (action === 'APPROVE') {
@@ -2109,6 +2128,7 @@ export async function reviewAdminApplication(
           status: 'APPROVED',
           primaryOrganizationId: app.primaryOrganization.id,
           organizations: [app.primaryOrganization, ...app.secondaryOrganizations],
+          pendingOrganizations: [],
           stats: { rankingAverage: null, pointsAverage: null, seasonRank: null, averagePointsPerEvent: null },
           administratorSlotsRemaining: 3,
           members: app.members as any,

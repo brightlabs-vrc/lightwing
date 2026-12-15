@@ -104,6 +104,8 @@ function ManageOrgPage() {
     ? (team.isOrganization ?? (!team.primaryOrganizationId || team.primaryOrganizationId === team.id))
     : true
   const canAccessNewsletters = isOrg || team?.status === 'APPROVED'
+  const isStaff =
+    session?.user.siteRole === 'SITE_ADMIN' || session?.user.siteRole === 'EVENT_ADMIN'
 
   const [approvedOrgs, setApprovedOrgs] = useState<teammanager.LinkedOrganization[]>([])
   const [loading, setLoading] = useState(true)
@@ -272,7 +274,13 @@ function ManageOrgPage() {
     setLoadingApplications(true)
     try {
       const res = await listAdminApplications(authHeader)
-      setApplications((res.teams || []).filter((app) => app.primaryOrganization.id === resolvedEntityId))
+      setApplications(
+        (res.teams || []).filter((app) =>
+          app.applicationType === 'ORG_AFFILIATION'
+            ? app.targetOrganization?.id === resolvedEntityId
+            : app.primaryOrganization.id === resolvedEntityId,
+        ),
+      )
     } catch (cause) {
       console.error('Failed to load applications', cause)
     } finally {
@@ -598,12 +606,20 @@ function ManageOrgPage() {
     }
   }
 
-  async function handleReviewApplication(appId: string, action: 'APPROVE' | 'REJECT') {
+  async function handleReviewApplication(
+    appId: string,
+    action: 'APPROVE' | 'REJECT',
+    targetOrgId?: string,
+  ) {
     if (!authHeader) return
 
     try {
-      await reviewAdminApplication(appId, 'TEAM', action, authHeader)
-      toast({ tone: 'green', title: `Team application ${action.toLowerCase()}d.` })
+      const reviewType = targetOrgId ? 'TEAM_ORG' : 'TEAM'
+      await reviewAdminApplication(appId, reviewType, action, authHeader, targetOrgId)
+      toast({
+        tone: 'green',
+        title: `${targetOrgId ? 'Organization affiliation' : 'Team application'} ${action.toLowerCase()}d.`,
+      })
       void fetchApplications()
       if (action === 'APPROVE') {
         void loadTeamData()
@@ -1107,17 +1123,19 @@ function ManageOrgPage() {
                       <PixelStack gap={4}>
                         <PixelStack direction="row" align="center" justify="between">
                           <PixelSectionHeader title="LINKED ORGANIZATIONS" size="sm" />
-                          <PixelButton
-                            variant="ghost"
-                            tone="purple"
-                            size="sm"
-                            onClick={() => {
-                              setLinkError(null)
-                              setIsLinkOrgModalOpen(true)
-                            }}
-                          >
-                            + LINK ORG
-                          </PixelButton>
+                          {isStaff && (
+                            <PixelButton
+                              variant="ghost"
+                              tone="purple"
+                              size="sm"
+                              onClick={() => {
+                                setLinkError(null)
+                                setIsLinkOrgModalOpen(true)
+                              }}
+                            >
+                              + LINK ORG
+                            </PixelButton>
+                          )}
                         </PixelStack>
 
                         <div className="flex flex-col gap-2">
@@ -1150,7 +1168,24 @@ function ManageOrgPage() {
                                 )}
                               </div>
                             ))}
-                          {(team.organizations || []).filter((org) => org.id !== team.id).length === 0 && (
+                          {(team.pendingOrganizations || []).map((org) => (
+                            <div
+                              key={`pending-${org.id}`}
+                              className="flex justify-between items-center p-3 rounded bg-retro-bg/60 border border-dashed border-retro-border"
+                            >
+                              <div className="flex flex-col min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-pixel text-xs text-retro-text font-bold truncate">
+                                    {org.name}
+                                  </span>
+                                  <PixelBadge tone="cyan">PENDING</PixelBadge>
+                                </div>
+                                <span className="text-xs font-sans text-retro-muted">@{org.slug}</span>
+                              </div>
+                            </div>
+                          ))}
+                          {(team.organizations || []).filter((org) => org.id !== team.id).length === 0 &&
+                            (team.pendingOrganizations || []).length === 0 && (
                             <span className="font-pixel text-xs text-retro-muted">
                               NO EXTERNAL PARENT ORGANIZATIONS LINKED.
                             </span>
@@ -1163,6 +1198,7 @@ function ManageOrgPage() {
                           size="sm"
                           onClick={() => {
                             setApplyError(null)
+                            setApplyTargetOrgId('')
                             setIsApplyOrgModalOpen(true)
                           }}
                         >
@@ -1522,17 +1558,27 @@ function ManageOrgPage() {
                       <PixelSkeletonList count={2} />
                     ) : applications.length > 0 ? (
                       <div className="space-y-4">
-                        {applications.map((app) => (
+                        {applications.map((app) => {
+                          const isAffiliation = app.applicationType === 'ORG_AFFILIATION' && !!app.targetOrganization?.id
+                          const targetOrgId = isAffiliation ? app.targetOrganization?.id : undefined
+                          const rowKey = `${app.id}:${targetOrgId ?? 'primary'}`
+                          return (
                           <div
-                            key={app.id}
+                            key={rowKey}
                             className="p-4 bg-retro-bg border-2 border-retro-border rounded flex flex-col md:flex-row justify-between items-start md:items-center gap-4"
                           >
                             <PixelStack gap={1} className="flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="font-pixel text-sm font-bold text-retro-text">{app.name}</span>
+                                <PixelBadge tone={isAffiliation ? 'cyan' : 'purple'}>
+                                  {isAffiliation ? 'ORG AFFILIATION' : 'NEW TEAM'}
+                                </PixelBadge>
                                 <span className="font-sans text-xs text-retro-muted">@{app.slug}</span>
                               </div>
                               <span className="font-sans text-xs text-retro-muted">
+                                {isAffiliation && app.primaryOrganization?.name
+                                  ? `Primary Org: ${app.primaryOrganization.name} | `
+                                  : ''}
                                 Submitted by User ID: {app.submittedByUserId} | Members: {app.members?.length || 0}
                               </span>
                             </PixelStack>
@@ -1542,7 +1588,7 @@ function ManageOrgPage() {
                                 variant="solid"
                                 tone="green"
                                 size="sm"
-                                onClick={() => handleReviewApplication(app.id, 'APPROVE')}
+                                onClick={() => handleReviewApplication(app.id, 'APPROVE', targetOrgId)}
                               >
                                 APPROVE
                               </PixelButton>
@@ -1550,13 +1596,13 @@ function ManageOrgPage() {
                                 variant="ghost"
                                 tone="red"
                                 size="sm"
-                                onClick={() => handleReviewApplication(app.id, 'REJECT')}
+                                onClick={() => handleReviewApplication(app.id, 'REJECT', targetOrgId)}
                               >
                                 REJECT
                               </PixelButton>
                             </PixelStack>
                           </div>
-                        ))}
+                        )})}
                       </div>
                     ) : (
                       <span className="font-pixel text-xs text-retro-muted">
@@ -1848,6 +1894,10 @@ function ManageOrgPage() {
               <form onSubmit={handleApplyToOrg} className="space-y-4">
                 {applyError && <PixelAlert tone="red" message={applyError} />}
 
+                <p className="text-xs font-sans text-retro-muted">
+                  Applying requests secondary affiliation with the target organization. Your team&apos;s primary organization and approval status will remain unchanged.
+                </p>
+
                 <div>
                   <label className="block font-pixel text-xs text-retro-text mb-1">
                     TARGET ORGANIZATION
@@ -1859,11 +1909,17 @@ function ManageOrgPage() {
                     required
                   >
                     <option value="">-- Choose Target Organization --</option>
-                    {approvedOrgs.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name} (@{o.slug})
-                      </option>
-                    ))}
+                    {approvedOrgs
+                      .filter(
+                        (o) =>
+                          !(team?.organizations || []).some((linked) => linked.id === o.id) &&
+                          !(team?.pendingOrganizations || []).some((pending) => pending.id === o.id),
+                      )
+                      .map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name} (@{o.slug})
+                        </option>
+                      ))}
                   </select>
                 </div>
 
@@ -1879,8 +1935,8 @@ function ManageOrgPage() {
             </PixelModal>
           )}
 
-          {/* LINK SECONDARY ORG MODAL */}
-          {isLinkOrgModalOpen && (
+          {/* LINK SECONDARY ORG MODAL (STAFF ONLY) */}
+          {isStaff && isLinkOrgModalOpen && (
             <PixelModal
               open={isLinkOrgModalOpen}
               onClose={() => setIsLinkOrgModalOpen(false)}

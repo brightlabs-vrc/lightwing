@@ -291,10 +291,15 @@ type TeamMember struct {
 }
 
 type TeamOrganization struct {
-	TeamId         string
-	OrganizationId string
-	IsPrimary      bool
-	CreatedAt      time.Time
+	TeamId            string
+	OrganizationId    string
+	IsPrimary         bool
+	CreatedAt         time.Time
+	Status            string
+	SubmittedByUserId sql.NullString
+	ReviewedByUserId  sql.NullString
+	ReviewedAt        sql.NullTime
+	UpdatedAt         sql.NullTime
 }
 
 type User struct {

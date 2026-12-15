@@ -347,18 +347,32 @@ function NewTeamWizardPage() {
                       <label className="block font-pixel text-xs text-retro-text mb-1">
                         TARGET ORGANIZATION <span className="text-red-500">*</span>
                       </label>
-                      <select
-                        value={primaryOrgId}
-                        onChange={(e) => setPrimaryOrgId(e.target.value)}
-                        className="w-full px-3 py-2 bg-retro-bg border-2 border-retro-border rounded font-sans text-sm text-retro-text focus:border-retro-primary focus:outline-none"
-                      >
-                        <option value="">-- Select Target Organization --</option>
-                        {approvedOrgs.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.name} ({o.slug})
-                          </option>
-                        ))}
-                      </select>
+                      {(() => {
+                        const selectedTeam = userTeams.find((t) => t.id === selectedExistingTeamId)
+                        const linkedOrgIds = new Set((selectedTeam?.organizations ?? []).map((o) => o.id))
+                        const availableOrgs = approvedOrgs.filter((o) => !linkedOrgIds.has(o.id))
+                        return (
+                          <>
+                            <select
+                              value={primaryOrgId}
+                              onChange={(e) => setPrimaryOrgId(e.target.value)}
+                              className="w-full px-3 py-2 bg-retro-bg border-2 border-retro-border rounded font-sans text-sm text-retro-text focus:border-retro-primary focus:outline-none"
+                            >
+                              <option value="">-- Select Target Organization --</option>
+                              {availableOrgs.map((o) => (
+                                <option key={o.id} value={o.id}>
+                                  {o.name} ({o.slug})
+                                </option>
+                              ))}
+                            </select>
+                            {selectedTeam?.primaryOrganizationId && (
+                              <p className="mt-1.5 text-xs font-sans text-retro-muted">
+                                Submitting this application requests secondary affiliation with the selected organization. Your team&apos;s primary organization will not change.
+                              </p>
+                            )}
+                          </>
+                        )
+                      })()}
                     </div>
                   </PixelStack>
 

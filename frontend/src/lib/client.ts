@@ -2361,7 +2361,7 @@ export namespace teammanager {
     export interface ReviewApplicationRequest {
         id: string
         /**
-         * "ORGANIZATION" | "TEAM"
+         * "ORGANIZATION" | "TEAM" | "TEAM_ORG"
          */
         type: string
 
@@ -2369,6 +2369,8 @@ export namespace teammanager {
          * "APPROVE" | "REJECT"
          */
         action: string
+
+        organizationId?: string
     }
 
     export interface SubmitOrgApplicationRequest {
@@ -2401,6 +2403,7 @@ export namespace teammanager {
         description: string
         status: string
         organizations: LinkedOrganization[]
+        pendingOrganizations?: LinkedOrganization[]
         teams: LinkedTeam[]
         primaryOrganizationId: string
         isOrganization: boolean
@@ -2415,10 +2418,16 @@ export namespace teammanager {
         slug: string
         logo: string
         status: string
+        /**
+         * "NEW_TEAM" | "ORG_AFFILIATION"
+         */
+        applicationType?: string
+
         submittedByUserId: string
         createdAt: string
         updatedAt: string
         primaryOrganization: LinkedOrganization
+        targetOrganization?: LinkedOrganization
         secondaryOrganizations: LinkedOrganization[]
         members: TeamMemberSummary[]
     }

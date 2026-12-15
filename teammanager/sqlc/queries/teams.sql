@@ -117,8 +117,25 @@ ORDER BY "createdAt" ASC;
 -- teamOrganization queries
 
 -- name: InsertTeamOrganization :exec
-INSERT INTO "teamOrganization" ("teamId", "organizationId", "isPrimary", "createdAt")
-VALUES ($1, $2, $3, CURRENT_TIMESTAMP);
+INSERT INTO "teamOrganization" ("teamId", "organizationId", "isPrimary", "status", "submittedByUserId", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+
+-- name: UpdateTeamOrgStatus :exec
+UPDATE "teamOrganization"
+SET status = sqlc.arg('status'),
+    "reviewedByUserId" = sqlc.arg('reviewedByUserId'),
+    "reviewedAt" = sqlc.arg('reviewedAt'),
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE "teamId" = sqlc.arg('teamId') AND "organizationId" = sqlc.arg('organizationId');
+
+-- name: ReopenTeamOrgApplication :exec
+UPDATE "teamOrganization"
+SET status = 'PENDING',
+    "submittedByUserId" = sqlc.arg('submittedByUserId'),
+    "reviewedByUserId" = NULL,
+    "reviewedAt" = NULL,
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE "teamId" = sqlc.arg('teamId') AND "organizationId" = sqlc.arg('organizationId');
 
 -- name: DeleteTeamOrganization :exec
 DELETE FROM "teamOrganization"
@@ -181,26 +198,43 @@ WHERE tor."teamId" = $1 AND tor."isPrimary" = true;
 SELECT o.id, o.name, o.slug, o.logo, o.description, o."orgType", o.status, tor."isPrimary"
 FROM "organization" o
 JOIN "teamOrganization" tor ON o.id = tor."organizationId"
-WHERE tor."teamId" = $1
+WHERE tor."teamId" = $1 AND tor.status = 'APPROVED'
 ORDER BY tor."isPrimary" DESC, o.name ASC;
+
+-- name: ListPendingOrgsForTeam :many
+SELECT o.id, o.name, o.slug, o.logo, o.description, o."orgType", o.status, tor."isPrimary"
+FROM "organization" o
+JOIN "teamOrganization" tor ON o.id = tor."organizationId"
+WHERE tor."teamId" = $1 AND tor.status = 'PENDING'
+ORDER BY o.name ASC;
 
 -- name: ListOrgsForTeamsBatch :many
 SELECT tor."teamId", o.id, o.name, o.slug, o.logo, o.description, o."orgType", o.status, tor."isPrimary"
 FROM "organization" o
 JOIN "teamOrganization" tor ON o.id = tor."organizationId"
-WHERE tor."teamId" = ANY($1::text[])
+WHERE tor."teamId" = ANY($1::text[]) AND tor.status = 'APPROVED'
 ORDER BY tor."isPrimary" DESC, o.name ASC;
 
 -- name: ListTeamsForOrg :many
 SELECT t.id, t.name, t.slug, t.logo, t.description, t.status, tor."isPrimary"
 FROM "team" t
 JOIN "teamOrganization" tor ON t.id = tor."teamId"
-WHERE tor."organizationId" = $1
+WHERE tor."organizationId" = $1 AND tor.status = 'APPROVED'
 ORDER BY t.name ASC;
 
 -- name: CheckTeamOrgLink :one
-SELECT "isPrimary" FROM "teamOrganization"
+SELECT "isPrimary", status FROM "teamOrganization"
 WHERE "teamId" = $1 AND "organizationId" = $2;
+
+-- name: ListPendingTeamOrgLinks :many
+SELECT tor."teamId", tor."organizationId", tor."isPrimary", tor.status, tor."submittedByUserId", tor."createdAt", tor."updatedAt",
+       t.name AS team_name, t.slug AS team_slug, t.logo AS team_logo, t.status AS team_status,
+       o.name AS org_name, o.slug AS org_slug, o.logo AS org_logo, o."orgType" AS org_type, o.status AS org_status
+FROM "teamOrganization" tor
+JOIN "team" t ON t.id = tor."teamId"
+JOIN "organization" o ON o.id = tor."organizationId"
+WHERE tor.status = 'PENDING' AND tor."isPrimary" = false
+ORDER BY tor."createdAt" ASC;
 
 -- Member / Roster queries for Organization (`member` table)
 

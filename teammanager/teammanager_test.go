@@ -296,13 +296,22 @@ func Test_ApplicationsAndPrimarySecondaryLinking(t *testing.T) {
 			t.Fatalf("reviewApplication for team failed: %v", err)
 		}
 
-		// Link secondary org
-		linkedTeam, err := linkSecondaryOrganization(ctx, testActor(applicantUser, "USER"), &LinkSecondaryOrgRequest{
+		// Non-staff (even if admin on both orgs) cannot directly link secondary org
+		_, err = linkSecondaryOrganization(ctx, testActor(applicantUser, "USER"), &LinkSecondaryOrgRequest{
+			TeamID:         teamApp.ID,
+			OrganizationID: org2ID,
+		})
+		if err == nil || errs.Code(err) != errs.PermissionDenied {
+			t.Fatalf("expected PermissionDenied for non-staff linkSecondaryOrganization, got %v", err)
+		}
+
+		// Staff (EVENT_ADMIN) can directly link secondary org
+		linkedTeam, err := linkSecondaryOrganization(ctx, testActor(eventAdmin, "EVENT_ADMIN"), &LinkSecondaryOrgRequest{
 			TeamID:         teamApp.ID,
 			OrganizationID: org2ID,
 		})
 		if err != nil {
-			t.Fatalf("linkSecondaryOrganization failed: %v", err)
+			t.Fatalf("linkSecondaryOrganization for EVENT_ADMIN failed: %v", err)
 		}
 		if len(linkedTeam.Organizations) != 2 {
 			t.Errorf("linkedTeam.Organizations = %+v, want 2 orgs", linkedTeam.Organizations)
@@ -317,7 +326,7 @@ func Test_ApplicationsAndPrimarySecondaryLinking(t *testing.T) {
 			t.Fatal("expected error when unlinking primary org")
 		}
 
-		// Unlink secondary org succeeds
+		// Team/primary-org admin can still unlink secondary org
 		unlinkedTeam, err := unlinkSecondaryOrganization(ctx, testActor(applicantUser, "USER"), &UnlinkSecondaryOrgRequest{
 			TeamID:         teamApp.ID,
 			OrganizationID: org2ID,
@@ -327,6 +336,195 @@ func Test_ApplicationsAndPrimarySecondaryLinking(t *testing.T) {
 		}
 		if len(unlinkedTeam.Organizations) != 1 {
 			t.Errorf("unlinkedTeam.Organizations = %+v, want 1 org", unlinkedTeam.Organizations)
+		}
+
+		// Staff (SITE_ADMIN) can also directly link secondary org
+		linkedBySiteAdmin, err := linkSecondaryOrganization(ctx, testActor(siteAdmin, "SITE_ADMIN"), &LinkSecondaryOrgRequest{
+			TeamID:         teamApp.ID,
+			OrganizationID: org2ID,
+		})
+		if err != nil {
+			t.Fatalf("linkSecondaryOrganization for SITE_ADMIN failed: %v", err)
+		}
+		if len(linkedBySiteAdmin.Organizations) != 2 {
+			t.Errorf("linkedBySiteAdmin.Organizations = %+v, want 2 orgs", linkedBySiteAdmin.Organizations)
+		}
+	})
+
+	t.Run("Append-only existing team org applications preserve primary org and team status", func(t *testing.T) {
+		orgAAdmin := nextTeamID("org-a-admin")
+		orgBAdmin := nextTeamID("org-b-admin")
+		orgCAdmin := nextTeamID("org-c-admin")
+		teamAdmin := nextTeamID("team-admin-append")
+		insertTestUser(t, ctx, orgAAdmin, "Org A Admin", "USER")
+		insertTestUser(t, ctx, orgBAdmin, "Org B Admin", "USER")
+		insertTestUser(t, ctx, orgCAdmin, "Org C Admin", "USER")
+		insertTestUser(t, ctx, teamAdmin, "Team Admin", "USER")
+
+		orgAID := createOrgWithMembers(t, ctx, nextTeamID("org-a"), "Org Alpha", nextTeamID("org-alpha"), []memberSpec{
+			{userID: orgAAdmin, role: "administrator", name: "Org A Admin"},
+		})
+		orgBID := createOrgWithMembers(t, ctx, nextTeamID("org-b"), "Org Beta", nextTeamID("org-beta"), []memberSpec{
+			{userID: orgBAdmin, role: "administrator", name: "Org B Admin"},
+		})
+		orgCID := createOrgWithMembers(t, ctx, nextTeamID("org-c"), "Org Gamma", nextTeamID("org-gamma"), []memberSpec{
+			{userID: orgCAdmin, role: "administrator", name: "Org C Admin"},
+		})
+		_, _ = db.Exec(ctx, `UPDATE "organization" SET status = 'APPROVED' WHERE id IN ($1, $2, $3)`, orgAID, orgBID, orgCID)
+
+		// Create and approve team under Primary Org A
+		createdApp, err := submitTeamApplication(ctx, testActor(teamAdmin, "USER"), &SubmitTeamApplicationRequest{
+			Name:                  "Append Only Racers",
+			PrimaryOrganizationID: orgAID,
+		})
+		if err != nil {
+			t.Fatalf("submitTeamApplication new team failed: %v", err)
+		}
+		if err := reviewApplication(ctx, testActor(orgAAdmin, "USER"), &ReviewApplicationRequest{
+			ID:     createdApp.ID,
+			Type:   "TEAM",
+			Action: "APPROVE",
+		}); err != nil {
+			t.Fatalf("approve new team failed: %v", err)
+		}
+
+		// Existing approved team applies to Org B
+		affApp, err := submitTeamApplication(ctx, testActor(teamAdmin, "USER"), &SubmitTeamApplicationRequest{
+			TeamID:                sptr(createdApp.ID),
+			PrimaryOrganizationID: orgBID,
+		})
+		if err != nil {
+			t.Fatalf("append-only submitTeamApplication failed: %v", err)
+		}
+		if affApp.ApplicationType != "ORG_AFFILIATION" {
+			t.Errorf("ApplicationType = %q, want ORG_AFFILIATION", affApp.ApplicationType)
+		}
+		if affApp.PrimaryOrganization.ID != orgAID {
+			t.Errorf("PrimaryOrganization.ID = %q, want unchanged %q", affApp.PrimaryOrganization.ID, orgAID)
+		}
+		if affApp.TargetOrganization == nil || affApp.TargetOrganization.ID != orgBID {
+			t.Errorf("TargetOrganization = %+v, want %q", affApp.TargetOrganization, orgBID)
+		}
+
+		// Verify team remains APPROVED, primary org is unchanged, and Org B is pending (not yet approved)
+		loadedTeam, err := loadTeam(ctx, createdApp.ID)
+		if err != nil {
+			t.Fatalf("loadTeam failed: %v", err)
+		}
+		if loadedTeam.Status != "APPROVED" {
+			t.Errorf("team.Status = %q, want APPROVED", loadedTeam.Status)
+		}
+		if loadedTeam.PrimaryOrganizationID != orgAID {
+			t.Errorf("team.PrimaryOrganizationID = %q, want %q", loadedTeam.PrimaryOrganizationID, orgAID)
+		}
+		if len(loadedTeam.Organizations) != 1 || loadedTeam.Organizations[0].ID != orgAID {
+			t.Errorf("team.Organizations = %+v, want only primary org A", loadedTeam.Organizations)
+		}
+		if len(loadedTeam.PendingOrganizations) != 1 || loadedTeam.PendingOrganizations[0].ID != orgBID {
+			t.Errorf("team.PendingOrganizations = %+v, want pending org B", loadedTeam.PendingOrganizations)
+		}
+
+		// Re-applying to Org A (already linked) or Org B (pending) fails with AlreadyExists
+		if _, err := submitTeamApplication(ctx, testActor(teamAdmin, "USER"), &SubmitTeamApplicationRequest{
+			TeamID:                sptr(createdApp.ID),
+			PrimaryOrganizationID: orgAID,
+		}); err == nil || errs.Code(err) != errs.AlreadyExists {
+			t.Errorf("expected AlreadyExists for primary org A, got %v", err)
+		}
+		if _, err := submitTeamApplication(ctx, testActor(teamAdmin, "USER"), &SubmitTeamApplicationRequest{
+			TeamID:                sptr(createdApp.ID),
+			PrimaryOrganizationID: orgBID,
+		}); err == nil || errs.Code(err) != errs.AlreadyExists {
+			t.Errorf("expected AlreadyExists for pending org B, got %v", err)
+		}
+
+		// Org B admin sees the application; Org A admin does not
+		orgBList, err := listAdminApplications(ctx, testActor(orgBAdmin, "USER"))
+		if err != nil {
+			t.Fatalf("listAdminApplications for orgBAdmin failed: %v", err)
+		}
+		foundForOrgB := false
+		for _, item := range orgBList.Teams {
+			if item.ID == createdApp.ID && item.ApplicationType == "ORG_AFFILIATION" && item.TargetOrganization != nil && item.TargetOrganization.ID == orgBID {
+				foundForOrgB = true
+			}
+		}
+		if !foundForOrgB {
+			t.Errorf("orgBAdmin did not see ORG_AFFILIATION application for team %s", createdApp.ID)
+		}
+
+		orgAList, err := listAdminApplications(ctx, testActor(orgAAdmin, "USER"))
+		if err != nil {
+			t.Fatalf("listAdminApplications for orgAAdmin failed: %v", err)
+		}
+		for _, item := range orgAList.Teams {
+			if item.ID == createdApp.ID && item.TargetOrganization != nil && item.TargetOrganization.ID == orgBID {
+				t.Errorf("orgAAdmin should not see ORG_AFFILIATION application targeting org B")
+			}
+		}
+
+		// Org A admin cannot approve Org B's affiliation application
+		if err := reviewApplication(ctx, testActor(orgAAdmin, "USER"), &ReviewApplicationRequest{
+			ID:             createdApp.ID,
+			Type:           "TEAM_ORG",
+			Action:         "APPROVE",
+			OrganizationID: sptr(orgBID),
+		}); err == nil || errs.Code(err) != errs.PermissionDenied {
+			t.Errorf("expected PermissionDenied for orgAAdmin reviewing org B affiliation, got %v", err)
+		}
+
+		// Org B admin approves the affiliation -> Org B appended as secondary, Org A remains primary
+		if err := reviewApplication(ctx, testActor(orgBAdmin, "USER"), &ReviewApplicationRequest{
+			ID:             createdApp.ID,
+			Type:           "TEAM_ORG",
+			Action:         "APPROVE",
+			OrganizationID: sptr(orgBID),
+		}); err != nil {
+			t.Fatalf("orgBAdmin approve affiliation failed: %v", err)
+		}
+
+		afterApprove, err := loadTeam(ctx, createdApp.ID)
+		if err != nil {
+			t.Fatalf("loadTeam after approve failed: %v", err)
+		}
+		if afterApprove.Status != "APPROVED" || afterApprove.PrimaryOrganizationID != orgAID {
+			t.Errorf("after approve: status=%q primaryOrg=%q, want APPROVED and %q", afterApprove.Status, afterApprove.PrimaryOrganizationID, orgAID)
+		}
+		if len(afterApprove.Organizations) != 2 {
+			t.Errorf("after approve: len(Organizations)=%d, want 2", len(afterApprove.Organizations))
+		}
+		if len(afterApprove.PendingOrganizations) != 0 {
+			t.Errorf("after approve: len(PendingOrganizations)=%d, want 0", len(afterApprove.PendingOrganizations))
+		}
+
+		// Apply to Org C and have Org C reject -> team remains APPROVED and can re-apply
+		if _, err := submitTeamApplication(ctx, testActor(teamAdmin, "USER"), &SubmitTeamApplicationRequest{
+			TeamID:                sptr(createdApp.ID),
+			PrimaryOrganizationID: orgCID,
+		}); err != nil {
+			t.Fatalf("apply to org C failed: %v", err)
+		}
+		if err := reviewApplication(ctx, testActor(orgCAdmin, "USER"), &ReviewApplicationRequest{
+			ID:             createdApp.ID,
+			Type:           "TEAM_ORG",
+			Action:         "REJECT",
+			OrganizationID: sptr(orgCID),
+		}); err != nil {
+			t.Fatalf("orgCAdmin reject affiliation failed: %v", err)
+		}
+		afterReject, err := loadTeam(ctx, createdApp.ID)
+		if err != nil {
+			t.Fatalf("loadTeam after reject failed: %v", err)
+		}
+		if afterReject.Status != "APPROVED" || afterReject.PrimaryOrganizationID != orgAID || len(afterReject.Organizations) != 2 {
+			t.Errorf("after reject: status=%q primaryOrg=%q orgCount=%d, want APPROVED, %q, 2", afterReject.Status, afterReject.PrimaryOrganizationID, len(afterReject.Organizations), orgAID)
+		}
+		// Can re-apply to Org C after rejection
+		if _, err := submitTeamApplication(ctx, testActor(teamAdmin, "USER"), &SubmitTeamApplicationRequest{
+			TeamID:                sptr(createdApp.ID),
+			PrimaryOrganizationID: orgCID,
+		}); err != nil {
+			t.Fatalf("re-apply to org C after rejection failed: %v", err)
 		}
 	})
 

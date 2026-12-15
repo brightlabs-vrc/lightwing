@@ -74,6 +74,7 @@ type Team struct {
 	Description                 *string              `json:"description,omitempty"`
 	Status                      string               `json:"status"`
 	Organizations               []LinkedOrganization `json:"organizations"`
+	PendingOrganizations        []LinkedOrganization `json:"pendingOrganizations,omitempty"`
 	Teams                       []LinkedTeam         `json:"teams,omitempty"`
 	PrimaryOrganizationID       string               `json:"primaryOrganizationId"`
 	IsOrganization              bool                 `json:"isOrganization"`
@@ -632,6 +633,36 @@ func loadTeam(ctx context.Context, id string) (*Team, error) {
 			})
 		}
 
+		pendingOrgs := make([]LinkedOrganization, 0)
+		if pendingRows, pErr := q().ListPendingOrgsForTeam(ctx, teamRow.ID); pErr == nil {
+			for _, r := range pendingRows {
+				var logo *string
+				if r.Logo.Valid && r.Logo.String != "" {
+					l := r.Logo.String
+					logo = &l
+				}
+				var orgDesc *string
+				if r.Description.Valid && r.Description.String != "" {
+					d := r.Description.String
+					orgDesc = &d
+				}
+				orgType := "ORGANIZATION"
+				if r.OrgType.Valid {
+					orgType = r.OrgType.String
+				}
+				pendingOrgs = append(pendingOrgs, LinkedOrganization{
+					ID:          r.ID,
+					Name:        r.Name,
+					Slug:        r.Slug,
+					Logo:        logo,
+					Description: orgDesc,
+					OrgType:     orgType,
+					Status:      "PENDING",
+					IsPrimary:   r.IsPrimary,
+				})
+			}
+		}
+
 		roster, err := q().ListRosterForTeam(ctx, teamRow.ID)
 		if err != nil {
 			return nil, err
@@ -726,6 +757,7 @@ func loadTeam(ctx context.Context, id string) (*Team, error) {
 			Description:                 desc,
 			Status:                      teamRow.Status,
 			Organizations:               orgs,
+			PendingOrganizations:        pendingOrgs,
 			Teams:                       []LinkedTeam{},
 			PrimaryOrganizationID:       primOrgID,
 			IsOrganization:              false,

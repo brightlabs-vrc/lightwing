@@ -54,12 +54,18 @@ function AdminApprovalsPage() {
     void fetchApplications()
   }, [authHeader])
 
-  const handleReview = async (id: string, type: 'ORGANIZATION' | 'TEAM', action: 'APPROVE' | 'REJECT') => {
-    setReviewingId(id)
+  const handleReview = async (
+    id: string,
+    type: 'ORGANIZATION' | 'TEAM' | 'TEAM_ORG',
+    action: 'APPROVE' | 'REJECT',
+    organizationId?: string,
+  ) => {
+    const key = `${id}:${organizationId ?? 'primary'}`
+    setReviewingId(key)
     setError(null)
     setSuccess(null)
     try {
-      await reviewAdminApplication(id, type, action, authHeader)
+      await reviewAdminApplication(id, type, action, authHeader, organizationId)
       setSuccess(`Application ${action === 'APPROVE' ? 'approved' : 'rejected'} successfully.`)
       void fetchApplications()
     } catch (cause) {
@@ -179,7 +185,7 @@ function AdminApprovalsPage() {
                           variant="primary"
                           size="small"
                           leadingVisual={CheckIcon}
-                          disabled={reviewingId === app.id}
+                          disabled={reviewingId === `${app.id}:primary`}
                           onClick={() => void handleReview(app.id, 'ORGANIZATION', 'APPROVE')}
                         >
                           Approve
@@ -189,7 +195,7 @@ function AdminApprovalsPage() {
                           variant="danger"
                           size="small"
                           leadingVisual={XIcon}
-                          disabled={reviewingId === app.id}
+                          disabled={reviewingId === `${app.id}:primary`}
                           onClick={() => void handleReview(app.id, 'ORGANIZATION', 'REJECT')}
                         >
                           Reject
@@ -217,9 +223,14 @@ function AdminApprovalsPage() {
                 </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  {teamApps.map((app, idx) => (
+                  {teamApps.map((app, idx) => {
+                    const isAffiliation = app.applicationType === 'ORG_AFFILIATION' && !!app.targetOrganization?.id
+                    const targetOrgId = isAffiliation ? app.targetOrganization?.id : undefined
+                    const reviewType: 'TEAM' | 'TEAM_ORG' = isAffiliation ? 'TEAM_ORG' : 'TEAM'
+                    const rowKey = `${app.id}:${targetOrgId ?? 'primary'}`
+                    return (
                     <div
-                      key={app.id}
+                      key={rowKey}
                       style={{
                         padding: '16px',
                         borderTop: idx === 0 ? 'none' : '1px solid var(--borderColor-muted, #d8dee4)',
@@ -233,12 +244,22 @@ function AdminApprovalsPage() {
                       <div style={{ flex: '1 1 320px', minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>{app.name}</h3>
+                          <Label variant={isAffiliation ? 'attention' : 'secondary'} size="small">
+                            {isAffiliation ? 'ORG AFFILIATION' : 'NEW TEAM'}
+                          </Label>
                           <span style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>@{app.slug}</span>
                         </div>
                         <div style={{ marginTop: '8px', fontSize: '13px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <div>
-                            <strong>Primary Organization:</strong> {app.primaryOrganization.name} (@{app.primaryOrganization.slug})
-                          </div>
+                          {isAffiliation && app.targetOrganization && (
+                            <div>
+                              <strong>Applying to Organization:</strong> {app.targetOrganization.name} (@{app.targetOrganization.slug})
+                            </div>
+                          )}
+                          {app.primaryOrganization?.name && (
+                            <div>
+                              <strong>Primary Organization:</strong> {app.primaryOrganization.name} (@{app.primaryOrganization.slug})
+                            </div>
+                          )}
                           {app.secondaryOrganizations && app.secondaryOrganizations.length > 0 && (
                             <div>
                               <strong>Secondary Organizations:</strong> {app.secondaryOrganizations.map((s) => s.name).join(', ')}
@@ -258,8 +279,8 @@ function AdminApprovalsPage() {
                           variant="primary"
                           size="small"
                           leadingVisual={CheckIcon}
-                          disabled={reviewingId === app.id}
-                          onClick={() => void handleReview(app.id, 'TEAM', 'APPROVE')}
+                          disabled={reviewingId === rowKey}
+                          onClick={() => void handleReview(app.id, reviewType, 'APPROVE', targetOrgId)}
                         >
                           Approve
                         </Button>
@@ -268,14 +289,14 @@ function AdminApprovalsPage() {
                           variant="danger"
                           size="small"
                           leadingVisual={XIcon}
-                          disabled={reviewingId === app.id}
-                          onClick={() => void handleReview(app.id, 'TEAM', 'REJECT')}
+                          disabled={reviewingId === rowKey}
+                          onClick={() => void handleReview(app.id, reviewType, 'REJECT', targetOrgId)}
                         >
                           Reject
                         </Button>
                       </div>
                     </div>
-                  ))}
+                  )})}
                 </div>
               )}
             </section>

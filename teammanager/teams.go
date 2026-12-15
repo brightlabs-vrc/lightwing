@@ -222,9 +222,11 @@ func createTeam(ctx context.Context, actor *auth.Actor, name string, logo, descr
 
 	if resolvedPrimOrgID != "" {
 		_ = q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
-			TeamId:         id,
-			OrganizationId: resolvedPrimOrgID,
-			IsPrimary:      true,
+			TeamId:            id,
+			OrganizationId:    resolvedPrimOrgID,
+			IsPrimary:         true,
+			Status:            "APPROVED",
+			SubmittedByUserId: sql.NullString{String: actor.UserID, Valid: true},
 		})
 		invalidateTeamCache(ctx, resolvedPrimOrgID)
 	}

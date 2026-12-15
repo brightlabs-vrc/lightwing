@@ -34,9 +34,10 @@ type SubmitTeamApplicationRequest struct {
 }
 
 type ReviewApplicationRequest struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`   // "ORGANIZATION" | "TEAM"
-	Action string `json:"action"` // "APPROVE" | "REJECT"
+	ID             string  `json:"id"`
+	Type           string  `json:"type"`   // "ORGANIZATION" | "TEAM" | "TEAM_ORG"
+	Action         string  `json:"action"` // "APPROVE" | "REJECT"
+	OrganizationID *string `json:"organizationId,omitempty"`
 }
 
 type ListApplicationsRequest struct{}
@@ -84,10 +85,12 @@ type TeamApplicationView struct {
 	Slug                   string               `json:"slug"`
 	Logo                   *string              `json:"logo"`
 	Status                 string               `json:"status"`
+	ApplicationType        string               `json:"applicationType,omitempty"` // "NEW_TEAM" | "ORG_AFFILIATION"
 	SubmittedByUserID      string               `json:"submittedByUserId"`
 	CreatedAt              string               `json:"createdAt"`
 	UpdatedAt              string               `json:"updatedAt"`
 	PrimaryOrganization    LinkedOrganization   `json:"primaryOrganization"`
+	TargetOrganization     *LinkedOrganization  `json:"targetOrganization,omitempty"`
 	SecondaryOrganizations []LinkedOrganization `json:"secondaryOrganizations"`
 	Members                []TeamMemberSummary  `json:"members"`
 }
@@ -262,16 +265,24 @@ func getTeamApplicationView(ctx context.Context, id string) (*TeamApplicationVie
 		updatedAtStr = teamRow.UpdatedAt.Time.UTC().Format(time.RFC3339Nano)
 	}
 
+	var targetOrg *LinkedOrganization
+	if primaryOrg.ID != "" {
+		primCopy := primaryOrg
+		targetOrg = &primCopy
+	}
+
 	return &TeamApplicationView{
 		ID:                     teamRow.ID,
 		Name:                   teamRow.Name,
 		Slug:                   teamRow.Slug,
 		Logo:                   logo,
 		Status:                 teamRow.Status,
+		ApplicationType:        "NEW_TEAM",
 		SubmittedByUserID:      submittedBy,
 		CreatedAt:              teamRow.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:              updatedAtStr,
 		PrimaryOrganization:    primaryOrg,
+		TargetOrganization:     targetOrg,
 		SecondaryOrganizations: secondaryOrgs,
 		Members:                summaries,
 	}, nil
@@ -395,37 +406,118 @@ func submitTeamApplication(ctx context.Context, actor *auth.Actor, p *SubmitTeam
 			return nil, &errs.Error{Code: errs.InvalidArgument, Message: "primary organization ID is required"}
 		}
 
-		primOrg, err := q().GetOrgByID(ctx, p.PrimaryOrganizationID)
+		targetOrg, err := q().GetOrgByID(ctx, p.PrimaryOrganizationID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, &errs.Error{Code: errs.NotFound, Message: "primary organization not found"}
+			return nil, &errs.Error{Code: errs.NotFound, Message: "target organization not found"}
 		}
 		if err != nil {
 			return nil, err
 		}
-		if !primOrg.Status.Valid || primOrg.Status.String != "APPROVED" {
-			return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "primary organization must be approved"}
+		if !targetOrg.Status.Valid || targetOrg.Status.String != "APPROVED" {
+			return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "target organization must be approved"}
 		}
 
-		if currentPrim, err := q().GetPrimaryOrgForTeam(ctx, teamRow.ID); err == nil && currentPrim.ID != "" {
+		existingLink, linkErr := q().CheckTeamOrgLink(ctx, sqlc.CheckTeamOrgLinkParams{
+			TeamId:         teamRow.ID,
+			OrganizationId: targetOrg.ID,
+		})
+		if linkErr == nil {
+			switch existingLink.Status {
+			case "APPROVED":
+				return nil, &errs.Error{Code: errs.AlreadyExists, Message: "team is already linked to this organization"}
+			case "PENDING":
+				return nil, &errs.Error{Code: errs.AlreadyExists, Message: "team already has a pending application for this organization"}
+			}
+		} else if !errors.Is(linkErr, sql.ErrNoRows) {
+			return nil, linkErr
+		}
+
+		// If the team already has a primary org, applying to another org is strictly
+		// append-only: preserve the primary org and team status, and record a PENDING
+		// secondary affiliation application for the target organization to review.
+		if currentPrim, primErr := q().GetPrimaryOrgForTeam(ctx, teamRow.ID); primErr == nil && currentPrim.ID != "" {
+			if linkErr == nil {
+				if err := q().ReopenTeamOrgApplication(ctx, sqlc.ReopenTeamOrgApplicationParams{
+					SubmittedByUserId: sql.NullString{String: actor.UserID, Valid: true},
+					TeamId:            teamRow.ID,
+					OrganizationId:    targetOrg.ID,
+				}); err != nil {
+					return nil, fmt.Errorf("failed to reopen organization application: %w", err)
+				}
+			} else {
+				if err := q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
+					TeamId:            teamRow.ID,
+					OrganizationId:    targetOrg.ID,
+					IsPrimary:         false,
+					Status:            "PENDING",
+					SubmittedByUserId: sql.NullString{String: actor.UserID, Valid: true},
+				}); err != nil {
+					return nil, fmt.Errorf("failed to submit organization application: %w", err)
+				}
+			}
+
+			invalidateTeamCache(ctx, teamRow.ID)
+			invalidateTeamCache(ctx, teamRow.Slug)
+			invalidateTeamCache(ctx, targetOrg.ID)
+			invalidateTeamCache(ctx, targetOrg.Slug)
+
+			view, err := getTeamApplicationView(ctx, teamRow.ID)
+			if err != nil {
+				return nil, err
+			}
+			var tLogo *string
+			if targetOrg.Logo.Valid && targetOrg.Logo.String != "" {
+				l := targetOrg.Logo.String
+				tLogo = &l
+			}
+			tOrgType := "ORGANIZATION"
+			if targetOrg.OrgType.Valid {
+				tOrgType = targetOrg.OrgType.String
+			}
+			targetLinked := LinkedOrganization{
+				ID:        targetOrg.ID,
+				Name:      targetOrg.Name,
+				Slug:      targetOrg.Slug,
+				Logo:      tLogo,
+				OrgType:   tOrgType,
+				Status:    "PENDING",
+				IsPrimary: false,
+			}
+			view.Status = "PENDING"
+			view.ApplicationType = "ORG_AFFILIATION"
+			view.SubmittedByUserID = actor.UserID
+			view.TargetOrganization = &targetLinked
+			return view, nil
+		}
+
+		// Team has no primary organization yet: attach as primary and mark team PENDING.
+		if linkErr == nil {
 			_ = q().DeleteTeamOrganization(ctx, sqlc.DeleteTeamOrganizationParams{
 				TeamId:         teamRow.ID,
-				OrganizationId: currentPrim.ID,
+				OrganizationId: targetOrg.ID,
 			})
 		}
-		_ = q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
-			TeamId:         teamRow.ID,
-			OrganizationId: p.PrimaryOrganizationID,
-			IsPrimary:      true,
-		})
+		if err := q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
+			TeamId:            teamRow.ID,
+			OrganizationId:    targetOrg.ID,
+			IsPrimary:         true,
+			Status:            "APPROVED",
+			SubmittedByUserId: sql.NullString{String: actor.UserID, Valid: true},
+		}); err != nil {
+			return nil, fmt.Errorf("failed to link primary organization: %w", err)
+		}
 
 		_ = q().UpdateTeamStatus(ctx, sqlc.UpdateTeamStatusParams{
-			Status:            "PENDING",
+			Status:           "PENDING",
 			ReviewedByUserId: sql.NullString{},
-			ReviewedAt:        sql.NullTime{},
-			ID:                teamRow.ID,
+			ReviewedAt:       sql.NullTime{},
+			ID:               teamRow.ID,
 		})
 
 		invalidateTeamCache(ctx, teamRow.ID)
+		invalidateTeamCache(ctx, teamRow.Slug)
+		invalidateTeamCache(ctx, targetOrg.ID)
+		invalidateTeamCache(ctx, targetOrg.Slug)
 		return getTeamApplicationView(ctx, teamRow.ID)
 	}
 
@@ -499,21 +591,25 @@ func submitTeamApplication(ctx context.Context, actor *auth.Actor, p *SubmitTeam
 		return nil, err
 	}
 
-	// Insert primary teamOrganization link
+	// Insert primary teamOrganization link (governed by team.status = 'PENDING')
 	if err := q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
-		TeamId:         teamID,
-		OrganizationId: p.PrimaryOrganizationID,
-		IsPrimary:      true,
+		TeamId:            teamID,
+		OrganizationId:    p.PrimaryOrganizationID,
+		IsPrimary:         true,
+		Status:            "APPROVED",
+		SubmittedByUserId: sql.NullString{String: actor.UserID, Valid: true},
 	}); err != nil {
 		return nil, fmt.Errorf("failed to link primary organization: %w", err)
 	}
 
-	// Insert secondary teamOrganization links
+	// Insert secondary teamOrganization links as PENDING so each secondary org reviews independently
 	for _, secID := range secOrgIDs {
 		if err := q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
-			TeamId:         teamID,
-			OrganizationId: secID,
-			IsPrimary:      false,
+			TeamId:            teamID,
+			OrganizationId:    secID,
+			IsPrimary:         false,
+			Status:            "PENDING",
+			SubmittedByUserId: sql.NullString{String: actor.UserID, Valid: true},
 		}); err != nil {
 			return nil, fmt.Errorf("failed to link secondary organization: %w", err)
 		}
@@ -591,6 +687,48 @@ func listAdminApplications(ctx context.Context, actor *auth.Actor) (*ListApplica
 		}
 	}
 
+	// Also include pending secondary organization affiliation applications
+	if pendingLinks, lErr := q().ListPendingTeamOrgLinks(ctx); lErr == nil {
+		for _, link := range pendingLinks {
+			if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) && !managedOrgIDs[link.OrganizationId] {
+				continue
+			}
+			view, vErr := getTeamApplicationView(ctx, link.TeamId)
+			if vErr != nil {
+				continue
+			}
+			var oLogo *string
+			if link.OrgLogo.Valid && link.OrgLogo.String != "" {
+				l := link.OrgLogo.String
+				oLogo = &l
+			}
+			oType := "ORGANIZATION"
+			if link.OrgType.Valid {
+				oType = link.OrgType.String
+			}
+			targetOrg := LinkedOrganization{
+				ID:        link.OrganizationId,
+				Name:      link.OrgName,
+				Slug:      link.OrgSlug,
+				Logo:      oLogo,
+				OrgType:   oType,
+				Status:    "PENDING",
+				IsPrimary: false,
+			}
+			view.Status = "PENDING"
+			view.ApplicationType = "ORG_AFFILIATION"
+			view.TargetOrganization = &targetOrg
+			if link.SubmittedByUserId.Valid && link.SubmittedByUserId.String != "" {
+				view.SubmittedByUserID = link.SubmittedByUserId.String
+			}
+			view.CreatedAt = link.CreatedAt.UTC().Format(time.RFC3339Nano)
+			if link.UpdatedAt.Valid {
+				view.UpdatedAt = link.UpdatedAt.Time.UTC().Format(time.RFC3339Nano)
+			}
+			resp.Teams = append(resp.Teams, *view)
+		}
+	}
+
 	return resp, nil
 }
 
@@ -604,7 +742,12 @@ func reviewApplication(ctx context.Context, actor *auth.Actor, p *ReviewApplicat
 		status = "REJECTED"
 	}
 
-	switch strings.ToUpper(p.Type) {
+	reqType := strings.ToUpper(p.Type)
+	if reqType == "TEAM" && p.OrganizationID != nil && strings.TrimSpace(*p.OrganizationID) != "" {
+		reqType = "TEAM_ORG"
+	}
+
+	switch reqType {
 	case "ORGANIZATION":
 		if !auth.IsSiteAdmin(actor.SiteRole) {
 			return &errs.Error{Code: errs.PermissionDenied, Message: "site admin required for organization applications"}
@@ -616,6 +759,73 @@ func reviewApplication(ctx context.Context, actor *auth.Actor, p *ReviewApplicat
 			return err
 		}
 		invalidateTeamCache(ctx, p.ID)
+	case "TEAM_ORG":
+		if p.OrganizationID == nil || strings.TrimSpace(*p.OrganizationID) == "" {
+			return &errs.Error{Code: errs.InvalidArgument, Message: "organizationId is required to review a team affiliation application"}
+		}
+		targetOrgID := strings.TrimSpace(*p.OrganizationID)
+
+		targetTeamID := p.ID
+		targetTeamSlug := ""
+		if teamRow, tErr := q().GetTeamByID(ctx, p.ID); tErr == nil {
+			targetTeamID = teamRow.ID
+			targetTeamSlug = teamRow.Slug
+		} else if errors.Is(tErr, sql.ErrNoRows) {
+			if slugRow, sErr := q().GetTeamBySlug(ctx, p.ID); sErr == nil {
+				targetTeamID = slugRow.ID
+				targetTeamSlug = slugRow.Slug
+			} else {
+				return &errs.Error{Code: errs.NotFound, Message: "team not found"}
+			}
+		} else {
+			return tErr
+		}
+
+		link, err := q().CheckTeamOrgLink(ctx, sqlc.CheckTeamOrgLinkParams{
+			TeamId:         targetTeamID,
+			OrganizationId: targetOrgID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return &errs.Error{Code: errs.NotFound, Message: "team organization application not found"}
+		}
+		if err != nil {
+			return err
+		}
+		if link.Status != "PENDING" {
+			return &errs.Error{Code: errs.FailedPrecondition, Message: "team organization application is not pending"}
+		}
+
+		isAuthorized := auth.IsSiteAdmin(actor.SiteRole) || auth.IsEventAdmin(actor.SiteRole)
+		if !isAuthorized {
+			role, rErr := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{
+				OrganizationId: targetOrgID,
+				UserId:         actor.UserID,
+			})
+			if rErr == nil && (auth.IsOrgAdminRole(role) || auth.IsOrgEventAdminRole(role)) {
+				isAuthorized = true
+			}
+		}
+		if !isAuthorized {
+			return &errs.Error{Code: errs.PermissionDenied, Message: "administrative access required for target organization"}
+		}
+
+		if err := q().UpdateTeamOrgStatus(ctx, sqlc.UpdateTeamOrgStatusParams{
+			Status:           status,
+			ReviewedByUserId: sql.NullString{String: actor.UserID, Valid: true},
+			ReviewedAt:       sql.NullTime{Time: time.Now().UTC(), Valid: true},
+			TeamId:           targetTeamID,
+			OrganizationId:   targetOrgID,
+		}); err != nil {
+			return err
+		}
+
+		invalidateTeamCache(ctx, p.ID)
+		invalidateTeamCache(ctx, targetTeamID)
+		invalidateTeamCache(ctx, targetTeamSlug)
+		invalidateTeamCache(ctx, targetOrgID)
+		if orgSlug, sErr := q().OrgSlugByID(ctx, targetOrgID); sErr == nil && orgSlug != "" {
+			invalidateTeamCache(ctx, orgSlug)
+		}
 	case "TEAM":
 		targetTeamID := p.ID
 		targetTeamSlug := ""
@@ -675,11 +885,14 @@ func linkSecondaryOrganization(ctx context.Context, actor *auth.Actor, p *LinkSe
 		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
 	}
 
-	primOrg, err := q().GetPrimaryOrgForTeam(ctx, p.TeamID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, &errs.Error{Code: errs.NotFound, Message: "team primary organization not found"}
+	// Direct organization linking is strictly staff-only (SITE_ADMIN or EVENT_ADMIN).
+	if !auth.IsSiteAdmin(actor.SiteRole) && !auth.IsEventAdmin(actor.SiteRole) {
+		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "only staff can directly link organizations"}
 	}
-	if err != nil {
+
+	if _, err := q().GetPrimaryOrgForTeam(ctx, p.TeamID); errors.Is(err, sql.ErrNoRows) {
+		return nil, &errs.Error{Code: errs.NotFound, Message: "team primary organization not found"}
+	} else if err != nil {
 		return nil, err
 	}
 
@@ -694,37 +907,44 @@ func linkSecondaryOrganization(ctx context.Context, actor *auth.Actor, p *LinkSe
 		return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "target organization must be approved"}
 	}
 
-	// Check permissions: caller must be administrator on team/primary org AND target org (unless site admin)
-	if !auth.IsSiteAdmin(actor.SiteRole) {
-		hasTeamAdmin, _ := hasTeamAdminPermission(ctx, actor, p.TeamID)
-		if !hasTeamAdmin {
-			primRole, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{OrganizationId: primOrg.ID, UserId: actor.UserID})
-			if err != nil || !auth.IsOrgAdminRole(primRole) {
-				return nil, &errs.Error{Code: errs.PermissionDenied, Message: "must be an administrator of the team or primary organization"}
-			}
-		}
-
-		targetRole, err := q().MemberRoleByOrgAndUser(ctx, sqlc.MemberRoleByOrgAndUserParams{OrganizationId: targetOrg.ID, UserId: actor.UserID})
-		if err != nil || !auth.IsOrgAdminRole(targetRole) {
-			return nil, &errs.Error{Code: errs.PermissionDenied, Message: "must be an administrator of the target organization to link it"}
-		}
-	}
-
-	if _, err := q().CheckTeamOrgLink(ctx, sqlc.CheckTeamOrgLinkParams{TeamId: p.TeamID, OrganizationId: p.OrganizationID}); err == nil {
-		return nil, &errs.Error{Code: errs.AlreadyExists, Message: "organization is already linked to this team"}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-
-	if err := q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
+	existingLink, linkErr := q().CheckTeamOrgLink(ctx, sqlc.CheckTeamOrgLinkParams{
 		TeamId:         p.TeamID,
 		OrganizationId: p.OrganizationID,
-		IsPrimary:      false,
-	}); err != nil {
-		return nil, fmt.Errorf("failed to link secondary organization: %w", err)
+	})
+	if linkErr == nil {
+		if existingLink.Status == "APPROVED" {
+			return nil, &errs.Error{Code: errs.AlreadyExists, Message: "organization is already linked to this team"}
+		}
+		// Promote PENDING or REJECTED link directly to APPROVED
+		if err := q().UpdateTeamOrgStatus(ctx, sqlc.UpdateTeamOrgStatusParams{
+			Status:           "APPROVED",
+			ReviewedByUserId: sql.NullString{String: actor.UserID, Valid: true},
+			ReviewedAt:       sql.NullTime{Time: time.Now().UTC(), Valid: true},
+			TeamId:           p.TeamID,
+			OrganizationId:   p.OrganizationID,
+		}); err != nil {
+			return nil, fmt.Errorf("failed to approve secondary organization link: %w", err)
+		}
+	} else if errors.Is(linkErr, sql.ErrNoRows) {
+		if err := q().InsertTeamOrganization(ctx, sqlc.InsertTeamOrganizationParams{
+			TeamId:            p.TeamID,
+			OrganizationId:    p.OrganizationID,
+			IsPrimary:         false,
+			Status:            "APPROVED",
+			SubmittedByUserId: sql.NullString{String: actor.UserID, Valid: true},
+		}); err != nil {
+			return nil, fmt.Errorf("failed to link secondary organization: %w", err)
+		}
+	} else {
+		return nil, linkErr
 	}
 
 	invalidateTeamCache(ctx, p.TeamID)
+	invalidateTeamCache(ctx, p.OrganizationID)
+	invalidateTeamCache(ctx, targetOrg.Slug)
+	if teamSlug, sErr := q().TeamSlugByID(ctx, p.TeamID); sErr == nil && teamSlug != "" {
+		invalidateTeamCache(ctx, teamSlug)
+	}
 	return loadTeam(ctx, p.TeamID)
 }
 
@@ -763,6 +983,13 @@ func unlinkSecondaryOrganization(ctx context.Context, actor *auth.Actor, p *Unli
 	}
 
 	invalidateTeamCache(ctx, p.TeamID)
+	invalidateTeamCache(ctx, p.OrganizationID)
+	if teamSlug, sErr := q().TeamSlugByID(ctx, p.TeamID); sErr == nil && teamSlug != "" {
+		invalidateTeamCache(ctx, teamSlug)
+	}
+	if orgSlug, sErr := q().OrgSlugByID(ctx, p.OrganizationID); sErr == nil && orgSlug != "" {
+		invalidateTeamCache(ctx, orgSlug)
+	}
 	return loadTeam(ctx, p.TeamID)
 }
 

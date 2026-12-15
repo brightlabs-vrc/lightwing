@@ -110,12 +110,18 @@ function AdminPage() {
     void loadDashboard()
   }, [authHeader, isSiteAdmin])
 
-  const handleQuickReview = async (id: string, type: 'ORGANIZATION' | 'TEAM', action: 'APPROVE' | 'REJECT') => {
+  const handleQuickReview = async (
+    id: string,
+    type: 'ORGANIZATION' | 'TEAM' | 'TEAM_ORG',
+    action: 'APPROVE' | 'REJECT',
+    organizationId?: string,
+  ) => {
     if (!authHeader) return
-    setReviewingId(id)
+    const key = `${id}:${organizationId ?? 'primary'}`
+    setReviewingId(key)
     setReviewNotice(null)
     try {
-      await reviewAdminApplication(id, type, action, authHeader)
+      await reviewAdminApplication(id, type, action, authHeader, organizationId)
       setReviewNotice(`Application ${action === 'APPROVE' ? 'approved' : 'rejected'}.`)
       await loadDashboard()
     } finally {
@@ -311,7 +317,7 @@ function AdminPage() {
                               size="small"
                               variant="primary"
                               leadingVisual={CheckIcon}
-                              disabled={reviewingId === app.id}
+                              disabled={reviewingId === `${app.id}:primary`}
                               onClick={() => void handleQuickReview(app.id, 'ORGANIZATION', 'APPROVE')}
                             >
                               Approve
@@ -320,7 +326,7 @@ function AdminPage() {
                               size="small"
                               variant="danger"
                               leadingVisual={XIcon}
-                              disabled={reviewingId === app.id}
+                              disabled={reviewingId === `${app.id}:primary`}
                               onClick={() => void handleQuickReview(app.id, 'ORGANIZATION', 'REJECT')}
                             >
                               Reject
@@ -329,9 +335,14 @@ function AdminPage() {
                         </div>
                       ))}
 
-                    {pendingTeams.slice(0, 3).map((app) => (
+                    {pendingTeams.slice(0, 3).map((app) => {
+                      const isAffiliation = app.applicationType === 'ORG_AFFILIATION' && !!app.targetOrganization?.id
+                      const targetOrgId = isAffiliation ? app.targetOrganization?.id : undefined
+                      const reviewType: 'TEAM' | 'TEAM_ORG' = isAffiliation ? 'TEAM_ORG' : 'TEAM'
+                      const rowKey = `${app.id}:${targetOrgId ?? 'primary'}`
+                      return (
                       <div
-                        key={app.id}
+                        key={rowKey}
                         style={{
                           padding: '10px 12px',
                           border: '1px solid var(--borderColor-muted, #d8dee4)',
@@ -346,10 +357,15 @@ function AdminPage() {
                         <div style={{ minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <strong style={{ fontSize: '13px' }}>{app.name}</strong>
-                            <Label variant="secondary" size="small">TEAM</Label>
+                            <Label variant={isAffiliation ? 'attention' : 'secondary'} size="small">
+                              {isAffiliation ? 'ORG AFFILIATION' : 'TEAM'}
+                            </Label>
                           </div>
                           <div style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
-                            @{app.slug} · Primary: {app.primaryOrganization.name}
+                            @{app.slug} ·{' '}
+                            {isAffiliation && app.targetOrganization
+                              ? `Applying to: ${app.targetOrganization.name}`
+                              : `Primary: ${app.primaryOrganization.name}`}
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: '6px' }}>
@@ -357,8 +373,8 @@ function AdminPage() {
                             size="small"
                             variant="primary"
                             leadingVisual={CheckIcon}
-                            disabled={reviewingId === app.id}
-                            onClick={() => void handleQuickReview(app.id, 'TEAM', 'APPROVE')}
+                            disabled={reviewingId === rowKey}
+                            onClick={() => void handleQuickReview(app.id, reviewType, 'APPROVE', targetOrgId)}
                           >
                             Approve
                           </Button>
@@ -366,14 +382,14 @@ function AdminPage() {
                             size="small"
                             variant="danger"
                             leadingVisual={XIcon}
-                            disabled={reviewingId === app.id}
-                            onClick={() => void handleQuickReview(app.id, 'TEAM', 'REJECT')}
+                            disabled={reviewingId === rowKey}
+                            onClick={() => void handleQuickReview(app.id, reviewType, 'REJECT', targetOrgId)}
                           >
                             Reject
                           </Button>
                         </div>
                       </div>
-                    ))}
+                    )})}
                   </div>
                 )}
               </div>
