@@ -14,7 +14,6 @@ import { formatLocalDateTime } from '../lib/datetime'
 import { UserLink } from './UserLink'
 import { MarkdownView } from './MarkdownView'
 import { PixelSkeletonInlineRows } from './LoadingSkeleton'
-import { isNewsletterEditedPostPublish } from './NewsletterArticleView'
 import { StaffIcon } from './StaffBadge'
 import { useAuth } from '../hooks/useAuth'
 import { usePageHead } from '../hooks/usePageHead'
@@ -609,9 +608,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                   </div>
                 ) : orgNewsletters.length > 0 ? (
                   <div className="mt-3 flex flex-col gap-3">
-                    {orgNewsletters.map((nl) => {
-                      const isEdited = isNewsletterEditedPostPublish(nl.editedAt, nl.publishedAt)
-                      return (
+                    {orgNewsletters.map((nl) => (
                         <Link
                           key={nl.id}
                           to="/newsletters/$newsletterId"
@@ -649,13 +646,11 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                                     ? formatLocalDateTime(nl.publishedAt)
                                     : formatLocalDateTime(nl.createdAt)}
                                 </span>
-                                {isEdited && <PixelBadge tone="gold">EDITED</PixelBadge>}
                               </div>
                             </div>
                           </div>
                         </Link>
-                      )
-                    })}
+                    ))}
                   </div>
                 ) : (
                   <div className="mt-3 font-sans text-xs text-retro-muted italic">

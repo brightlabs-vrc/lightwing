@@ -20,7 +20,6 @@ import { usePageHead } from '../hooks/usePageHead'
 import { buildSeoMeta } from '../lib/seo'
 import { EventBanner } from '../components/EventBanner'
 import { OrgAvatar } from '../components/OrgAvatar'
-import { isNewsletterEditedPostPublish } from '../components/NewsletterArticleView'
 import { StaffIcon } from '../components/StaffBadge'
 import { PixelSkeletonInlineRows } from '../components/LoadingSkeleton'
 
@@ -640,9 +639,7 @@ export function HomePage() {
                 </div>
               ) : (
                 <div data-testid="home-news-list" className="divide-y divide-retro-border">
-                  {newsletters.map((nl) => {
-                    const isEdited = isNewsletterEditedPostPublish(nl.editedAt, nl.publishedAt)
-                    return (
+                  {newsletters.map((nl) => (
                       <Link
                         key={nl.id}
                         to="/newsletters/$newsletterId"
@@ -664,9 +661,6 @@ export function HomePage() {
                               {nl.ownerType === 'TEAM' && (
                                 <PixelBadge tone="cyan">TEAM</PixelBadge>
                               )}
-                              {isEdited && (
-                                <PixelBadge tone="gold">EDITED</PixelBadge>
-                              )}
                             </div>
                             <span className="shrink-0 font-sans text-[11px] text-retro-muted whitespace-nowrap">
                               {formatLocalDateTime(nl.publishedAt || nl.createdAt)}
@@ -682,8 +676,7 @@ export function HomePage() {
                           )}
                         </div>
                       </Link>
-                    )
-                  })}
+                  ))}
                 </div>
               )}
             </div>

@@ -132,9 +132,6 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
             {status !== 'PUBLISHED' && (
               <PixelBadge tone="gold">{status}</PixelBadge>
             )}
-            {showEditedIndicator && (
-              <PixelBadge tone="gold">EDITED</PixelBadge>
-            )}
             {displayDate && (
               <span className="font-sans text-xs text-retro-muted">
                 {formatLocalDateTime(displayDate)}

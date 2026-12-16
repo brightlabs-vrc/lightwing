@@ -15,7 +15,6 @@ import { usePageHead } from '../../hooks/usePageHead'
 import { buildSeoMeta } from '../../lib/seo'
 import { formatLocalDateTime } from '../../lib/datetime'
 import { OrgAvatar } from '../../components/OrgAvatar'
-import { isNewsletterEditedPostPublish } from '../../components/NewsletterArticleView'
 import { StaffIcon } from '../../components/StaffBadge'
 import { Pagination } from '../../components/Pagination'
 import { PixelSkeletonList } from '../../components/LoadingSkeleton'
@@ -95,9 +94,7 @@ function NewslettersFeedPage() {
         ) : (
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {newsletters.map((nl) => {
-                const isEdited = isNewsletterEditedPostPublish(nl.editedAt, nl.publishedAt)
-                return (
+              {newsletters.map((nl) => (
                   <Link
                     key={nl.id}
                     to="/newsletters/$newsletterId"
@@ -156,9 +153,6 @@ function NewslettersFeedPage() {
                             By {nl.authorName}
                           </span>
                           {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
-                          {isEdited && (
-                            <PixelBadge tone="gold">EDITED</PixelBadge>
-                          )}
                         </div>
                         <span className="font-pixel text-[10px] text-retro-primary shrink-0">
                           READ MORE →
@@ -166,8 +160,7 @@ function NewslettersFeedPage() {
                       </div>
                     </PixelCard>
                   </Link>
-                )
-              })}
+              ))}
             </div>
 
             <Pagination
