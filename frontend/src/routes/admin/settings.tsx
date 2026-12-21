@@ -78,7 +78,16 @@ function AdminSettingsPage() {
   const [clearImgurClientId, setClearImgurClientId] = useState(false)
   const [providerToAdd, setProviderToAdd] = useState<Exclude<ImageUploadProviderName, 'disabled'>>('encore_objects')
   const [secretsStatus, setSecretsStatus] = useState<
-    Pick<AdminImageUploadSettingsResponse, 'hasImgurClientId' | 'hasS3Credentials' | 'hasPomfToken'>
+    Pick<
+      AdminImageUploadSettingsResponse,
+      | 'hasImgurClientId'
+      | 'hasS3Credentials'
+      | 'hasPomfToken'
+      | 's3AccessKeyIdPreview'
+      | 's3SecretAccessKeyPreview'
+      | 'pomfApiTokenPreview'
+      | 'imgurClientIdPreview'
+    >
   >({
     hasImgurClientId: false,
     hasS3Credentials: false,
@@ -104,6 +113,10 @@ function AdminSettingsPage() {
           hasImgurClientId: resp.hasImgurClientId,
           hasS3Credentials: resp.hasS3Credentials,
           hasPomfToken: resp.hasPomfToken,
+          s3AccessKeyIdPreview: resp.s3AccessKeyIdPreview,
+          s3SecretAccessKeyPreview: resp.s3SecretAccessKeyPreview,
+          pomfApiTokenPreview: resp.pomfApiTokenPreview,
+          imgurClientIdPreview: resp.imgurClientIdPreview,
         })
       })
       .catch((err) => {
@@ -189,6 +202,10 @@ function AdminSettingsPage() {
         hasImgurClientId: resp.hasImgurClientId,
         hasS3Credentials: resp.hasS3Credentials,
         hasPomfToken: resp.hasPomfToken,
+        s3AccessKeyIdPreview: resp.s3AccessKeyIdPreview,
+        s3SecretAccessKeyPreview: resp.s3SecretAccessKeyPreview,
+        pomfApiTokenPreview: resp.pomfApiTokenPreview,
+        imgurClientIdPreview: resp.imgurClientIdPreview,
       })
       setSuccess('Image upload fallback chain saved.')
     } catch (err) {
@@ -395,7 +412,11 @@ function AdminSettingsPage() {
                     disabled={clearPomfToken}
                     value={pomfApiToken}
                     onChange={(e) => setPomfApiToken(e.target.value)}
-                    placeholder={secretsStatus.hasPomfToken ? 'Leave blank to keep existing' : 'Paste API token if required'}
+                    placeholder={
+                      secretsStatus.hasPomfToken
+                        ? `Saved (${secretsStatus.pomfApiTokenPreview || '••••'}) — leave blank to keep`
+                        : 'Paste API token if required'
+                    }
                   />
                   <FormControl.Caption>
                     Write-only and never returned by the API. Env var <code>POMF_API_TOKEN</code> remains supported as fallback.
@@ -475,7 +496,11 @@ function AdminSettingsPage() {
                       disabled={clearS3Credentials}
                       value={s3AccessKeyId}
                       onChange={(e) => setS3AccessKeyId(e.target.value)}
-                      placeholder={secretsStatus.hasS3Credentials ? 'Leave blank to keep existing' : 'Paste access key ID'}
+                      placeholder={
+                        secretsStatus.s3AccessKeyIdPreview
+                          ? `Saved (${secretsStatus.s3AccessKeyIdPreview}) — leave blank to keep`
+                          : 'Paste access key ID'
+                      }
                     />
                   </FormControl>
                   <FormControl>
@@ -487,7 +512,11 @@ function AdminSettingsPage() {
                       disabled={clearS3Credentials}
                       value={s3SecretAccessKey}
                       onChange={(e) => setS3SecretAccessKey(e.target.value)}
-                      placeholder={secretsStatus.hasS3Credentials ? 'Leave blank to keep existing' : 'Paste secret access key'}
+                      placeholder={
+                        secretsStatus.s3SecretAccessKeyPreview
+                          ? `Saved (${secretsStatus.s3SecretAccessKeyPreview}) — leave blank to keep`
+                          : 'Paste secret access key'
+                      }
                     />
                   </FormControl>
                 </div>
@@ -531,7 +560,11 @@ function AdminSettingsPage() {
                     disabled={clearImgurClientId}
                     value={imgurClientId}
                     onChange={(e) => setImgurClientId(e.target.value)}
-                    placeholder={secretsStatus.hasImgurClientId ? 'Leave blank to keep existing' : 'Paste Imgur Client ID'}
+                    placeholder={
+                      secretsStatus.hasImgurClientId
+                        ? `Saved (${secretsStatus.imgurClientIdPreview || '••••'}) — leave blank to keep`
+                        : 'Paste Imgur Client ID'
+                    }
                   />
                   <FormControl.Caption>
                     Write-only and never returned by the API. Env var <code>IMGUR_CLIENT_ID</code> remains supported as fallback.

@@ -39,7 +39,7 @@ export const Route = createFileRoute('/profile/')({
 type AvatarMode = 'discord' | 'custom'
 
 function inferAvatarMode(image: string | null | undefined): AvatarMode {
-  if (!image || isDiscordCdnUrl(image)) return 'discord'
+  if (!image || isDiscordCdnUrl(image) || image.includes('/api/avatars/')) return 'discord'
   return 'custom'
 }
 

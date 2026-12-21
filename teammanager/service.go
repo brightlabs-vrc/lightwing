@@ -281,7 +281,7 @@ func toTeam(org *sqlc.Organization, members []sqlc.ListMemberRowsRow) *Team {
 			Name:   displayName(m.Name, m.VrchatUsername),
 			Slug:   slug,
 			Role:   m.Role,
-			Image:  img,
+			Image:  shared.ResolveAvatarURLPtr(m.UserId, img),
 		})
 	}
 	slots := auth.AdministratorRoleLimit - adminCount
@@ -692,7 +692,7 @@ func loadTeam(ctx context.Context, id string) (*Team, error) {
 				Name:   displayName(m.Name, m.VrchatUsername),
 				Slug:   slug,
 				Role:   role,
-				Image:  img,
+				Image:  shared.ResolveAvatarURLPtr(m.UserId, img),
 			})
 		}
 
@@ -734,7 +734,7 @@ func loadTeam(ctx context.Context, id string) (*Team, error) {
 								Name:   displayName(m.Name, m.VrchatUsername),
 								Slug:   slug,
 								Role:   m.Role,
-								Image:  img,
+								Image:  shared.ResolveAvatarURLPtr(m.UserId, img),
 							})
 						}
 					}
@@ -883,7 +883,7 @@ func loadTeam(ctx context.Context, id string) (*Team, error) {
 								Name:   displayName(r.Name, r.VrchatUsername),
 								Slug:   slug,
 								Role:   "member",
-								Image:  img,
+								Image:  shared.ResolveAvatarURLPtr(r.UserId, img),
 							})
 						}
 					}

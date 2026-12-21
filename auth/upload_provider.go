@@ -107,7 +107,13 @@ func loadImageUploadConfig(ctx context.Context) ImageUploadConfig {
 		return cfg
 	}
 	row, err := q().GetSiteSetting(ctx, imageUploadSettingKey)
-	if err != nil || len(row.Value) == 0 {
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			rlog.Error("failed to load image_upload_config from site_setting", "err", err)
+		}
+		return cfg
+	}
+	if len(row.Value) == 0 {
 		return cfg
 	}
 	if err := json.Unmarshal(row.Value, &cfg); err != nil {
@@ -431,10 +437,26 @@ type imageUploadRuntimeSecrets struct {
 	ImgurClientID     string `json:"imgurClientId,omitempty"`
 }
 
+func maskSecretPreview(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if len(trimmed) <= 4 {
+		return "••••"
+	}
+	return "••••" + trimmed[len(trimmed)-4:]
+}
+
 func (s *Service) loadRuntimeUploadSecrets(ctx context.Context) imageUploadRuntimeSecrets {
 	var out imageUploadRuntimeSecrets
 	if db != nil {
-		if row, err := q().GetSiteSetting(ctx, imageUploadSecretsSettingKey); err == nil && len(row.Value) > 0 {
+		row, err := q().GetSiteSetting(ctx, imageUploadSecretsSettingKey)
+		if err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				rlog.Error("failed to load image_upload_secrets from site_setting", "err", err)
+			}
+		} else if len(row.Value) > 0 {
 			if err := json.Unmarshal(row.Value, &out); err != nil {
 				rlog.Warn("invalid image_upload_secrets JSON; ignoring stored values", "err", err)
 			}
@@ -511,10 +533,14 @@ func uploadWithFallback(ctx context.Context, providers []ImageUploadProvider, ke
 // AdminImageUploadSettingsResponse returns non-secret provider config plus
 // boolean flags showing which Encore secrets are present.
 type AdminImageUploadSettingsResponse struct {
-	Config           ImageUploadConfig `json:"config"`
-	HasImgurClientID bool              `json:"hasImgurClientId"`
-	HasS3Credentials bool              `json:"hasS3Credentials"`
-	HasPomfToken     bool              `json:"hasPomfToken"`
+	Config                   ImageUploadConfig `json:"config"`
+	HasImgurClientID         bool              `json:"hasImgurClientId"`
+	HasS3Credentials         bool              `json:"hasS3Credentials"`
+	HasPomfToken             bool              `json:"hasPomfToken"`
+	S3AccessKeyIDPreview     string            `json:"s3AccessKeyIdPreview,omitempty"`
+	S3SecretAccessKeyPreview string            `json:"s3SecretAccessKeyPreview,omitempty"`
+	PomfAPITokenPreview      string            `json:"pomfApiTokenPreview,omitempty"`
+	ImgurClientIDPreview     string            `json:"imgurClientIdPreview,omitempty"`
 }
 
 // PublicUploadConfigResponse tells frontend forms whether direct image uploads
@@ -646,18 +672,29 @@ func (s *Service) GetPublicUploadConfig(ctx context.Context) (*PublicUploadConfi
 	}, nil
 }
 
-// UpdateImageUploadSettingsRequest carries non-secret upload config plus
-// optional write-only credential updates. Blank credential fields leave
-// previously saved keys intact unless the corresponding clear flag is true.
+// UpdateImageUploadSettingsRequest carries flat non-secret upload config fields
+// (avoiding embedded structs for reliable Encore API decoding) plus optional
+// write-only credential updates. Blank credential fields leave previously saved
+// keys intact unless the corresponding clear flag is true.
 type UpdateImageUploadSettingsRequest struct {
-	ImageUploadConfig
-	S3AccessKeyID      string `json:"s3AccessKeyId,omitempty" encore:"sensitive"`
-	S3SecretAccessKey  string `json:"s3SecretAccessKey,omitempty" encore:"sensitive"`
-	ClearS3Credentials bool   `json:"clearS3Credentials,omitempty"`
-	PomfAPIToken       string `json:"pomfApiToken,omitempty" encore:"sensitive"`
-	ClearPomfToken     bool   `json:"clearPomfToken,omitempty"`
-	ImgurClientID      string `json:"imgurClientId,omitempty" encore:"sensitive"`
-	ClearImgurClientID bool   `json:"clearImgurClientId,omitempty"`
+	Provider           ImageUploadProviderName   `json:"provider"`
+	ProviderChain      []ImageUploadProviderName `json:"providerChain"`
+	MaxBytes           int                       `json:"maxBytes"`
+	AllowedMimeTypes   []string                  `json:"allowedMimeTypes"`
+	S3PublicBaseURL    string                    `json:"s3PublicBaseUrl"`
+	S3Endpoint         string                    `json:"s3Endpoint"`
+	S3Bucket           string                    `json:"s3Bucket"`
+	S3Region           string                    `json:"s3Region"`
+	PomfUploadURL      string                    `json:"pomfUploadUrl"`
+	PomfPublicBaseURL  string                    `json:"pomfPublicBaseUrl"`
+	PomfFieldName      string                    `json:"pomfFieldName"`
+	S3AccessKeyID      string                    `json:"s3AccessKeyId,omitempty" encore:"sensitive"`
+	S3SecretAccessKey  string                    `json:"s3SecretAccessKey,omitempty" encore:"sensitive"`
+	ClearS3Credentials bool                      `json:"clearS3Credentials,omitempty"`
+	PomfAPIToken       string                    `json:"pomfApiToken,omitempty" encore:"sensitive"`
+	ClearPomfToken     bool                      `json:"clearPomfToken,omitempty"`
+	ImgurClientID      string                    `json:"imgurClientId,omitempty" encore:"sensitive"`
+	ClearImgurClientID bool                      `json:"clearImgurClientId,omitempty"`
 }
 
 // GetImageUploadSettings returns the active upload provider settings for SITE_ADMIN.
@@ -670,10 +707,14 @@ func (s *Service) GetImageUploadSettings(ctx context.Context) (*AdminImageUpload
 	}
 	sec := s.loadRuntimeUploadSecrets(ctx)
 	return &AdminImageUploadSettingsResponse{
-		Config:           loadImageUploadConfig(ctx),
-		HasImgurClientID: sec.ImgurClientID != "",
-		HasS3Credentials: sec.S3AccessKeyID != "" && sec.S3SecretAccessKey != "",
-		HasPomfToken:     sec.PomfAPIToken != "",
+		Config:                   loadImageUploadConfig(ctx),
+		HasImgurClientID:         sec.ImgurClientID != "",
+		HasS3Credentials:         sec.S3AccessKeyID != "" && sec.S3SecretAccessKey != "",
+		HasPomfToken:             sec.PomfAPIToken != "",
+		S3AccessKeyIDPreview:     maskSecretPreview(sec.S3AccessKeyID),
+		S3SecretAccessKeyPreview: maskSecretPreview(sec.S3SecretAccessKey),
+		PomfAPITokenPreview:      maskSecretPreview(sec.PomfAPIToken),
+		ImgurClientIDPreview:     maskSecretPreview(sec.ImgurClientID),
 	}, nil
 }
 
@@ -685,7 +726,19 @@ func (s *Service) UpdateImageUploadSettings(ctx context.Context, p *UpdateImageU
 	if !isSiteAdmin(actor.SiteRole) {
 		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin required"}
 	}
-	cfg := p.ImageUploadConfig
+	cfg := ImageUploadConfig{
+		Provider:          p.Provider,
+		ProviderChain:     p.ProviderChain,
+		MaxBytes:          p.MaxBytes,
+		AllowedMimeTypes:  p.AllowedMimeTypes,
+		S3PublicBaseURL:   p.S3PublicBaseURL,
+		S3Endpoint:        p.S3Endpoint,
+		S3Bucket:          p.S3Bucket,
+		S3Region:          p.S3Region,
+		PomfUploadURL:     p.PomfUploadURL,
+		PomfPublicBaseURL: p.PomfPublicBaseURL,
+		PomfFieldName:     p.PomfFieldName,
+	}
 	if err := validateImageUploadConfig(&cfg); err != nil {
 		return nil, err
 	}
@@ -752,7 +805,19 @@ func (s *Service) UpdateImageUploadSettings(ctx context.Context, p *UpdateImageU
 		}
 	}
 
-	return s.GetImageUploadSettings(ctx)
+	resp, err := s.GetImageUploadSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rlog.Info("updated image upload settings",
+		"userId", actor.UserID,
+		"providerChain", resp.Config.ProviderChain,
+		"secretsDirty", secretsDirty,
+		"hasS3Credentials", resp.HasS3Credentials,
+		"hasPomfToken", resp.HasPomfToken,
+		"hasImgurClientId", resp.HasImgurClientID,
+	)
+	return resp, nil
 }
 
 // UploadImageRequest accepts a base64-encoded image (typically lossless WebP

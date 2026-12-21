@@ -160,7 +160,7 @@ func CalculateAndCacheLeaderboardForYear(ctx context.Context, year int) ([]Leade
 			UserID:                 r.UserID,
 			Name:                   name,
 			Slug:                   slug,
-			Image:                  img,
+			Image:                  shared.ResolveAvatarURLPtr(r.UserID, img),
 			ClassTier:              ct,
 			TotalPoints:            int(r.TotalPoints),
 			AveragePosition:        r.AvgPosition,

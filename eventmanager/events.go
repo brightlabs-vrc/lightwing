@@ -563,7 +563,7 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 				if sErr := uRows.Scan(&uid, &slugVal, &imgVal, &role); sErr == nil {
 					userMeta[uid] = eventUserMeta{
 						Slug:     nullString(slugVal),
-						Image:    nullString(imgVal),
+						Image:    shared.ResolveAvatarURLPtr(uid, nullString(imgVal)),
 						SiteRole: role,
 					}
 				}

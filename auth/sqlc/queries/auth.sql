@@ -161,7 +161,7 @@ WHERE "key" = $1;
 
 -- name: UpsertSiteSetting :exec
 INSERT INTO "site_setting" ("key", value, "updatedBy", "updatedAt")
-VALUES ($1, $2, $3, $4)
+VALUES ($1, $2::jsonb, $3, $4)
 ON CONFLICT ("key") DO UPDATE
 SET value = EXCLUDED.value,
     "updatedBy" = EXCLUDED."updatedBy",

@@ -26,6 +26,10 @@ export interface AdminImageUploadSettingsResponse {
   hasImgurClientId: boolean
   hasS3Credentials: boolean
   hasPomfToken: boolean
+  s3AccessKeyIdPreview?: string
+  s3SecretAccessKeyPreview?: string
+  pomfApiTokenPreview?: string
+  imgurClientIdPreview?: string
 }
 
 export interface PublicUploadConfigResponse {

@@ -158,7 +158,7 @@ func (r *userRow) toProfile(teams []TeamAffiliation) *UserProfile {
 		Name:           name,
 		Slug:           nullToPtr(r.Slug),
 		Email:          r.Email,
-		Image:          nullToPtr(r.Image),
+		Image:          shared.ResolveAvatarURLPtr(r.ID, nullToPtr(r.Image)),
 		Biography:      nullToPtr(r.Biography),
 		CareerOverview: nullToPtr(r.CareerOverview),
 		VrchatUsername: nullToPtr(r.VrchatUsername),
@@ -642,7 +642,7 @@ func searchUsers(ctx context.Context, actor *Actor, search string, limit int) (*
 			ID:             r.ID,
 			Name:           displayName,
 			Slug:           nullToPtr(r.Slug),
-			Image:          nullToPtr(r.Image),
+			Image:          shared.ResolveAvatarURLPtr(r.ID, nullToPtr(r.Image)),
 			VrchatUsername: nullToPtr(r.VrchatUsername),
 			ClassTier:      nullToPtr(r.ClassTier),
 		})

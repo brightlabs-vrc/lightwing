@@ -11,6 +11,7 @@ import (
 	"encore.app/auth"
 	"encore.app/eventmanager/sqlc"
 	"encore.app/scorecalc"
+	"encore.app/shared"
 )
 
 // Class tiers and datasets endpoints.
@@ -188,7 +189,7 @@ func ListOrgClasses(ctx context.Context, p *ListOrgClassesQuery) (*ListOrgClasse
 			UserID:    r.UserId,
 			Name:      r.Name,
 			Slug:      nullString(r.Slug),
-			Image:     nullString(r.Image),
+			Image:     shared.ResolveAvatarURLPtr(r.UserId, nullString(r.Image)),
 			ClassTier: classTierPtr(nullStringFromAny(r.ClassTier)),
 			UpdatedAt: isoTime(r.UpdatedAt),
 		})

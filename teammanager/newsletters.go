@@ -122,7 +122,7 @@ func newsletterFromFields(
 		AuthorID:         authorID,
 		AuthorName:       displayName(authorName, authorVRC),
 		AuthorSlug:       nullStrToPtr(authorSlug),
-		AuthorImage:      nullStrToPtr(authorImage),
+		AuthorImage:      shared.ResolveAvatarURLPtr(authorID, nullStrToPtr(authorImage)),
 		Title:            title,
 		Slug:             slug,
 		Summary:          nullStrToPtr(summary),

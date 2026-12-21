@@ -3,8 +3,11 @@ package shared
 import (
 	"crypto/rand"
 	"fmt"
+	"net/url"
+	"strings"
 	"sync"
 
+	"encore.dev"
 	"encore.dev/storage/cache"
 	"encore.dev/storage/sqldb"
 )
@@ -57,4 +60,41 @@ func SetTestDB(testDB *sqldb.Database) {
 	for _, h := range dbHandles {
 		*h = *testDB
 	}
+}
+
+// IsDiscordAvatarHost reports whether host serves Discord CDN/media avatars.
+func IsDiscordAvatarHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	return h == "cdn.discordapp.com" || h == "media.discordapp.net"
+}
+
+// ResolveAvatarURL rewrites Discord CDN avatar URLs to the cached
+// /api/avatars/:userId endpoint so clients always go through the 30-day Object
+// Storage cache instead of bypassing it.
+func ResolveAvatarURL(userID, rawURL string) string {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" || userID == "" {
+		return trimmed
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return trimmed
+	}
+	if IsDiscordAvatarHost(u.Hostname()) {
+		base := strings.TrimSuffix(encore.Meta().APIBaseURL.String(), "/")
+		return base + "/api/avatars/" + url.PathEscape(userID)
+	}
+	return trimmed
+}
+
+// ResolveAvatarURLPtr is the pointer variant of ResolveAvatarURL.
+func ResolveAvatarURLPtr(userID string, raw *string) *string {
+	if raw == nil {
+		return nil
+	}
+	resolved := ResolveAvatarURL(userID, *raw)
+	if resolved == "" {
+		return nil
+	}
+	return &resolved
 }

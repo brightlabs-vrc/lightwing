@@ -9,6 +9,7 @@ import (
 	encoreauth "encore.dev/beta/auth"
 	"encore.dev/beta/errs"
 	"encore.app/auth"
+	"encore.app/shared"
 	"encore.app/teammanager/sqlc"
 )
 
@@ -60,7 +61,7 @@ func listTeamMembers(ctx context.Context, id, search string, limit, offset int) 
 				Name:   mName,
 				Slug:   slug,
 				Role:   role,
-				Image:  img,
+				Image:  shared.ResolveAvatarURLPtr(m.UserId, img),
 			})
 		}
 		total := len(members)
@@ -148,7 +149,7 @@ func listTeamMembers(ctx context.Context, id, search string, limit, offset int) 
 			Name:   displayName(m.Name, m.VrchatUsername),
 			Slug:   slug,
 			Role:   m.Role,
-			Image:  img,
+			Image:  shared.ResolveAvatarURLPtr(m.UserID, img),
 		})
 	}
 	return &ListTeamMembersResponse{Members: members, Total: int(total)}, nil

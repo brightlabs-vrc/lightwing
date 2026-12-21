@@ -9,6 +9,7 @@ import (
 	encoreauth "encore.dev/beta/auth"
 	"encore.dev/beta/errs"
 	"encore.app/auth"
+	"encore.app/shared"
 	"encore.app/teammanager/sqlc"
 )
 
@@ -719,7 +720,7 @@ func getAdminOrganization(ctx context.Context, id string) (*AdminOrganizationDet
 			Name:   displayName(m.Name, m.VrchatUsername),
 			Slug:   slug,
 			Role:   m.Role,
-			Image:  img,
+			Image:  shared.ResolveAvatarURLPtr(m.UserId, img),
 		})
 	}
 
