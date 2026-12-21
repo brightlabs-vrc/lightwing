@@ -69,6 +69,13 @@ function AdminSettingsPage() {
   const isSiteAdmin = session?.user.siteRole === 'SITE_ADMIN'
 
   const [config, setConfig] = useState<ImageUploadConfig>(DEFAULT_CONFIG)
+  const [s3AccessKeyId, setS3AccessKeyId] = useState('')
+  const [s3SecretAccessKey, setS3SecretAccessKey] = useState('')
+  const [clearS3Credentials, setClearS3Credentials] = useState(false)
+  const [pomfApiToken, setPomfApiToken] = useState('')
+  const [clearPomfToken, setClearPomfToken] = useState(false)
+  const [imgurClientId, setImgurClientId] = useState('')
+  const [clearImgurClientId, setClearImgurClientId] = useState(false)
   const [providerToAdd, setProviderToAdd] = useState<Exclude<ImageUploadProviderName, 'disabled'>>('encore_objects')
   const [secretsStatus, setSecretsStatus] = useState<
     Pick<AdminImageUploadSettingsResponse, 'hasImgurClientId' | 'hasS3Credentials' | 'hasPomfToken'>
@@ -159,12 +166,25 @@ function AdminSettingsPage() {
     setError(null)
     setSuccess(null)
     try {
-      const payload: ImageUploadConfig = {
+      const resp = await updateAdminImageUploadSettings({
         ...config,
         provider: config.providerChain[0] ?? 'disabled',
-      }
-      const resp = await updateAdminImageUploadSettings(payload)
+        ...(s3AccessKeyId.trim() ? { s3AccessKeyId: s3AccessKeyId.trim() } : {}),
+        ...(s3SecretAccessKey.trim() ? { s3SecretAccessKey: s3SecretAccessKey.trim() } : {}),
+        ...(clearS3Credentials ? { clearS3Credentials: true } : {}),
+        ...(pomfApiToken.trim() ? { pomfApiToken: pomfApiToken.trim() } : {}),
+        ...(clearPomfToken ? { clearPomfToken: true } : {}),
+        ...(imgurClientId.trim() ? { imgurClientId: imgurClientId.trim() } : {}),
+        ...(clearImgurClientId ? { clearImgurClientId: true } : {}),
+      })
       setConfig(normalizeLoadedConfig(resp.config))
+      setS3AccessKeyId('')
+      setS3SecretAccessKey('')
+      setClearS3Credentials(false)
+      setPomfApiToken('')
+      setClearPomfToken(false)
+      setImgurClientId('')
+      setClearImgurClientId(false)
       setSecretsStatus({
         hasImgurClientId: resp.hasImgurClientId,
         hasS3Credentials: resp.hasS3Credentials,
@@ -347,12 +367,40 @@ function AdminSettingsPage() {
                     placeholder="files[]"
                   />
                 </FormControl>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
-                  <span>Optional Encore Secret <code>POMF_API_TOKEN</code>:</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '13px' }}>
+                  <span>Optional Pomf API Token:</span>
                   <Label variant={secretsStatus.hasPomfToken ? 'success' : 'secondary'}>
                     {secretsStatus.hasPomfToken ? 'Configured' : 'Not set (anonymous)'}
                   </Label>
+                  {secretsStatus.hasPomfToken && (
+                    <Button
+                      type="button"
+                      size="small"
+                      variant={clearPomfToken ? 'danger' : 'default'}
+                      onClick={() => {
+                        setClearPomfToken((prev) => !prev)
+                        setPomfApiToken('')
+                      }}
+                    >
+                      {clearPomfToken ? 'Will clear on save (Undo)' : 'Clear saved token'}
+                    </Button>
+                  )}
                 </div>
+                <FormControl>
+                  <FormControl.Label>Pomf API Token (optional)</FormControl.Label>
+                  <TextInput
+                    block
+                    type="password"
+                    autoComplete="off"
+                    disabled={clearPomfToken}
+                    value={pomfApiToken}
+                    onChange={(e) => setPomfApiToken(e.target.value)}
+                    placeholder={secretsStatus.hasPomfToken ? 'Leave blank to keep existing' : 'Paste API token if required'}
+                  />
+                  <FormControl.Caption>
+                    Write-only and never returned by the API. Env var <code>POMF_API_TOKEN</code> remains supported as fallback.
+                  </FormControl.Caption>
+                </FormControl>
               </div>
             )}
 
@@ -397,12 +445,55 @@ function AdminSettingsPage() {
                     placeholder="https://cdn.example.com"
                   />
                 </FormControl>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
-                  <span>Secrets <code>UPLOAD_S3_ACCESS_KEY_ID</code> &amp; <code>UPLOAD_S3_SECRET_ACCESS_KEY</code>:</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '13px' }}>
+                  <span>S3 Credentials Status:</span>
                   <Label variant={secretsStatus.hasS3Credentials ? 'success' : 'danger'}>
                     {secretsStatus.hasS3Credentials ? 'Configured' : 'Missing'}
                   </Label>
+                  {secretsStatus.hasS3Credentials && (
+                    <Button
+                      type="button"
+                      size="small"
+                      variant={clearS3Credentials ? 'danger' : 'default'}
+                      onClick={() => {
+                        setClearS3Credentials((prev) => !prev)
+                        setS3AccessKeyId('')
+                        setS3SecretAccessKey('')
+                      }}
+                    >
+                      {clearS3Credentials ? 'Will clear on save (Undo)' : 'Clear saved keys'}
+                    </Button>
+                  )}
                 </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <FormControl>
+                    <FormControl.Label>Access Key ID</FormControl.Label>
+                    <TextInput
+                      block
+                      type="password"
+                      autoComplete="off"
+                      disabled={clearS3Credentials}
+                      value={s3AccessKeyId}
+                      onChange={(e) => setS3AccessKeyId(e.target.value)}
+                      placeholder={secretsStatus.hasS3Credentials ? 'Leave blank to keep existing' : 'Paste access key ID'}
+                    />
+                  </FormControl>
+                  <FormControl>
+                    <FormControl.Label>Secret Access Key</FormControl.Label>
+                    <TextInput
+                      block
+                      type="password"
+                      autoComplete="off"
+                      disabled={clearS3Credentials}
+                      value={s3SecretAccessKey}
+                      onChange={(e) => setS3SecretAccessKey(e.target.value)}
+                      placeholder={secretsStatus.hasS3Credentials ? 'Leave blank to keep existing' : 'Paste secret access key'}
+                    />
+                  </FormControl>
+                </div>
+                <span style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
+                  Saved keys are write-only and never returned by the API. Environment variables <code>UPLOAD_S3_ACCESS_KEY_ID</code> / <code>UPLOAD_S3_SECRET_ACCESS_KEY</code> remain supported as fallback.
+                </span>
               </div>
             )}
 
@@ -412,12 +503,40 @@ function AdminSettingsPage() {
                 <Flash variant="warning">
                   <strong>Heads up:</strong> Imgur&apos;s Terms of Service prohibit using Imgur strictly as a website CDN. Anonymous uploads are rate-limited (~1,250/day), Imgur may block hotlinking on certain referrers, and it is blocked by some ISPs/regions. Prefer Encore Object Storage, R2/S3, or your own Pomf host when possible.
                 </Flash>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
-                  <span>Encore Secret <code>IMGUR_CLIENT_ID</code>:</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '13px' }}>
+                  <span>Imgur Client ID Status:</span>
                   <Label variant={secretsStatus.hasImgurClientId ? 'success' : 'danger'}>
                     {secretsStatus.hasImgurClientId ? 'Configured' : 'Missing'}
                   </Label>
+                  {secretsStatus.hasImgurClientId && (
+                    <Button
+                      type="button"
+                      size="small"
+                      variant={clearImgurClientId ? 'danger' : 'default'}
+                      onClick={() => {
+                        setClearImgurClientId((prev) => !prev)
+                        setImgurClientId('')
+                      }}
+                    >
+                      {clearImgurClientId ? 'Will clear on save (Undo)' : 'Clear saved Client ID'}
+                    </Button>
+                  )}
                 </div>
+                <FormControl>
+                  <FormControl.Label>Imgur Client ID</FormControl.Label>
+                  <TextInput
+                    block
+                    type="password"
+                    autoComplete="off"
+                    disabled={clearImgurClientId}
+                    value={imgurClientId}
+                    onChange={(e) => setImgurClientId(e.target.value)}
+                    placeholder={secretsStatus.hasImgurClientId ? 'Leave blank to keep existing' : 'Paste Imgur Client ID'}
+                  />
+                  <FormControl.Caption>
+                    Write-only and never returned by the API. Env var <code>IMGUR_CLIENT_ID</code> remains supported as fallback.
+                  </FormControl.Caption>
+                </FormControl>
               </div>
             )}
 

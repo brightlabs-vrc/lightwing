@@ -30,9 +30,10 @@ import (
 )
 
 const (
-	imageUploadSettingKey = "image_upload_config"
-	defaultMaxUploadBytes = 2 * 1024 * 1024 // 2 MB
-	maxAllowedUploadBytes = 10 * 1024 * 1024
+	imageUploadSettingKey        = "image_upload_config"
+	imageUploadSecretsSettingKey = "image_upload_secrets"
+	defaultMaxUploadBytes        = 2 * 1024 * 1024 // 2 MB
+	maxAllowedUploadBytes        = 10 * 1024 * 1024
 )
 
 var publicUploadsBucket = objects.NewBucket("public-uploads", objects.BucketConfig{
@@ -423,13 +424,41 @@ func (p *s3CompatibleProvider) Upload(ctx context.Context, key, contentType stri
 	return strings.TrimSuffix(p.publicBaseURL, "/") + "/" + strings.TrimPrefix(key, "/"), nil
 }
 
-func (s *Service) resolveUploadProviderByName(name ImageUploadProviderName, cfg ImageUploadConfig) (ImageUploadProvider, error) {
-	var sec *serviceSecrets
-	if s != nil && s.secrets != nil {
-		sec = s.secrets
-	} else {
-		sec = &serviceSecrets{}
+type imageUploadRuntimeSecrets struct {
+	S3AccessKeyID     string `json:"s3AccessKeyId,omitempty"`
+	S3SecretAccessKey string `json:"s3SecretAccessKey,omitempty"`
+	PomfAPIToken      string `json:"pomfApiToken,omitempty"`
+	ImgurClientID     string `json:"imgurClientId,omitempty"`
+}
+
+func (s *Service) loadRuntimeUploadSecrets(ctx context.Context) imageUploadRuntimeSecrets {
+	var out imageUploadRuntimeSecrets
+	if db != nil {
+		if row, err := q().GetSiteSetting(ctx, imageUploadSecretsSettingKey); err == nil && len(row.Value) > 0 {
+			if err := json.Unmarshal(row.Value, &out); err != nil {
+				rlog.Warn("invalid image_upload_secrets JSON; ignoring stored values", "err", err)
+			}
+		}
 	}
+	if s != nil && s.secrets != nil {
+		if out.S3AccessKeyID == "" {
+			out.S3AccessKeyID = s.secrets.UploadS3AccessKeyID
+		}
+		if out.S3SecretAccessKey == "" {
+			out.S3SecretAccessKey = s.secrets.UploadS3SecretAccessKey
+		}
+		if out.PomfAPIToken == "" {
+			out.PomfAPIToken = s.secrets.PomfAPIToken
+		}
+		if out.ImgurClientID == "" {
+			out.ImgurClientID = s.secrets.ImgurClientID
+		}
+	}
+	return out
+}
+
+func (s *Service) resolveUploadProviderByName(ctx context.Context, name ImageUploadProviderName, cfg ImageUploadConfig) (ImageUploadProvider, error) {
+	sec := s.loadRuntimeUploadSecrets(ctx)
 	switch name {
 	case UploadProviderDisabled, "":
 		return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "image uploads are currently disabled"}
@@ -450,8 +479,8 @@ func (s *Service) resolveUploadProviderByName(name ImageUploadProviderName, cfg 
 			bucket:        strings.TrimSpace(cfg.S3Bucket),
 			region:        strings.TrimSpace(cfg.S3Region),
 			publicBaseURL: strings.TrimSpace(cfg.S3PublicBaseURL),
-			accessKeyID:   sec.UploadS3AccessKeyID,
-			secretKey:     sec.UploadS3SecretAccessKey,
+			accessKeyID:   sec.S3AccessKeyID,
+			secretKey:     sec.S3SecretAccessKey,
 		}, nil
 	default:
 		return nil, &errs.Error{Code: errs.InvalidArgument, Message: fmt.Sprintf("unknown upload provider: %s", name)}
@@ -617,6 +646,20 @@ func (s *Service) GetPublicUploadConfig(ctx context.Context) (*PublicUploadConfi
 	}, nil
 }
 
+// UpdateImageUploadSettingsRequest carries non-secret upload config plus
+// optional write-only credential updates. Blank credential fields leave
+// previously saved keys intact unless the corresponding clear flag is true.
+type UpdateImageUploadSettingsRequest struct {
+	ImageUploadConfig
+	S3AccessKeyID      string `json:"s3AccessKeyId,omitempty" encore:"sensitive"`
+	S3SecretAccessKey  string `json:"s3SecretAccessKey,omitempty" encore:"sensitive"`
+	ClearS3Credentials bool   `json:"clearS3Credentials,omitempty"`
+	PomfAPIToken       string `json:"pomfApiToken,omitempty" encore:"sensitive"`
+	ClearPomfToken     bool   `json:"clearPomfToken,omitempty"`
+	ImgurClientID      string `json:"imgurClientId,omitempty" encore:"sensitive"`
+	ClearImgurClientID bool   `json:"clearImgurClientId,omitempty"`
+}
+
 // GetImageUploadSettings returns the active upload provider settings for SITE_ADMIN.
 //
 //encore:api auth method=GET path=/api/admin/settings/image-upload
@@ -625,16 +668,11 @@ func (s *Service) GetImageUploadSettings(ctx context.Context) (*AdminImageUpload
 	if !isSiteAdmin(actor.SiteRole) {
 		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin required"}
 	}
-	var sec *serviceSecrets
-	if s != nil && s.secrets != nil {
-		sec = s.secrets
-	} else {
-		sec = &serviceSecrets{}
-	}
+	sec := s.loadRuntimeUploadSecrets(ctx)
 	return &AdminImageUploadSettingsResponse{
 		Config:           loadImageUploadConfig(ctx),
 		HasImgurClientID: sec.ImgurClientID != "",
-		HasS3Credentials: sec.UploadS3AccessKeyID != "" && sec.UploadS3SecretAccessKey != "",
+		HasS3Credentials: sec.S3AccessKeyID != "" && sec.S3SecretAccessKey != "",
 		HasPomfToken:     sec.PomfAPIToken != "",
 	}, nil
 }
@@ -642,15 +680,17 @@ func (s *Service) GetImageUploadSettings(ctx context.Context) (*AdminImageUpload
 // UpdateImageUploadSettings updates the active image upload provider config (SITE_ADMIN only).
 //
 //encore:api auth method=PUT path=/api/admin/settings/image-upload
-func (s *Service) UpdateImageUploadSettings(ctx context.Context, p *ImageUploadConfig) (*AdminImageUploadSettingsResponse, error) {
+func (s *Service) UpdateImageUploadSettings(ctx context.Context, p *UpdateImageUploadSettingsRequest) (*AdminImageUploadSettingsResponse, error) {
 	actor := encoreauth.Data().(*Actor)
 	if !isSiteAdmin(actor.SiteRole) {
 		return nil, &errs.Error{Code: errs.PermissionDenied, Message: "site admin required"}
 	}
-	if err := validateImageUploadConfig(p); err != nil {
+	cfg := p.ImageUploadConfig
+	if err := validateImageUploadConfig(&cfg); err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(p)
+	now := time.Now().UTC()
+	raw, err := json.Marshal(&cfg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal upload config: %w", err)
 	}
@@ -658,10 +698,60 @@ func (s *Service) UpdateImageUploadSettings(ctx context.Context, p *ImageUploadC
 		Key:       imageUploadSettingKey,
 		Value:     raw,
 		UpdatedBy: sql.NullString{String: actor.UserID, Valid: true},
-		UpdatedAt: time.Now().UTC(),
+		UpdatedAt: now,
 	}); err != nil {
 		return nil, fmt.Errorf("failed to save upload settings: %w", err)
 	}
+
+	s3KeyID := strings.TrimSpace(p.S3AccessKeyID)
+	s3Secret := strings.TrimSpace(p.S3SecretAccessKey)
+	pomfToken := strings.TrimSpace(p.PomfAPIToken)
+	imgurID := strings.TrimSpace(p.ImgurClientID)
+
+	secretsDirty := p.ClearS3Credentials || s3KeyID != "" || s3Secret != "" ||
+		p.ClearPomfToken || pomfToken != "" ||
+		p.ClearImgurClientID || imgurID != ""
+
+	if secretsDirty {
+		var stored imageUploadRuntimeSecrets
+		if row, err := q().GetSiteSetting(ctx, imageUploadSecretsSettingKey); err == nil && len(row.Value) > 0 {
+			_ = json.Unmarshal(row.Value, &stored)
+		}
+		if p.ClearS3Credentials {
+			stored.S3AccessKeyID = ""
+			stored.S3SecretAccessKey = ""
+		} else {
+			if s3KeyID != "" {
+				stored.S3AccessKeyID = s3KeyID
+			}
+			if s3Secret != "" {
+				stored.S3SecretAccessKey = s3Secret
+			}
+		}
+		if p.ClearPomfToken {
+			stored.PomfAPIToken = ""
+		} else if pomfToken != "" {
+			stored.PomfAPIToken = pomfToken
+		}
+		if p.ClearImgurClientID {
+			stored.ImgurClientID = ""
+		} else if imgurID != "" {
+			stored.ImgurClientID = imgurID
+		}
+		secRaw, err := json.Marshal(&stored)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal upload credentials: %w", err)
+		}
+		if err := q().UpsertSiteSetting(ctx, sqlc.UpsertSiteSettingParams{
+			Key:       imageUploadSecretsSettingKey,
+			Value:     secRaw,
+			UpdatedBy: sql.NullString{String: actor.UserID, Valid: true},
+			UpdatedAt: now,
+		}); err != nil {
+			return nil, fmt.Errorf("failed to save upload credentials: %w", err)
+		}
+	}
+
 	return s.GetImageUploadSettings(ctx)
 }
 
@@ -696,7 +786,7 @@ func (s *Service) UploadImage(ctx context.Context, p *UploadImageRequest) (*Uplo
 	}
 	providers := make([]ImageUploadProvider, 0, len(chain))
 	for _, name := range chain {
-		provider, err := s.resolveUploadProviderByName(name, cfg)
+		provider, err := s.resolveUploadProviderByName(ctx, name, cfg)
 		if err != nil {
 			rlog.Warn("skipping invalid upload provider in chain", "provider", name, "err", err)
 			continue

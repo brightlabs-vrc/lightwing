@@ -82,8 +82,18 @@ export async function getAdminImageUploadSettings(): Promise<AdminImageUploadSet
   return res.json() as Promise<AdminImageUploadSettingsResponse>
 }
 
+export interface UpdateImageUploadSettingsPayload extends ImageUploadConfig {
+  s3AccessKeyId?: string
+  s3SecretAccessKey?: string
+  clearS3Credentials?: boolean
+  pomfApiToken?: string
+  clearPomfToken?: boolean
+  imgurClientId?: string
+  clearImgurClientId?: boolean
+}
+
 export async function updateAdminImageUploadSettings(
-  config: ImageUploadConfig,
+  config: UpdateImageUploadSettingsPayload,
 ): Promise<AdminImageUploadSettingsResponse> {
   const res = await fetch(`${API_BASE_URL}/api/admin/settings/image-upload`, {
     method: 'PUT',
