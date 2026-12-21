@@ -46,12 +46,7 @@ export const AdminWebPUploadButton: React.FC<AdminWebPUploadButtonProps> = ({
     return null
   }
 
-  const defaultLabel =
-    purpose === 'banner'
-      ? 'Upload Banner (WebP)'
-      : purpose === 'logo'
-        ? 'Upload Logo (WebP)'
-        : 'Upload Avatar (WebP)'
+  const defaultLabel = 'Upload'
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]

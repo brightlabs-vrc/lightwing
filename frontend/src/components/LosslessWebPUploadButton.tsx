@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react'
+import React, { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PixelButton, useToast } from '@pxlkit/ui-kit'
-import { getPublicUploadConfig, uploadImage } from '../lib/upload-api'
-import { encodeFileToLosslessWebP, type EncodeLosslessWebPOptions } from '../lib/webp-encoder'
+import { getPublicUploadConfig } from '../lib/upload-api'
+import { type EncodeLosslessWebPOptions } from '../lib/webp-encoder'
+import { ImageUploadModal } from './ImageUploadModal'
 
 export type ImageUploadPurpose = 'avatar' | 'logo' | 'banner'
 
@@ -20,19 +21,16 @@ export interface LosslessWebPUploadButtonProps {
 }
 
 /**
- * Reusable @pxlkit/ui-kit upload button that lazy-loads @jsquash/webp WASM,
- * resizes the image to the preset bounds, encodes true lossless VP8L WebP, and
- * uploads it to the active site-configured CDN/provider.
+ * Simplified @pxlkit/ui-kit upload button that opens ImageUploadModal.
  */
 export const LosslessWebPUploadButton: React.FC<LosslessWebPUploadButtonProps> = ({
   purpose,
   onUploaded,
-  label,
+  label = 'UPLOAD',
   disabled = false,
 }) => {
   const { toast } = useToast()
-  const inputRef = useRef<HTMLInputElement | null>(null)
-  const [uploading, setUploading] = useState(false)
+  const [open, setOpen] = useState(false)
 
   const { data: uploadConfig } = useQuery({
     queryKey: ['public-upload-config'],
@@ -44,61 +42,28 @@ export const LosslessWebPUploadButton: React.FC<LosslessWebPUploadButtonProps> =
     return null
   }
 
-  const defaultLabel =
-    purpose === 'banner'
-      ? 'UPLOAD BANNER (WEBP)'
-      : purpose === 'logo'
-        ? 'UPLOAD LOGO (WEBP)'
-        : 'UPLOAD LOSSLESS WEBP'
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-
-    setUploading(true)
-    try {
-      const encoded = await encodeFileToLosslessWebP(file, WEBP_PRESETS[purpose])
-      const uploaded = await uploadImage({
-        purpose,
-        contentType: 'image/webp',
-        dataBase64: encoded.base64,
-      })
-      onUploaded(uploaded.url)
-      toast({
-        tone: 'green',
-        title: `Optimized lossless WebP (${encoded.width}×${encoded.height}, ${Math.round(encoded.byteLength / 1024)} KB) — save to apply.`,
-      })
-    } catch (err) {
-      toast({
-        tone: 'red',
-        title: err instanceof Error ? err.message : `Failed to upload ${purpose}`,
-      })
-    } finally {
-      setUploading(false)
-    }
-  }
-
   return (
     <>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        className="hidden"
-        onChange={(e) => void handleFileChange(e)}
-      />
       <PixelButton
         type="button"
-        variant="outline"
+        variant="solid"
         tone="purple"
         size="sm"
-        loading={uploading}
-        disabled={disabled || uploading}
-        onClick={() => inputRef.current?.click()}
+        disabled={disabled}
+        onClick={() => setOpen(true)}
       >
-        {uploading ? 'ENCODING WEBP...' : (label ?? defaultLabel)}
+        {label}
       </PixelButton>
+      <ImageUploadModal
+        open={open}
+        purpose={purpose}
+        preset={WEBP_PRESETS[purpose]}
+        onClose={() => setOpen(false)}
+        onUploaded={(url) => {
+          onUploaded(url)
+          toast({ tone: 'green', title: 'Uploaded! Save to apply changes.' })
+        }}
+      />
     </>
   )
 }

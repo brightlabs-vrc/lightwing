@@ -2,14 +2,13 @@ import { useAuth } from '../../hooks/useAuth'
 import { usePageHead } from '../../hooks/usePageHead'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { requireAuth } from '../../lib/auth-guard'
 import { getMyProfile, updateMyProfile } from '../../lib/public-api'
 import { isValidUserSlug } from '../../lib/slugs'
 import { isDiscordCdnUrl, RECOMMENDED_AVATAR_HOSTS_HINT } from '../../lib/image-urls'
-import { getPublicUploadConfig, uploadImage } from '../../lib/upload-api'
-import { encodeFileToLosslessWebP } from '../../lib/webp-encoder'
 import { DiscordLinkWarningModal } from '../../components/DiscordLinkWarningModal'
+import { LosslessWebPUploadButton } from '../../components/LosslessWebPUploadButton'
 import {
   PixelContainer,
   PixelStack,
@@ -37,6 +36,13 @@ export const Route = createFileRoute('/profile/')({
   component: ProfilePage,
 })
 
+type AvatarMode = 'discord' | 'custom'
+
+function inferAvatarMode(image: string | null | undefined): AvatarMode {
+  if (!image || isDiscordCdnUrl(image)) return 'discord'
+  return 'custom'
+}
+
 function ProfilePage() {
   usePageHead({
     title: 'Edit Profile',
@@ -46,12 +52,11 @@ function ProfilePage() {
   const { session } = useAuth()
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [biography, setBiography] = useState('')
   const [vrchatUsername, setVrchatUsername] = useState('')
   const [slug, setSlug] = useState('')
+  const [avatarMode, setAvatarMode] = useState<AvatarMode>('discord')
   const [avatarUrl, setAvatarUrl] = useState('')
-  const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [discordWarningOpen, setDiscordWarningOpen] = useState(false)
 
   const { data: profile, isLoading } = useQuery({
@@ -60,19 +65,15 @@ function ProfilePage() {
     enabled: !!session,
   })
 
-  const { data: uploadConfig } = useQuery({
-    queryKey: ['public-upload-config'],
-    queryFn: getPublicUploadConfig,
-    staleTime: 60_000,
-  })
-
   // Initialize form values when profile loads
   useEffect(() => {
     if (profile) {
       setBiography(profile.biography ?? '')
       setVrchatUsername(profile.vrchatUsername ?? '')
       setSlug(profile.slug ?? '')
-      setAvatarUrl(profile.image ?? '')
+      const mode = inferAvatarMode(profile.image)
+      setAvatarMode(mode)
+      setAvatarUrl(mode === 'custom' ? (profile.image ?? '') : '')
     }
   }, [profile])
 
@@ -95,7 +96,9 @@ function ProfilePage() {
       ),
     onSuccess: (updated) => {
       queryClient.setQueryData(['my-profile', session?.user.id], updated)
-      setAvatarUrl(updated.image ?? '')
+      const mode = inferAvatarMode(updated.image)
+      setAvatarMode(mode)
+      setAvatarUrl(mode === 'custom' ? (updated.image ?? '') : '')
       toast({ tone: 'green', title: 'Profile updated successfully!' })
     },
   })
@@ -112,15 +115,26 @@ function ProfilePage() {
   const trimmedAvatar = avatarUrl.trim()
   const previewDisplayName = vrchatUsername.trim() || profile?.name || session?.user.name || 'Participant'
   const publicSlug = profile?.slug || session?.user.id || ''
-  const previewAvatarSrc = trimmedAvatar || profile?.image || session?.user.image || '/fallback_avatar.jpg'
+  const previewAvatarSrc =
+    avatarMode === 'custom'
+      ? trimmedAvatar || profile?.image || session?.user.image || '/fallback_avatar.jpg'
+      : profile?.image || session?.user.image || '/fallback_avatar.jpg'
 
   const executeSave = () => {
-    const avatarChanged = trimmedAvatar !== (profile?.image ?? '')
+    const initialMode = inferAvatarMode(profile?.image)
+    let imageUpdate: string | undefined
+    if (avatarMode === 'discord') {
+      if (initialMode === 'custom') {
+        imageUpdate = ''
+      }
+    } else if (trimmedAvatar !== (profile?.image ?? '')) {
+      imageUpdate = trimmedAvatar
+    }
     updateMutation.mutate({
       biography,
       vrchatUsername: vrchatUsername.trim(),
       slug: trimmedSlug,
-      image: avatarChanged ? trimmedAvatar : undefined,
+      image: imageUpdate,
     })
   }
 
@@ -133,8 +147,7 @@ function ProfilePage() {
       toast({ tone: 'red', title: '@username must contain only lowercase letters, numbers, periods, dashes, and underscores.' })
       return
     }
-    const avatarChanged = trimmedAvatar !== (profile?.image ?? '')
-    if (avatarChanged && trimmedAvatar && isDiscordCdnUrl(trimmedAvatar)) {
+    if (avatarMode === 'custom' && trimmedAvatar && trimmedAvatar !== (profile?.image ?? '') && isDiscordCdnUrl(trimmedAvatar)) {
       setDiscordWarningOpen(true)
       return
     }
@@ -146,43 +159,9 @@ function ProfilePage() {
     setBiography(profile.biography ?? '')
     setVrchatUsername(profile.vrchatUsername ?? '')
     setSlug(profile.slug ?? '')
-    setAvatarUrl(profile.image ?? '')
-  }
-
-  const handleUseDiscordAvatar = () => {
-    updateMutation.mutate({
-      biography,
-      vrchatUsername: vrchatUsername.trim(),
-      slug: trimmedSlug,
-      image: '',
-    })
-  }
-
-  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setUploadingAvatar(true)
-    try {
-      const encoded = await encodeFileToLosslessWebP(file, { maxWidth: 256, maxHeight: 256 })
-      const uploaded = await uploadImage({
-        purpose: 'avatar',
-        contentType: 'image/webp',
-        dataBase64: encoded.base64,
-      })
-      setAvatarUrl(uploaded.url)
-      toast({
-        tone: 'green',
-        title: `Encoded lossless WebP (${Math.round(encoded.byteLength / 1024)} KB) — click Save to apply.`,
-      })
-    } catch (err) {
-      toast({
-        tone: 'red',
-        title: err instanceof Error ? err.message : 'Failed to upload avatar',
-      })
-    } finally {
-      setUploadingAvatar(false)
-    }
+    const mode = inferAvatarMode(profile.image)
+    setAvatarMode(mode)
+    setAvatarUrl(mode === 'custom' ? (profile.image ?? '') : '')
   }
 
   return (
@@ -240,48 +219,66 @@ function ProfilePage() {
                 onChange={(e) => setSlug(e.target.value)}
               />
 
-              <PixelStack gap={2}>
-                <PixelInput
-                  label="AVATAR URL (OPTIONAL)"
-                  placeholder="https://avatars.githubusercontent.com/u/..."
-                  hint={RECOMMENDED_AVATAR_HOSTS_HINT}
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  {uploadConfig?.enabled && (
-                    <>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="hidden"
-                        onChange={(e) => void handleAvatarFileChange(e)}
-                      />
-                      <PixelButton
-                        type="button"
-                        variant="outline"
-                        tone="purple"
-                        size="sm"
-                        loading={uploadingAvatar}
-                        disabled={uploadingAvatar || updateMutation.isPending}
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        {uploadingAvatar ? 'ENCODING WEBP...' : 'UPLOAD LOSSLESS WEBP'}
-                      </PixelButton>
-                    </>
-                  )}
-                  <PixelButton
-                    type="button"
-                    variant="ghost"
-                    tone="cyan"
-                    size="sm"
-                    disabled={updateMutation.isPending || uploadingAvatar}
-                    onClick={handleUseDiscordAvatar}
+              {/* Avatar Source Toggle */}
+              <PixelStack gap={3}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-pixel text-[11px] font-bold tracking-wider uppercase text-retro-muted">
+                    AVATAR
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Avatar source"
+                    className="inline-flex rounded border-2 border-retro-border-strong bg-retro-bg p-0.5 gap-0.5"
                   >
-                    USE DISCORD AVATAR
-                  </PixelButton>
+                    <button
+                      type="button"
+                      aria-pressed={avatarMode === 'discord'}
+                      onClick={() => setAvatarMode('discord')}
+                      className={`px-3 py-1 rounded-sm font-pixel text-[10px] font-bold tracking-wider uppercase transition-colors cursor-pointer ${
+                        avatarMode === 'discord'
+                          ? 'bg-retro-purple text-white'
+                          : 'text-retro-muted hover:text-retro-text'
+                      }`}
+                    >
+                      DISCORD
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={avatarMode === 'custom'}
+                      onClick={() => setAvatarMode('custom')}
+                      className={`px-3 py-1 rounded-sm font-pixel text-[10px] font-bold tracking-wider uppercase transition-colors cursor-pointer ${
+                        avatarMode === 'custom'
+                          ? 'bg-retro-purple text-white'
+                          : 'text-retro-muted hover:text-retro-text'
+                      }`}
+                    >
+                      CUSTOM
+                    </button>
+                  </div>
                 </div>
+
+                {avatarMode === 'discord' ? (
+                  <p className="font-sans text-xs text-retro-muted">
+                    Using your Discord account avatar.
+                  </p>
+                ) : (
+                  <PixelStack gap={2}>
+                    <PixelInput
+                      label="AVATAR URL"
+                      placeholder="https://avatars.githubusercontent.com/u/..."
+                      hint={RECOMMENDED_AVATAR_HOSTS_HINT}
+                      value={avatarUrl}
+                      onChange={(e) => setAvatarUrl(e.target.value)}
+                    />
+                    <div>
+                      <LosslessWebPUploadButton
+                        purpose="avatar"
+                        onUploaded={(url) => setAvatarUrl(url)}
+                        disabled={updateMutation.isPending}
+                      />
+                    </div>
+                  </PixelStack>
+                )}
               </PixelStack>
             </PixelStack>
           </PixelCard>
