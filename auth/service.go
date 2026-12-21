@@ -62,10 +62,6 @@ var secrets struct {
 	DISCORD_AUTH_CLIENT_SECRET string
 	SESSION_COOKIE_SECRET      string
 	LIGHTWING_FRONTEND_URL     string
-	IMGUR_CLIENT_ID            string
-	UPLOAD_S3_ACCESS_KEY_ID    string
-	UPLOAD_S3_SECRET_ACCESS_KEY string
-	POMF_API_TOKEN             string
 }
 
 // serviceSecrets is the auth service's resolved credentials: framework secret
@@ -103,10 +99,12 @@ func loadSecrets() *serviceSecrets {
 		AuthBaseURL:             os.Getenv("ENCORERUNTIME_API_BASE_URL"),
 		FrontendBaseURL:         secretOrEnv(secrets.LIGHTWING_FRONTEND_URL, "LIGHTWING_FRONTEND_URL"),
 		SessionCookieSecret:     secretOrEnv(secrets.SESSION_COOKIE_SECRET, "SESSION_COOKIE_SECRET"),
-		ImgurClientID:           secretOrEnv(secrets.IMGUR_CLIENT_ID, "IMGUR_CLIENT_ID"),
-		UploadS3AccessKeyID:     secretOrEnv(secrets.UPLOAD_S3_ACCESS_KEY_ID, "UPLOAD_S3_ACCESS_KEY_ID"),
-		UploadS3SecretAccessKey: secretOrEnv(secrets.UPLOAD_S3_SECRET_ACCESS_KEY, "UPLOAD_S3_SECRET_ACCESS_KEY"),
-		PomfAPIToken:            secretOrEnv(secrets.POMF_API_TOKEN, "POMF_API_TOKEN"),
+		// Optional upload provider credentials are read from env or configured
+		// at runtime via /admin/settings so Encore never blocks deploys.
+		ImgurClientID:           os.Getenv("IMGUR_CLIENT_ID"),
+		UploadS3AccessKeyID:     os.Getenv("UPLOAD_S3_ACCESS_KEY_ID"),
+		UploadS3SecretAccessKey: os.Getenv("UPLOAD_S3_SECRET_ACCESS_KEY"),
+		PomfAPIToken:            os.Getenv("POMF_API_TOKEN"),
 	}
 	if s.SessionCookieSecret == "" {
 		var b [32]byte
