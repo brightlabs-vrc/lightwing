@@ -29,6 +29,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@hackernoon/pixel-icon-library": "^1.1.0",
+    "@jsquash/webp": "^1.5.0",
     "@primer/octicons-react": "^19.42.0",
     "@primer/primitives": "^11.10.0",
     "@primer/react": "^38.46.0",

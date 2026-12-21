@@ -2,10 +2,14 @@ import { useAuth } from '../../hooks/useAuth'
 import { usePageHead } from '../../hooks/usePageHead'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { requireAuth } from '../../lib/auth-guard'
 import { getMyProfile, updateMyProfile } from '../../lib/public-api'
 import { isValidUserSlug } from '../../lib/slugs'
+import { isDiscordCdnUrl, RECOMMENDED_AVATAR_HOSTS_HINT } from '../../lib/image-urls'
+import { getPublicUploadConfig, uploadImage } from '../../lib/upload-api'
+import { encodeFileToLosslessWebP } from '../../lib/webp-encoder'
+import { DiscordLinkWarningModal } from '../../components/DiscordLinkWarningModal'
 import {
   PixelContainer,
   PixelStack,
@@ -42,14 +46,24 @@ function ProfilePage() {
   const { session } = useAuth()
   const { toast } = useToast()
   const queryClient = useQueryClient()
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [biography, setBiography] = useState('')
   const [vrchatUsername, setVrchatUsername] = useState('')
   const [slug, setSlug] = useState('')
+  const [avatarUrl, setAvatarUrl] = useState('')
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const [discordWarningOpen, setDiscordWarningOpen] = useState(false)
 
   const { data: profile, isLoading } = useQuery({
     queryKey: ['my-profile', session?.user.id],
     queryFn: () => getMyProfile(session?.user.id ?? ''),
     enabled: !!session,
+  })
+
+  const { data: uploadConfig } = useQuery({
+    queryKey: ['public-upload-config'],
+    queryFn: getPublicUploadConfig,
+    staleTime: 60_000,
   })
 
   // Initialize form values when profile loads
@@ -58,22 +72,30 @@ function ProfilePage() {
       setBiography(profile.biography ?? '')
       setVrchatUsername(profile.vrchatUsername ?? '')
       setSlug(profile.slug ?? '')
+      setAvatarUrl(profile.image ?? '')
     }
   }, [profile])
 
   const updateMutation = useMutation({
-    mutationFn: (data: { biography: string; vrchatUsername: string; slug: string }) =>
+    mutationFn: (data: {
+      biography: string
+      vrchatUsername: string
+      slug: string
+      image?: string | null
+    }) =>
       updateMyProfile(
         session?.user.id ?? '',
         {
           biography: data.biography || null,
           vrchatUsername: data.vrchatUsername || null,
           slug: data.slug || undefined,
+          image: data.image,
         },
         `Bearer ${session?.session.token ?? ''}`,
       ),
     onSuccess: (updated) => {
       queryClient.setQueryData(['my-profile', session?.user.id], updated)
+      setAvatarUrl(updated.image ?? '')
       toast({ tone: 'green', title: 'Profile updated successfully!' })
     },
   })
@@ -87,8 +109,20 @@ function ProfilePage() {
   }
 
   const trimmedSlug = slug.trim()
+  const trimmedAvatar = avatarUrl.trim()
   const previewDisplayName = vrchatUsername.trim() || profile?.name || session?.user.name || 'Participant'
   const publicSlug = profile?.slug || session?.user.id || ''
+  const previewAvatarSrc = trimmedAvatar || profile?.image || session?.user.image || '/fallback_avatar.jpg'
+
+  const executeSave = () => {
+    const avatarChanged = trimmedAvatar !== (profile?.image ?? '')
+    updateMutation.mutate({
+      biography,
+      vrchatUsername: vrchatUsername.trim(),
+      slug: trimmedSlug,
+      image: avatarChanged ? trimmedAvatar : undefined,
+    })
+  }
 
   const handleSave = () => {
     if (trimmedSlug && (trimmedSlug.length < 4 || trimmedSlug.length > 24)) {
@@ -99,7 +133,12 @@ function ProfilePage() {
       toast({ tone: 'red', title: '@username must contain only lowercase letters, numbers, periods, dashes, and underscores.' })
       return
     }
-    updateMutation.mutate({ biography, vrchatUsername: vrchatUsername.trim(), slug: trimmedSlug })
+    const avatarChanged = trimmedAvatar !== (profile?.image ?? '')
+    if (avatarChanged && trimmedAvatar && isDiscordCdnUrl(trimmedAvatar)) {
+      setDiscordWarningOpen(true)
+      return
+    }
+    executeSave()
   }
 
   const handleReset = () => {
@@ -107,6 +146,43 @@ function ProfilePage() {
     setBiography(profile.biography ?? '')
     setVrchatUsername(profile.vrchatUsername ?? '')
     setSlug(profile.slug ?? '')
+    setAvatarUrl(profile.image ?? '')
+  }
+
+  const handleUseDiscordAvatar = () => {
+    updateMutation.mutate({
+      biography,
+      vrchatUsername: vrchatUsername.trim(),
+      slug: trimmedSlug,
+      image: '',
+    })
+  }
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setUploadingAvatar(true)
+    try {
+      const encoded = await encodeFileToLosslessWebP(file, { maxWidth: 256, maxHeight: 256 })
+      const uploaded = await uploadImage({
+        purpose: 'avatar',
+        contentType: 'image/webp',
+        dataBase64: encoded.base64,
+      })
+      setAvatarUrl(uploaded.url)
+      toast({
+        tone: 'green',
+        title: `Encoded lossless WebP (${Math.round(encoded.byteLength / 1024)} KB) — click Save to apply.`,
+      })
+    } catch (err) {
+      toast({
+        tone: 'red',
+        title: err instanceof Error ? err.message : 'Failed to upload avatar',
+      })
+    } finally {
+      setUploadingAvatar(false)
+    }
   }
 
   return (
@@ -163,6 +239,50 @@ function ProfilePage() {
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
               />
+
+              <PixelStack gap={2}>
+                <PixelInput
+                  label="AVATAR URL (OPTIONAL)"
+                  placeholder="https://avatars.githubusercontent.com/u/..."
+                  hint={RECOMMENDED_AVATAR_HOSTS_HINT}
+                  value={avatarUrl}
+                  onChange={(e) => setAvatarUrl(e.target.value)}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  {uploadConfig?.enabled && (
+                    <>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => void handleAvatarFileChange(e)}
+                      />
+                      <PixelButton
+                        type="button"
+                        variant="outline"
+                        tone="purple"
+                        size="sm"
+                        loading={uploadingAvatar}
+                        disabled={uploadingAvatar || updateMutation.isPending}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        {uploadingAvatar ? 'ENCODING WEBP...' : 'UPLOAD LOSSLESS WEBP'}
+                      </PixelButton>
+                    </>
+                  )}
+                  <PixelButton
+                    type="button"
+                    variant="ghost"
+                    tone="cyan"
+                    size="sm"
+                    disabled={updateMutation.isPending || uploadingAvatar}
+                    onClick={handleUseDiscordAvatar}
+                  >
+                    USE DISCORD AVATAR
+                  </PixelButton>
+                </div>
+              </PixelStack>
             </PixelStack>
           </PixelCard>
 
@@ -174,7 +294,7 @@ function ProfilePage() {
               <div className="p-4 rounded bg-retro-bg border-2 border-retro-border space-y-3">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <img
-                    src={profile?.image || session?.user.image || '/fallback_avatar.jpg'}
+                    src={previewAvatarSrc}
                     alt={previewDisplayName}
                     onError={(e) => {
                       e.currentTarget.src = '/fallback_avatar.jpg'
@@ -251,6 +371,17 @@ function ProfilePage() {
           </PixelStack>
         </PixelCard>
       </PixelStack>
+
+      <DiscordLinkWarningModal
+        open={discordWarningOpen}
+        url={trimmedAvatar}
+        assetLabel="avatar"
+        onCancel={() => setDiscordWarningOpen(false)}
+        onProceed={() => {
+          setDiscordWarningOpen(false)
+          executeSave()
+        }}
+      />
     </PixelContainer>
   )
 }

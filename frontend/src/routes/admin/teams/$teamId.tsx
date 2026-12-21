@@ -17,6 +17,7 @@ import {
 } from '../../../lib/admin-api'
 import { AdminLayout } from '../-AdminLayout'
 import { AlertBanner } from '../../../components/AlertBanner'
+import { AdminWebPUploadButton } from '../../../components/admin/AdminWebPUploadButton'
 import { UserSearchCombobox } from '../../../components/UserSearchCombobox'
 import { Pagination } from '../../../components/Pagination'
 import { UserLink } from '../../../components/UserLink'
@@ -577,6 +578,7 @@ function AdminTeamDetailPage() {
             <FormControl>
               <FormControl.Label>Logo URL</FormControl.Label>
               <TextInput block value={teamLogo} onChange={(e) => setTeamLogo(e.target.value)} />
+              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setTeamLogo(url)} onError={setError} />
             </FormControl>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
               <Button type="button" onClick={() => setIsTeamModalOpen(false)} disabled={updatingTeam}>Cancel</Button>

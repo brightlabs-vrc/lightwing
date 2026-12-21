@@ -3,6 +3,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../hooks/useAuth'
 import { usePageHead } from '../../hooks/usePageHead'
 import { requireAuth } from '../../lib/auth-guard'
+import { isDiscordCdnUrl } from '../../lib/image-urls'
+import { DiscordLinkWarningModal } from '../../components/DiscordLinkWarningModal'
+import { LosslessWebPUploadButton } from '../../components/LosslessWebPUploadButton'
 import {
   getAdminTeam,
   getAdminOrganization,
@@ -185,6 +188,11 @@ function ManageOrgPage() {
   const [eventName, setEventName] = useState('')
   const [eventDescription, setEventDescription] = useState('')
   const [eventBannerUrl, setEventBannerUrl] = useState('')
+  const [discordLinkWarning, setDiscordLinkWarning] = useState<{
+    url: string
+    assetLabel: string
+    onClear: () => void
+  } | null>(null)
   const eventTag: EventTag = 'OFFICIAL'
   const [eventScoringType, setEventScoringType] = useState<number>(1)
   const [eventClassRestriction, setEventClassRestriction] = useState<string>('')
@@ -824,6 +832,19 @@ function ManageOrgPage() {
                         placeholder="https://example.com/logo.png"
                         value={teamLogo}
                         onChange={(e) => setTeamLogo(e.target.value)}
+                        onBlur={() => {
+                          if (isDiscordCdnUrl(teamLogo)) {
+                            setDiscordLinkWarning({
+                              url: teamLogo,
+                              assetLabel: 'logo',
+                              onClear: () => setTeamLogo(''),
+                            })
+                          }
+                        }}
+                      />
+                      <LosslessWebPUploadButton
+                        purpose="logo"
+                        onUploaded={(url) => setTeamLogo(url)}
                       />
 
                       {isOrg && (
@@ -1686,6 +1707,19 @@ function ManageOrgPage() {
                   placeholder="https://example.com/team-logo.png"
                   value={newTeamLogo}
                   onChange={(e) => setNewTeamLogo(e.target.value)}
+                  onBlur={() => {
+                    if (isDiscordCdnUrl(newTeamLogo)) {
+                      setDiscordLinkWarning({
+                        url: newTeamLogo,
+                        assetLabel: 'logo',
+                        onClear: () => setNewTeamLogo(''),
+                      })
+                    }
+                  }}
+                />
+                <LosslessWebPUploadButton
+                  purpose="logo"
+                  onUploaded={(url) => setNewTeamLogo(url)}
                 />
 
                 <PixelInput
@@ -1734,7 +1768,20 @@ function ManageOrgPage() {
                   type="url"
                   value={eventBannerUrl}
                   onChange={(e) => setEventBannerUrl(e.target.value)}
+                  onBlur={() => {
+                    if (isDiscordCdnUrl(eventBannerUrl)) {
+                      setDiscordLinkWarning({
+                        url: eventBannerUrl,
+                        assetLabel: 'banner',
+                        onClear: () => setEventBannerUrl(''),
+                      })
+                    }
+                  }}
                   placeholder="https://example.com/event-banner.png"
+                />
+                <LosslessWebPUploadButton
+                  purpose="banner"
+                  onUploaded={(url) => setEventBannerUrl(url)}
                 />
 
                 <MarkdownEditor
@@ -1980,6 +2027,16 @@ function ManageOrgPage() {
         </PixelStack>
         )}
       </PixelContainer>
+      <DiscordLinkWarningModal
+        open={Boolean(discordLinkWarning)}
+        url={discordLinkWarning?.url ?? ''}
+        assetLabel={discordLinkWarning?.assetLabel ?? 'image'}
+        onCancel={() => {
+          discordLinkWarning?.onClear()
+          setDiscordLinkWarning(null)
+        }}
+        onProceed={() => setDiscordLinkWarning(null)}
+      />
     </ManagementLayout>
   )
 }
@@ -3438,6 +3495,10 @@ function OrgEventDetailView({
               value={editBannerUrl}
               onChange={(e) => setEditBannerUrl(e.target.value)}
               placeholder="https://example.com/event-banner.png"
+            />
+            <LosslessWebPUploadButton
+              purpose="banner"
+              onUploaded={(url) => setEditBannerUrl(url)}
             />
 
             <MarkdownEditor

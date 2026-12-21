@@ -12,6 +12,7 @@ import {
 } from '../../../lib/admin-api'
 import { AdminLayout } from '../-AdminLayout'
 import { AlertBanner } from '../../../components/AlertBanner'
+import { AdminWebPUploadButton } from '../../../components/admin/AdminWebPUploadButton'
 import { Pagination } from '../../../components/Pagination'
 import { PrimerSkeletonList } from '../../../components/LoadingSkeleton'
 import { DangerZoneDeleteDialog } from '../../../components/DangerZoneDeleteDialog'
@@ -301,6 +302,7 @@ function AdminTeamsPage() {
                 onChange={(e) => setTeamLogo(e.target.value)}
                 placeholder="https://example.com/logo.png"
               />
+              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setTeamLogo(url)} />
             </FormControl>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>

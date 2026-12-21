@@ -17,6 +17,7 @@ import {
 } from '../../../lib/admin-api'
 import { AdminLayout } from '../-AdminLayout'
 import { AlertBanner } from '../../../components/AlertBanner'
+import { AdminWebPUploadButton } from '../../../components/admin/AdminWebPUploadButton'
 import { UserSearchCombobox } from '../../../components/UserSearchCombobox'
 import { Pagination } from '../../../components/Pagination'
 import { UserLink } from '../../../components/UserLink'
@@ -606,6 +607,7 @@ function AdminOrgDetailPage() {
             <FormControl>
               <FormControl.Label>Logo URL</FormControl.Label>
               <TextInput block value={orgLogo} onChange={(e) => setOrgLogo(e.target.value)} />
+              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setOrgLogo(url)} onError={setError} />
             </FormControl>
 
             <FormControl>

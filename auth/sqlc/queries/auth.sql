@@ -113,12 +113,59 @@ SELECT id FROM "user" WHERE id = $1;
 SELECT COUNT(*) FROM "user";
 
 -- name: InsertUser :exec
-INSERT INTO "user" (id, name, email, image, "siteRole", "vrchatUsername", slug, "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+INSERT INTO "user" (id, name, email, image, "avatarSource", "avatarSourceUrl", "siteRole", "vrchatUsername", slug, "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, 'discord', $4, $5, $6, $7, $8, $9);
 
 -- name: UpdateUserOnLogin :exec
-UPDATE "user" SET name = $1, email = $2, image = $3, "updatedAt" = $4
+UPDATE "user"
+SET name = $1,
+    email = $2,
+    image = CASE WHEN "avatarSource" = 'discord' THEN $3 ELSE image END,
+    "avatarSourceUrl" = CASE WHEN "avatarSource" = 'discord' THEN $3 ELSE "avatarSourceUrl" END,
+    "avatarCachedAt" = CASE WHEN "avatarSource" = 'discord' AND "avatarSourceUrl" IS DISTINCT FROM $3 THEN NULL ELSE "avatarCachedAt" END,
+    "updatedAt" = $4
 WHERE id = $5;
+
+-- name: GetUserAvatarMeta :one
+SELECT id, image, "avatarSource", "avatarSourceUrl", "avatarCachedAt"
+FROM "user"
+WHERE id = $1;
+
+-- name: UpdateUserAvatarCustom :exec
+UPDATE "user"
+SET image = $1,
+    "avatarSource" = 'custom',
+    "avatarSourceUrl" = $1,
+    "avatarCachedAt" = NULL,
+    "updatedAt" = $2
+WHERE id = $3;
+
+-- name: ResetUserAvatarToDiscord :exec
+UPDATE "user"
+SET image = NULL,
+    "avatarSource" = 'discord',
+    "avatarSourceUrl" = NULL,
+    "avatarCachedAt" = NULL,
+    "updatedAt" = $1
+WHERE id = $2;
+
+-- name: UpdateUserAvatarCachedAt :exec
+UPDATE "user"
+SET "avatarCachedAt" = $1
+WHERE id = $2;
+
+-- name: GetSiteSetting :one
+SELECT "key", value, "updatedBy", "updatedAt"
+FROM "site_setting"
+WHERE "key" = $1;
+
+-- name: UpsertSiteSetting :exec
+INSERT INTO "site_setting" ("key", value, "updatedBy", "updatedAt")
+VALUES ($1, $2, $3, $4)
+ON CONFLICT ("key") DO UPDATE
+SET value = EXCLUDED.value,
+    "updatedBy" = EXCLUDED."updatedBy",
+    "updatedAt" = EXCLUDED."updatedAt";
 
 -- name: GetDiscordAccountRowID :one
 SELECT id FROM "account" WHERE "userId" = $1 AND "providerId" = 'discord';

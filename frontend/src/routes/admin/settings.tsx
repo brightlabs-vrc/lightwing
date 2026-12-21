@@ -1,0 +1,434 @@
+import { createFileRoute } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { Button, Flash, FormControl, IconButton, Label, Select, TextInput } from '@primer/react'
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from '@primer/octicons-react'
+import { useAuth } from '../../hooks/useAuth'
+import { usePageHead } from '../../hooks/usePageHead'
+import { requireAdminPanel } from '../../lib/auth-guard'
+import { AdminLayout } from './-AdminLayout'
+import {
+  getAdminImageUploadSettings,
+  updateAdminImageUploadSettings,
+  type AdminImageUploadSettingsResponse,
+  type ImageUploadConfig,
+  type ImageUploadProviderName,
+} from '../../lib/upload-api'
+
+export const Route = createFileRoute('/admin/settings')({
+  beforeLoad: async ({ location }) => {
+    await requireAdminPanel(location)
+  },
+  component: AdminSettingsPage,
+})
+
+const ALL_PROVIDERS: Array<{ value: Exclude<ImageUploadProviderName, 'disabled'>; label: string }> = [
+  { value: 'encore_objects', label: 'Encore Object Storage (Recommended)' },
+  { value: 's3_compatible', label: 'S3-Compatible (Cloudflare R2 / B2 / S3)' },
+  { value: 'pomf', label: 'Pomf API' },
+  { value: 'imgur', label: 'Imgur API (Optional)' },
+]
+
+function providerLabel(value: ImageUploadProviderName): string {
+  return ALL_PROVIDERS.find((p) => p.value === value)?.label ?? value
+}
+
+const DEFAULT_CONFIG: ImageUploadConfig = {
+  provider: 'disabled',
+  providerChain: [],
+  maxBytes: 2 * 1024 * 1024,
+  allowedMimeTypes: ['image/webp', 'image/png', 'image/jpeg'],
+  s3PublicBaseUrl: '',
+  s3Endpoint: '',
+  s3Bucket: '',
+  s3Region: 'auto',
+  pomfUploadUrl: '',
+  pomfPublicBaseUrl: '',
+  pomfFieldName: 'files[]',
+}
+
+function normalizeLoadedConfig(raw: Partial<ImageUploadConfig>): ImageUploadConfig {
+  const merged = { ...DEFAULT_CONFIG, ...raw }
+  if (Array.isArray(raw.providerChain) && raw.providerChain.length > 0) {
+    merged.providerChain = raw.providerChain.filter((p) => p !== 'disabled')
+  } else if (raw.provider && raw.provider !== 'disabled') {
+    merged.providerChain = [raw.provider]
+  } else {
+    merged.providerChain = []
+  }
+  merged.provider = merged.providerChain[0] ?? 'disabled'
+  return merged
+}
+
+function AdminSettingsPage() {
+  usePageHead({
+    title: 'Site Settings — Admin',
+    description: 'Configure image upload providers and runtime platform settings.',
+  })
+
+  const { session } = useAuth()
+  const isSiteAdmin = session?.user.siteRole === 'SITE_ADMIN'
+
+  const [config, setConfig] = useState<ImageUploadConfig>(DEFAULT_CONFIG)
+  const [providerToAdd, setProviderToAdd] = useState<Exclude<ImageUploadProviderName, 'disabled'>>('encore_objects')
+  const [secretsStatus, setSecretsStatus] = useState<
+    Pick<AdminImageUploadSettingsResponse, 'hasImgurClientId' | 'hasS3Credentials' | 'hasPomfToken'>
+  >({
+    hasImgurClientId: false,
+    hasS3Credentials: false,
+    hasPomfToken: false,
+  })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!isSiteAdmin) {
+      setLoading(false)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    getAdminImageUploadSettings()
+      .then((resp) => {
+        if (cancelled) return
+        setConfig(normalizeLoadedConfig(resp.config))
+        setSecretsStatus({
+          hasImgurClientId: resp.hasImgurClientId,
+          hasS3Credentials: resp.hasS3Credentials,
+          hasPomfToken: resp.hasPomfToken,
+        })
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load settings')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isSiteAdmin])
+
+  if (!isSiteAdmin) {
+    return (
+      <AdminLayout title="Site Settings">
+        <Flash variant="danger">Site Administrator access is required to manage global settings.</Flash>
+      </AdminLayout>
+    )
+  }
+
+  const chain = config.providerChain
+  const availableToAdd = ALL_PROVIDERS.filter((p) => !chain.includes(p.value))
+  const hasProvider = (p: ImageUploadProviderName) => chain.includes(p)
+
+  const addProvider = () => {
+    const next = availableToAdd.some((p) => p.value === providerToAdd)
+      ? providerToAdd
+      : availableToAdd[0]?.value
+    if (!next || chain.includes(next)) return
+    setConfig((prev) => {
+      const updatedChain = [...prev.providerChain, next]
+      return { ...prev, providerChain: updatedChain, provider: updatedChain[0] ?? 'disabled' }
+    })
+  }
+
+  const moveProvider = (index: number, delta: -1 | 1) => {
+    const target = index + delta
+    if (target < 0 || target >= chain.length) return
+    setConfig((prev) => {
+      const updatedChain = [...prev.providerChain]
+      const [item] = updatedChain.splice(index, 1)
+      updatedChain.splice(target, 0, item)
+      return { ...prev, providerChain: updatedChain, provider: updatedChain[0] ?? 'disabled' }
+    })
+  }
+
+  const removeProvider = (index: number) => {
+    setConfig((prev) => {
+      const updatedChain = prev.providerChain.filter((_, i) => i !== index)
+      return { ...prev, providerChain: updatedChain, provider: updatedChain[0] ?? 'disabled' }
+    })
+  }
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      const payload: ImageUploadConfig = {
+        ...config,
+        provider: config.providerChain[0] ?? 'disabled',
+      }
+      const resp = await updateAdminImageUploadSettings(payload)
+      setConfig(normalizeLoadedConfig(resp.config))
+      setSecretsStatus({
+        hasImgurClientId: resp.hasImgurClientId,
+        hasS3Credentials: resp.hasS3Credentials,
+        hasPomfToken: resp.hasPomfToken,
+      })
+      setSuccess('Image upload fallback chain saved.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save settings')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <AdminLayout title="Site Settings">
+      <div style={{ maxWidth: '820px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div>
+          <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 600 }}>Site Settings</h1>
+          <p style={{ margin: '4px 0 0', fontSize: '14px', color: 'var(--fgColor-muted, #636c76)' }}>
+            Configure an ordered fallback chain of image upload providers for lossless WebP avatars, logos, and event banners.
+          </p>
+        </div>
+
+        {error && <Flash variant="danger">{error}</Flash>}
+        {success && <Flash variant="success">{success}</Flash>}
+
+        {loading ? (
+          <div style={{ fontSize: '14px', color: 'var(--fgColor-muted, #636c76)' }}>Loading settings...</div>
+        ) : (
+          <form
+            onSubmit={(e) => void handleSave(e)}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+              padding: '20px',
+              border: '1px solid var(--borderColor-default, #d0d7de)',
+              borderRadius: '6px',
+              backgroundColor: 'var(--bgColor-default, #ffffff)',
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ fontSize: '14px', fontWeight: 600 }}>Upload Provider Fallback Chain</div>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
+                Uploads try providers from top to bottom. If a provider fails, times out, or hits a rate limit, Lightwing automatically falls back to the next provider. Leave empty to disable direct uploads (URL paste only).
+              </p>
+
+              {chain.length === 0 ? (
+                <Flash>Direct image uploads are currently disabled. Add a provider below to enable uploads.</Flash>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {chain.map((provider, index) => (
+                    <div
+                      key={provider}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '10px 12px',
+                        border: '1px solid var(--borderColor-default, #d0d7de)',
+                        borderRadius: '6px',
+                        backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <Label variant={index === 0 ? 'accent' : 'secondary'}>
+                          {index === 0 ? 'Primary' : `Fallback #${index}`}
+                        </Label>
+                        <span style={{ fontSize: '14px', fontWeight: 500 }}>{providerLabel(provider)}</span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <IconButton
+                          type="button"
+                          icon={ArrowUpIcon}
+                          aria-label={`Move ${provider} up`}
+                          size="small"
+                          disabled={index === 0}
+                          onClick={() => moveProvider(index, -1)}
+                        />
+                        <IconButton
+                          type="button"
+                          icon={ArrowDownIcon}
+                          aria-label={`Move ${provider} down`}
+                          size="small"
+                          disabled={index === chain.length - 1}
+                          onClick={() => moveProvider(index, 1)}
+                        />
+                        <IconButton
+                          type="button"
+                          icon={TrashIcon}
+                          aria-label={`Remove ${provider}`}
+                          size="small"
+                          variant="danger"
+                          onClick={() => removeProvider(index)}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {availableToAdd.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <Select
+                    value={
+                      availableToAdd.some((p) => p.value === providerToAdd)
+                        ? providerToAdd
+                        : availableToAdd[0].value
+                    }
+                    onChange={(e) => setProviderToAdd(e.target.value as Exclude<ImageUploadProviderName, 'disabled'>)}
+                  >
+                    {availableToAdd.map((p) => (
+                      <Select.Option key={p.value} value={p.value}>
+                        {p.label}
+                      </Select.Option>
+                    ))}
+                  </Select>
+                  <Button type="button" leadingVisual={PlusIcon} onClick={addProvider}>
+                    Add Provider
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <FormControl>
+              <FormControl.Label>Maximum File Size (bytes)</FormControl.Label>
+              <TextInput
+                block
+                type="number"
+                min={65536}
+                max={10485760}
+                value={String(config.maxBytes)}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    maxBytes: Number(e.target.value) || DEFAULT_CONFIG.maxBytes,
+                  }))
+                }
+              />
+              <FormControl.Caption>Default is 2097152 (2 MB). Upper cap is 10 MB.</FormControl.Caption>
+            </FormControl>
+
+            {hasProvider('encore_objects') && (
+              <Flash variant="success">
+                <strong>Encore Object Storage:</strong> Uploads are stored directly in the built-in <code>public-uploads</code> bucket and served from <code>/api/uploads/:key</code>. No extra secrets required.
+              </Flash>
+            )}
+
+            {hasProvider('pomf') && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
+                <div style={{ fontSize: '14px', fontWeight: 600 }}>Pomf API Configuration</div>
+                <FormControl required>
+                  <FormControl.Label>Pomf Upload Endpoint URL</FormControl.Label>
+                  <TextInput
+                    block
+                    value={config.pomfUploadUrl}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, pomfUploadUrl: e.target.value }))}
+                    placeholder="https://pomf.example.org/upload.php"
+                  />
+                </FormControl>
+                <FormControl>
+                  <FormControl.Label>Public Base URL (optional)</FormControl.Label>
+                  <TextInput
+                    block
+                    value={config.pomfPublicBaseUrl}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, pomfPublicBaseUrl: e.target.value }))}
+                    placeholder="https://a.pomf.example.org"
+                  />
+                  <FormControl.Caption>
+                    Prepended if your Pomf host returns relative filenames instead of full HTTPS URLs.
+                  </FormControl.Caption>
+                </FormControl>
+                <FormControl>
+                  <FormControl.Label>Multipart Field Name</FormControl.Label>
+                  <TextInput
+                    block
+                    value={config.pomfFieldName}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, pomfFieldName: e.target.value }))}
+                    placeholder="files[]"
+                  />
+                </FormControl>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
+                  <span>Optional Encore Secret <code>POMF_API_TOKEN</code>:</span>
+                  <Label variant={secretsStatus.hasPomfToken ? 'success' : 'secondary'}>
+                    {secretsStatus.hasPomfToken ? 'Configured' : 'Not set (anonymous)'}
+                  </Label>
+                </div>
+              </div>
+            )}
+
+            {hasProvider('s3_compatible') && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
+                <div style={{ fontSize: '14px', fontWeight: 600 }}>S3-Compatible Configuration</div>
+                <FormControl required>
+                  <FormControl.Label>S3 Endpoint URL</FormControl.Label>
+                  <TextInput
+                    block
+                    value={config.s3Endpoint}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, s3Endpoint: e.target.value }))}
+                    placeholder="https://<account>.r2.cloudflarestorage.com"
+                  />
+                </FormControl>
+                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
+                  <FormControl required>
+                    <FormControl.Label>Bucket Name</FormControl.Label>
+                    <TextInput
+                      block
+                      value={config.s3Bucket}
+                      onChange={(e) => setConfig((prev) => ({ ...prev, s3Bucket: e.target.value }))}
+                      placeholder="lightwing-uploads"
+                    />
+                  </FormControl>
+                  <FormControl>
+                    <FormControl.Label>Region</FormControl.Label>
+                    <TextInput
+                      block
+                      value={config.s3Region}
+                      onChange={(e) => setConfig((prev) => ({ ...prev, s3Region: e.target.value }))}
+                      placeholder="auto"
+                    />
+                  </FormControl>
+                </div>
+                <FormControl required>
+                  <FormControl.Label>Public Base URL</FormControl.Label>
+                  <TextInput
+                    block
+                    value={config.s3PublicBaseUrl}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, s3PublicBaseUrl: e.target.value }))}
+                    placeholder="https://cdn.example.com"
+                  />
+                </FormControl>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
+                  <span>Secrets <code>UPLOAD_S3_ACCESS_KEY_ID</code> &amp; <code>UPLOAD_S3_SECRET_ACCESS_KEY</code>:</span>
+                  <Label variant={secretsStatus.hasS3Credentials ? 'success' : 'danger'}>
+                    {secretsStatus.hasS3Credentials ? 'Configured' : 'Missing'}
+                  </Label>
+                </div>
+              </div>
+            )}
+
+            {hasProvider('imgur') && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
+                <div style={{ fontSize: '14px', fontWeight: 600 }}>Imgur API Configuration</div>
+                <Flash variant="warning">
+                  <strong>Heads up:</strong> Imgur&apos;s Terms of Service prohibit using Imgur strictly as a website CDN. Anonymous uploads are rate-limited (~1,250/day), Imgur may block hotlinking on certain referrers, and it is blocked by some ISPs/regions. Prefer Encore Object Storage, R2/S3, or your own Pomf host when possible.
+                </Flash>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
+                  <span>Encore Secret <code>IMGUR_CLIENT_ID</code>:</span>
+                  <Label variant={secretsStatus.hasImgurClientId ? 'success' : 'danger'}>
+                    {secretsStatus.hasImgurClientId ? 'Configured' : 'Missing'}
+                  </Label>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
+              <Button type="submit" variant="primary" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Fallback Chain'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </AdminLayout>
+  )
+}

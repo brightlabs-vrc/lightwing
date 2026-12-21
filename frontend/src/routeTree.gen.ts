@@ -18,6 +18,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminApprovalsRouteImport } from './routes/admin/approvals'
 import { Route as AdminEventsRouteImport } from './routes/admin/events'
 import { Route as AdminNewslettersRouteImport } from './routes/admin/newsletters'
+import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as EventsIndexRouteImport } from './routes/events/index'
 import { Route as EventsEventIdRouteImport } from './routes/events/$eventId'
 import { Route as NewslettersIndexRouteImport } from './routes/newsletters/index'
@@ -79,6 +80,11 @@ const AdminEventsRoute = AdminEventsRouteImport.update({
 const AdminNewslettersRoute = AdminNewslettersRouteImport.update({
   id: '/admin/newsletters',
   path: '/admin/newsletters',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSettingsRoute = AdminSettingsRouteImport.update({
+  id: '/admin/settings',
+  path: '/admin/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EventsIndexRoute = EventsIndexRouteImport.update({
@@ -176,6 +182,7 @@ export interface FileRoutesByFullPath {
   '/admin/approvals': typeof AdminApprovalsRoute
   '/admin/events': typeof AdminEventsRouteWithChildren
   '/admin/newsletters': typeof AdminNewslettersRoute
+  '/admin/settings': typeof AdminSettingsRoute
   '/events/$eventId': typeof EventsEventIdRoute
   '/newsletters/$newsletterId': typeof NewslettersNewsletterIdRoute
   '/t/$team': typeof TTeamRoute
@@ -204,6 +211,7 @@ export interface FileRoutesByTo {
   '/admin/approvals': typeof AdminApprovalsRoute
   '/admin/events': typeof AdminEventsRouteWithChildren
   '/admin/newsletters': typeof AdminNewslettersRoute
+  '/admin/settings': typeof AdminSettingsRoute
   '/events/$eventId': typeof EventsEventIdRoute
   '/newsletters/$newsletterId': typeof NewslettersNewsletterIdRoute
   '/t/$team': typeof TTeamRoute
@@ -233,6 +241,7 @@ export interface FileRoutesById {
   '/admin/approvals': typeof AdminApprovalsRoute
   '/admin/events': typeof AdminEventsRouteWithChildren
   '/admin/newsletters': typeof AdminNewslettersRoute
+  '/admin/settings': typeof AdminSettingsRoute
   '/events/$eventId': typeof EventsEventIdRoute
   '/newsletters/$newsletterId': typeof NewslettersNewsletterIdRoute
   '/t/$team': typeof TTeamRoute
@@ -263,6 +272,7 @@ export interface FileRouteTypes {
     | '/admin/approvals'
     | '/admin/events'
     | '/admin/newsletters'
+    | '/admin/settings'
     | '/events/$eventId'
     | '/newsletters/$newsletterId'
     | '/t/$team'
@@ -291,6 +301,7 @@ export interface FileRouteTypes {
     | '/admin/approvals'
     | '/admin/events'
     | '/admin/newsletters'
+    | '/admin/settings'
     | '/events/$eventId'
     | '/newsletters/$newsletterId'
     | '/t/$team'
@@ -319,6 +330,7 @@ export interface FileRouteTypes {
     | '/admin/approvals'
     | '/admin/events'
     | '/admin/newsletters'
+    | '/admin/settings'
     | '/events/$eventId'
     | '/newsletters/$newsletterId'
     | '/t/$team'
@@ -348,6 +360,7 @@ export interface RootRouteChildren {
   AdminApprovalsRoute: typeof AdminApprovalsRoute
   AdminEventsRoute: typeof AdminEventsRouteWithChildren
   AdminNewslettersRoute: typeof AdminNewslettersRoute
+  AdminSettingsRoute: typeof AdminSettingsRoute
   EventsEventIdRoute: typeof EventsEventIdRoute
   NewslettersNewsletterIdRoute: typeof NewslettersNewsletterIdRoute
   TTeamRoute: typeof TTeamRoute
@@ -430,6 +443,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/newsletters'
       fullPath: '/admin/newsletters'
       preLoaderRoute: typeof AdminNewslettersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/settings': {
+      id: '/admin/settings'
+      path: '/admin/settings'
+      fullPath: '/admin/settings'
+      preLoaderRoute: typeof AdminSettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/events/': {
@@ -575,6 +595,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminApprovalsRoute: AdminApprovalsRoute,
   AdminEventsRoute: AdminEventsRouteWithChildren,
   AdminNewslettersRoute: AdminNewslettersRoute,
+  AdminSettingsRoute: AdminSettingsRoute,
   EventsEventIdRoute: EventsEventIdRoute,
   NewslettersNewsletterIdRoute: NewslettersNewsletterIdRoute,
   TTeamRoute: TTeamRoute,

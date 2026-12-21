@@ -14,11 +14,14 @@ import {
   updateAdminUserSiteRole,
 } from '../../../lib/admin-api'
 import { isValidUserSlug } from '../../../lib/slugs'
+import { isDiscordCdnUrl, RECOMMENDED_AVATAR_HOSTS_HINT } from '../../../lib/image-urls'
 import { AdminLayout } from '../-AdminLayout'
 import { AlertBanner } from '../../../components/AlertBanner'
 import { PrimerSkeletonDetail } from '../../../components/LoadingSkeleton'
 import { MarkdownView } from '../../../components/MarkdownView'
 import { DangerZoneDeleteDialog } from '../../../components/DangerZoneDeleteDialog'
+import { DiscordLinkWarningDialog } from '../../../components/admin/DiscordLinkWarningDialog'
+import { AdminWebPUploadButton } from '../../../components/admin/AdminWebPUploadButton'
 import type { auth, eventmanager, teammanager } from '../../../lib/client'
 import type { ClassTier, SiteRole } from '../../../types'
 
@@ -50,6 +53,7 @@ function AdminUserDetailPage() {
   const [savingOrgGrade, setSavingOrgGrade] = useState(false)
 
   const [isEditing, setIsEditing] = useState(false)
+  const [discordWarningOpen, setDiscordWarningOpen] = useState(false)
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [biography, setBiography] = useState('')
@@ -144,6 +148,20 @@ function AdminUserDetailPage() {
       return
     }
 
+    const trimmedImage = image.trim()
+    if (trimmedImage && trimmedImage !== (profile.image ?? '') && isDiscordCdnUrl(trimmedImage)) {
+      setDiscordWarningOpen(true)
+      return
+    }
+    await performSaveChanges()
+  }
+
+  async function performSaveChanges() {
+    if (!profile || !authHeader) {
+      setError('System authentication is required.')
+      return
+    }
+    const trimmedSlug = slug.trim()
     setSaving(true)
     setError(null)
     setSuccess(null)
@@ -268,7 +286,9 @@ function AdminUserDetailPage() {
 
                     <FormControl>
                       <FormControl.Label>Profile Image URL</FormControl.Label>
-                      <TextInput block value={image} onChange={(e) => setImage(e.target.value)} placeholder="https://example.com/avatar.png" />
+                      <TextInput block value={image} onChange={(e) => setImage(e.target.value)} placeholder="https://avatars.githubusercontent.com/u/..." />
+                      <FormControl.Caption>{RECOMMENDED_AVATAR_HOSTS_HINT}</FormControl.Caption>
+                      <AdminWebPUploadButton purpose="avatar" onUploaded={(url) => setImage(url)} onError={setError} />
                     </FormControl>
                   </div>
 
@@ -558,6 +578,16 @@ function AdminUserDetailPage() {
           Profile was not found.
         </div>
       )}
+      <DiscordLinkWarningDialog
+        open={discordWarningOpen}
+        url={image.trim()}
+        assetLabel="avatar"
+        onCancel={() => setDiscordWarningOpen(false)}
+        onProceed={() => {
+          setDiscordWarningOpen(false)
+          void performSaveChanges()
+        }}
+      />
     </AdminLayout>
   )
 }

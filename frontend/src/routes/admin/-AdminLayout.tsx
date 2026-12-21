@@ -18,6 +18,7 @@ import {
   BookIcon,
   CalendarIcon,
   ChecklistIcon,
+  GearIcon,
   HomeIcon,
   OrganizationIcon,
   PeopleIcon,
@@ -186,6 +187,17 @@ export function AdminLayout({
                 <ShieldIcon />
               </NavList.LeadingVisual>
               Teams
+            </NavList.Item>
+
+            <NavList.Item
+              as={Link}
+              to="/admin/settings"
+              aria-current={isCurrent('/admin/settings') ? 'page' : undefined}
+            >
+              <NavList.LeadingVisual>
+                <GearIcon />
+              </NavList.LeadingVisual>
+              Site Settings
             </NavList.Item>
           </>
         )}

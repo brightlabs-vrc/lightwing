@@ -420,6 +420,13 @@ func upsertUserAndSession(ctx context.Context, svc *Service, token *oauth2.Token
 		return "", fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	// Ensure profile/session reads immediately reflect any updated Discord name or avatar.
+	var cachedSlug string
+	if nameSlug, err := q().GetUserNameSlug(ctx, userID); err == nil && nameSlug.Slug.Valid {
+		cachedSlug = nameSlug.Slug.String
+	}
+	invalidateUserProfileCache(ctx, userID, cachedSlug)
+
 	return sessionToken, nil
 }
 

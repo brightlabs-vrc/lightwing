@@ -301,6 +301,36 @@ func updateUserProfile(ctx context.Context, actor *Actor, targetUserID string, p
 		return nil, err
 	}
 
+	if params.Image != nil {
+		trimmed := strings.TrimSpace(*params.Image)
+		if trimmed != "" && !isSelfHostedAvatarURL(trimmed) {
+			extra := extraAllowedAvatarHosts(ctx)
+			validated, err := validateCustomAvatarURL(trimmed, extra...)
+			if err != nil {
+				return nil, err
+			}
+			trimmed = validated
+		}
+		if trimmed == "" {
+			if err := q().ResetUserAvatarToDiscord(ctx, sqlc.ResetUserAvatarToDiscordParams{
+				UpdatedAt: time.Now().UTC(),
+				ID:        targetUserID,
+			}); err != nil {
+				return nil, fmt.Errorf("failed to reset user avatar: %w", err)
+			}
+		} else {
+			if err := q().UpdateUserAvatarCustom(ctx, sqlc.UpdateUserAvatarCustomParams{
+				Image:     sql.NullString{String: trimmed, Valid: true},
+				UpdatedAt: time.Now().UTC(),
+				ID:        targetUserID,
+			}); err != nil {
+				return nil, fmt.Errorf("failed to update user avatar: %w", err)
+			}
+		}
+		// Already persisted above with avatarSource tracking.
+		up.ImageSet = false
+	}
+
 	if err := q().UpdateUserProfile(ctx, *up); err != nil {
 		return nil, fmt.Errorf("failed to update user profile: %w", err)
 	}

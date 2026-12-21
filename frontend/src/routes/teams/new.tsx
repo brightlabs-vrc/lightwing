@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { useAuth } from '../../hooks/useAuth'
 import { usePageHead } from '../../hooks/usePageHead'
 import { requireAuth } from '../../lib/auth-guard'
+import { LosslessWebPUploadButton } from '../../components/LosslessWebPUploadButton'
 import { UserSearchCombobox } from '../../components/UserSearchCombobox'
 import { submitOrganizationApplication, submitTeamApplication, listApprovedOrganizations, listAdminTeams } from '../../lib/admin-api'
 import type { teammanager } from '../../lib/client'
@@ -422,12 +423,18 @@ function NewTeamWizardPage() {
                       onChange={(e) => setSlug(e.target.value)}
                     />
 
-                    <PixelInput
-                      label="LOGO IMAGE URL (OPTIONAL)"
-                      placeholder="https://example.com/logo.png"
-                      value={logo}
-                      onChange={(e) => setLogo(e.target.value)}
-                    />
+                    <div className="space-y-2">
+                      <PixelInput
+                        label="LOGO IMAGE URL (OPTIONAL)"
+                        placeholder="https://example.com/logo.png"
+                        value={logo}
+                        onChange={(e) => setLogo(e.target.value)}
+                      />
+                      <LosslessWebPUploadButton
+                        purpose="logo"
+                        onUploaded={(url) => setLogo(url)}
+                      />
+                    </div>
 
                     {appType === 'ORGANIZATION' && (
                       <>

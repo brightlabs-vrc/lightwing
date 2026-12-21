@@ -13,6 +13,7 @@ import {
 } from '../../../lib/admin-api'
 import { AdminLayout } from '../-AdminLayout'
 import { AlertBanner } from '../../../components/AlertBanner'
+import { AdminWebPUploadButton } from '../../../components/admin/AdminWebPUploadButton'
 import { Pagination } from '../../../components/Pagination'
 import { PrimerSkeletonList } from '../../../components/LoadingSkeleton'
 import { DangerZoneDeleteDialog } from '../../../components/DangerZoneDeleteDialog'
@@ -322,6 +323,7 @@ function AdminOrganizationsPage() {
                 onChange={(e) => setOrgLogo(e.target.value)}
                 placeholder="https://example.com/logo.png"
               />
+              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setOrgLogo(url)} />
             </FormControl>
 
             <FormControl>

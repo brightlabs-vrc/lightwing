@@ -487,6 +487,7 @@ export async function updateMyProfile(
   params: {
     name?: string
     slug?: string
+    image?: string | null
     biography?: string | null
     careerOverview?: string | null
     vrchatUsername?: string | null
@@ -499,6 +500,7 @@ export async function updateMyProfile(
       Authorization: authorization,
       name: params.name,
       slug: params.slug,
+      image: params.image === null ? '' : params.image,
       biography: params.biography,
       careerOverview: params.careerOverview,
       vrchatUsername: params.vrchatUsername,
@@ -512,6 +514,7 @@ export async function updateMyProfile(
     ...existing,
     name: params.name ?? (existing.vrchatUsername ?? existing.name),
     slug: params.slug ?? existing.slug,
+    image: params.image === undefined ? existing.image : (params.image ?? ''),
     biography: params.biography ?? existing.biography,
     careerOverview: params.careerOverview ?? existing.careerOverview,
     vrchatUsername: params.vrchatUsername ?? existing.vrchatUsername,
