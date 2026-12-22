@@ -96,6 +96,7 @@ function AdminEventDetailPage() {
     handleDeleteRace,
     handleSelectRace,
     handleResultChange,
+    handleBulkResultChange,
     togglePendingDeletion,
     handleUndoRow,
     resetStandingsDraft,
@@ -594,6 +595,7 @@ function AdminEventDetailPage() {
               handleUnifiedSave={handleUnifiedSave}
               resetStandingsDraft={resetStandingsDraft}
               handleResultChange={handleResultChange}
+              handleBulkResultChange={handleBulkResultChange}
               togglePendingDeletion={togglePendingDeletion}
               handleUndoRow={handleUndoRow}
             />

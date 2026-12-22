@@ -36,6 +36,7 @@ interface EventRacesTabProps {
   handleUnifiedSave: () => Promise<void>
   resetStandingsDraft: () => void
   handleResultChange: (userId: string, field: any, value: string) => void
+  handleBulkResultChange?: (patches: Record<string, any>) => void
   togglePendingDeletion: (userId: string) => void
   handleUndoRow: (userId: string) => void
 }
@@ -72,6 +73,7 @@ export function EventRacesTab({
   handleUnifiedSave,
   resetStandingsDraft,
   handleResultChange,
+  handleBulkResultChange,
   togglePendingDeletion,
   handleUndoRow,
 }: EventRacesTabProps) {
@@ -147,6 +149,7 @@ export function EventRacesTab({
               handleUnifiedSave={handleUnifiedSave}
               resetStandingsDraft={resetStandingsDraft}
               handleResultChange={handleResultChange}
+              handleBulkResultChange={handleBulkResultChange}
               togglePendingDeletion={togglePendingDeletion}
               handleUndoRow={handleUndoRow}
             />

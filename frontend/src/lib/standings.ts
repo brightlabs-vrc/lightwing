@@ -577,3 +577,247 @@ export function savedToRaceResultInput(saved: eventmanager.RaceResultView): even
     clearStatus: false,
   }
 }
+
+export type StandingsSortMode = 'auto' | 'position' | 'draw' | 'name'
+
+function parsePositiveInt(value: string | number | null | undefined): number | null {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value > 0 ? value : null
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!/^[1-9]\d*$/.test(trimmed)) return null
+    const parsed = Number(trimmed)
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+  }
+  return null
+}
+
+function isTerminalPenaltyType(type: PenaltyType): boolean {
+  return type === 'DSQ' || type === 'DNF' || type === 'DNS' || type === 'DEFERRED'
+}
+
+export function isRowTerminal(row: DerivedRow): boolean {
+  return isTerminalPenaltyType(parsePenaltyStatus(row.edit.resultStatus).type)
+}
+
+export function sortDerivedRows(
+  rows: DerivedRow[],
+  sortMode: StandingsSortMode,
+  isRaceNotStarted: boolean,
+): DerivedRow[] {
+  const effectiveMode: Exclude<StandingsSortMode, 'auto'> =
+    sortMode === 'auto' ? (isRaceNotStarted ? 'draw' : 'position') : sortMode
+
+  const indexed = rows.map((row, index) => ({ row, index }))
+
+  const compareOptionalNumber = (a: number | null, b: number | null): number => {
+    if (a !== null && b !== null) return a - b
+    if (a !== null) return -1
+    if (b !== null) return 1
+    return 0
+  }
+
+  const compareNames = (a: DerivedRow, b: DerivedRow): number => {
+    const cmp = a.member.name.localeCompare(b.member.name, undefined, { sensitivity: 'base' })
+    if (cmp !== 0) return cmp
+    return a.member.userId.localeCompare(b.member.userId)
+  }
+
+  indexed.sort((aItem, bItem) => {
+    const a = aItem.row
+    const b = bItem.row
+
+    // Pending deletions always sink to the bottom
+    const aDeleted = a.rowState === 'pending_delete' ? 1 : 0
+    const bDeleted = b.rowState === 'pending_delete' ? 1 : 0
+    if (aDeleted !== bDeleted) return aDeleted - bDeleted
+
+    if (effectiveMode === 'name') {
+      const nameCmp = compareNames(a, b)
+      return nameCmp !== 0 ? nameCmp : aItem.index - bItem.index
+    }
+
+    if (effectiveMode === 'draw') {
+      const drawCmp = compareOptionalNumber(
+        parsePositiveInt(a.edit.gateNumber),
+        parsePositiveInt(b.edit.gateNumber),
+      )
+      if (drawCmp !== 0) return drawCmp
+      const nameCmp = compareNames(a, b)
+      return nameCmp !== 0 ? nameCmp : aItem.index - bItem.index
+    }
+
+    // 'position' mode: active finishers (ranked, then unranked) -> terminal penalties
+    const aTerm = isRowTerminal(a) ? 1 : 0
+    const bTerm = isRowTerminal(b) ? 1 : 0
+    if (aTerm !== bTerm) return aTerm - bTerm
+
+    if (aTerm === 0) {
+      const posCmp = compareOptionalNumber(
+        parsePositiveInt(a.edit.position),
+        parsePositiveInt(b.edit.position),
+      )
+      if (posCmp !== 0) return posCmp
+    }
+
+    const drawCmp = compareOptionalNumber(
+      parsePositiveInt(a.edit.gateNumber),
+      parsePositiveInt(b.edit.gateNumber),
+    )
+    if (drawCmp !== 0) return drawCmp
+
+    const nameCmp = compareNames(a, b)
+    return nameCmp !== 0 ? nameCmp : aItem.index - bItem.index
+  })
+
+  return indexed.map((item) => item.row)
+}
+
+export function getNextAvailableNumber(
+  rows: DerivedRow[],
+  field: 'position' | 'gateNumber',
+): number {
+  const used = new Set<number>()
+  for (const row of rows) {
+    if (row.rowState === 'pending_delete') continue
+    if (field === 'position' && isRowTerminal(row)) continue
+    const val = parsePositiveInt(row.edit[field])
+    if (val !== null) used.add(val)
+  }
+  let candidate = 1
+  while (used.has(candidate)) {
+    candidate++
+  }
+  return candidate
+}
+
+export function isRowEligibleForField(
+  row: DerivedRow,
+  field: 'position' | 'gateNumber',
+): boolean {
+  if (row.rowState === 'pending_delete') return false
+  if (field === 'position' && isRowTerminal(row)) return false
+  return true
+}
+
+export function reorderAndRenumberRows(
+  orderedRows: DerivedRow[],
+  activeUserId: string,
+  overUserId: string,
+  field: 'position' | 'gateNumber',
+): Record<string, Partial<EditedResult>> {
+  const eligible = orderedRows.filter((r) => isRowEligibleForField(r, field))
+  const oldIndex = eligible.findIndex((r) => r.member.userId === activeUserId)
+  const newIndex = eligible.findIndex((r) => r.member.userId === overUserId)
+  if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
+    return {}
+  }
+
+  const nextOrder = [...eligible]
+  const [moved] = nextOrder.splice(oldIndex, 1)
+  nextOrder.splice(newIndex, 0, moved)
+
+  const patches: Record<string, Partial<EditedResult>> = {}
+  nextOrder.forEach((row, idx) => {
+    const nextVal = String(idx + 1)
+    if (row.edit[field] !== nextVal) {
+      patches[row.member.userId] = { [field]: nextVal }
+    }
+  })
+  return patches
+}
+
+export function autoAssignSequential(
+  orderedRows: DerivedRow[],
+  field: 'position' | 'gateNumber',
+  options?: { shuffle?: boolean; preserveExisting?: boolean; rng?: () => number },
+): Record<string, Partial<EditedResult>> {
+  const eligible = orderedRows.filter((r) => isRowEligibleForField(r, field))
+  if (eligible.length === 0) return {}
+
+  const patches: Record<string, Partial<EditedResult>> = {}
+
+  if (options?.preserveExisting) {
+    const used = new Set<number>()
+    for (const row of eligible) {
+      const val = parsePositiveInt(row.edit[field])
+      if (val !== null) used.add(val)
+    }
+    let nextNum = 1
+    for (const row of eligible) {
+      if (parsePositiveInt(row.edit[field]) !== null) continue
+      while (used.has(nextNum)) nextNum++
+      used.add(nextNum)
+      patches[row.member.userId] = { [field]: String(nextNum) }
+      nextNum++
+    }
+    return patches
+  }
+
+  const sequence = [...eligible]
+  if (options?.shuffle) {
+    const rng = options.rng ?? Math.random
+    for (let i = sequence.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1))
+      const tmp = sequence[i]
+      sequence[i] = sequence[j]
+      sequence[j] = tmp
+    }
+  }
+
+  sequence.forEach((row, idx) => {
+    const nextVal = String(idx + 1)
+    if (row.edit[field] !== nextVal) {
+      patches[row.member.userId] = { [field]: nextVal }
+    }
+  })
+
+  return patches
+}
+
+export function findDuplicateFieldValues(
+  rows: DerivedRow[],
+  field: 'position' | 'gateNumber',
+): Set<string> {
+  const valueToUsers = new Map<number, string[]>()
+  for (const row of rows) {
+    if (!isRowEligibleForField(row, field)) continue
+    const val = parsePositiveInt(row.edit[field])
+    if (val === null) continue
+    const list = valueToUsers.get(val) ?? []
+    list.push(row.member.userId)
+    valueToUsers.set(val, list)
+  }
+
+  const duplicates = new Set<string>()
+  for (const users of valueToUsers.values()) {
+    if (users.length > 1) {
+      for (const userId of users) {
+        duplicates.add(userId)
+      }
+    }
+  }
+  return duplicates
+}
+
+export function sortRaceResultInputs(
+  inputs: eventmanager.RaceResultInput[],
+): eventmanager.RaceResultInput[] {
+  return [...inputs].sort((a, b) => {
+    const aPos = parsePositiveInt(a.position)
+    const bPos = parsePositiveInt(b.position)
+    if (aPos !== null && bPos !== null && aPos !== bPos) return aPos - bPos
+    if (aPos !== null && bPos === null) return -1
+    if (aPos === null && bPos !== null) return 1
+
+    const aGate = parsePositiveInt(a.gateNumber)
+    const bGate = parsePositiveInt(b.gateNumber)
+    if (aGate !== null && bGate !== null && aGate !== bGate) return aGate - bGate
+    if (aGate !== null && bGate === null) return -1
+    if (aGate === null && bGate !== null) return 1
+
+    return a.userId.localeCompare(b.userId)
+  })
+}
+

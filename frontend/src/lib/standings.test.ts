@@ -1,5 +1,22 @@
 import { describe, expect, test } from "vitest";
-import { inferFinishTimes, parseMarginToSeconds, parsePenaltyStatus, formatPenaltyStatus, computePenaltyResultDetails, computeRaceEffectiveResults, editedToRaceResultInput, type DerivedRow, type EditedResult, EMPTY_EDIT } from "./standings";
+import {
+  inferFinishTimes,
+  parseMarginToSeconds,
+  parsePenaltyStatus,
+  formatPenaltyStatus,
+  computePenaltyResultDetails,
+  computeRaceEffectiveResults,
+  editedToRaceResultInput,
+  sortDerivedRows,
+  getNextAvailableNumber,
+  reorderAndRenumberRows,
+  autoAssignSequential,
+  findDuplicateFieldValues,
+  sortRaceResultInputs,
+  type DerivedRow,
+  type EditedResult,
+  EMPTY_EDIT,
+} from "./standings";
 
 function makeMockRow(
   userId: string,
@@ -531,6 +548,166 @@ describe("editedToRaceResultInput", () => {
     expect(payload.resultStatus).toBe("DEFERRED");
     expect(payload.clearPosition).toBe(false);
     expect(payload.clearStatus).toBe(false);
+  });
+});
+
+function makeRichRow(
+  userId: string,
+  name: string,
+  opts: {
+    gateNumber?: string;
+    position?: string;
+    resultStatus?: string;
+    rowState?: "unchanged" | "new" | "modified" | "pending_delete";
+  } = {},
+): DerivedRow {
+  return {
+    member: {
+      userId,
+      name,
+      slug: "",
+      image: "",
+      siteRole: "USER",
+      classTier: null as unknown as string,
+      teamId: "",
+      teamName: "",
+      teamSlug: "",
+      rosterRole: "",
+    },
+    savedResult: undefined,
+    edit: {
+      ...EMPTY_EDIT,
+      gateNumber: opts.gateNumber ?? "",
+      position: opts.position ?? "",
+      resultStatus: opts.resultStatus ?? "",
+    },
+    rowState: opts.rowState ?? "unchanged",
+  };
+}
+
+describe("standings sorting, reordering & quick-assign helpers", () => {
+  test("sortDerivedRows in auto mode sorts by draw when race has not started", () => {
+    const rows = [
+      makeRichRow("u1", "Charlie", { gateNumber: "3", position: "1" }),
+      makeRichRow("u2", "Alice", { gateNumber: "" }),
+      makeRichRow("u3", "Bob", { gateNumber: "1", position: "2" }),
+      makeRichRow("u4", "Delta", { gateNumber: "2", rowState: "pending_delete" }),
+    ];
+
+    const sorted = sortDerivedRows(rows, "auto", true);
+    expect(sorted.map((r) => r.member.userId)).toEqual(["u3", "u1", "u2", "u4"]);
+  });
+
+  test("sortDerivedRows in auto mode sorts by position when race has started, with terminals and deletions last", () => {
+    const rows = [
+      makeRichRow("u1", "Alpha", { gateNumber: "4", position: "" }),
+      makeRichRow("u2", "Bravo", { gateNumber: "1", position: "2", resultStatus: "DSQ" }),
+      makeRichRow("u3", "Charlie", { gateNumber: "3", position: "2" }),
+      makeRichRow("u4", "Delta", { gateNumber: "2", position: "1" }),
+      makeRichRow("u5", "Echo", { gateNumber: "5", position: "3", rowState: "pending_delete" }),
+    ];
+
+    const sorted = sortDerivedRows(rows, "auto", false);
+    // Active ranked (u4 pos 1, u3 pos 2), active unranked (u1), terminal (u2 DSQ), pending_delete (u5)
+    expect(sorted.map((r) => r.member.userId)).toEqual(["u4", "u3", "u1", "u2", "u5"]);
+  });
+
+  test("sortDerivedRows in name mode sorts alphabetically regardless of draw/position", () => {
+    const rows = [
+      makeRichRow("u1", "Zelda", { position: "1" }),
+      makeRichRow("u2", "Aaron", { position: "3" }),
+      makeRichRow("u3", "Midna", { position: "2" }),
+    ];
+    const sorted = sortDerivedRows(rows, "name", false);
+    expect(sorted.map((r) => r.member.name)).toEqual(["Aaron", "Midna", "Zelda"]);
+  });
+
+  test("getNextAvailableNumber returns smallest unused positive integer among active rows", () => {
+    const rows = [
+      makeRichRow("u1", "A", { position: "1" }),
+      makeRichRow("u2", "B", { position: "3" }),
+      makeRichRow("u3", "C", { position: "2", resultStatus: "DNF" }), // terminal ignored
+      makeRichRow("u4", "D", { position: "2", rowState: "pending_delete" }), // deleted ignored
+    ];
+    expect(getNextAvailableNumber(rows, "position")).toBe(2);
+
+    const contiguous = [
+      makeRichRow("u1", "A", { gateNumber: "1" }),
+      makeRichRow("u2", "B", { gateNumber: "2" }),
+    ];
+    expect(getNextAvailableNumber(contiguous, "gateNumber")).toBe(3);
+  });
+
+  test("reorderAndRenumberRows reorders active rows and renumbers sequentially", () => {
+    const rows = [
+      makeRichRow("u1", "A", { position: "1" }),
+      makeRichRow("u2", "B", { position: "2" }),
+      makeRichRow("u3", "C", { position: "3" }),
+      makeRichRow("u4", "D", { position: "", resultStatus: "DNS" }),
+    ];
+
+    const patches = reorderAndRenumberRows(rows, "u3", "u1", "position");
+    expect(patches).toEqual({
+      u3: { position: "1" },
+      u1: { position: "2" },
+      u2: { position: "3" },
+    });
+    expect(patches.u4).toBeUndefined();
+  });
+
+  test("autoAssignSequential assigns 1..N sequentially and supports preserveExisting and shuffle", () => {
+    const rows = [
+      makeRichRow("u1", "A", { gateNumber: "2" }),
+      makeRichRow("u2", "B", { gateNumber: "" }),
+      makeRichRow("u3", "C", { gateNumber: "" }),
+    ];
+
+    const fillGaps = autoAssignSequential(rows, "gateNumber", { preserveExisting: true });
+    expect(fillGaps).toEqual({
+      u2: { gateNumber: "1" },
+      u3: { gateNumber: "3" },
+    });
+
+    const overwriteAll = autoAssignSequential(rows, "gateNumber");
+    expect(overwriteAll).toEqual({
+      u1: { gateNumber: "1" },
+      u2: { gateNumber: "2" },
+      u3: { gateNumber: "3" },
+    });
+
+    const shuffled = autoAssignSequential(rows, "gateNumber", {
+      shuffle: true,
+      rng: () => 0.1,
+    });
+    const assignedValues = ["u1", "u2", "u3"]
+      .map((id) => shuffled[id]?.gateNumber ?? rows.find((r) => r.member.userId === id)!.edit.gateNumber)
+      .sort();
+    expect(assignedValues).toEqual(["1", "2", "3"]);
+  });
+
+  test("findDuplicateFieldValues detects duplicate active positions/draws", () => {
+    const rows = [
+      makeRichRow("u1", "A", { position: "1" }),
+      makeRichRow("u2", "B", { position: "1" }),
+      makeRichRow("u3", "C", { position: "2" }),
+      makeRichRow("u4", "D", { position: "2", resultStatus: "DSQ" }),
+    ];
+    const dups = findDuplicateFieldValues(rows, "position");
+    expect(dups.has("u1")).toBe(true);
+    expect(dups.has("u2")).toBe(true);
+    expect(dups.has("u3")).toBe(false);
+    expect(dups.has("u4")).toBe(false);
+  });
+
+  test("sortRaceResultInputs sorts payload by position, then gateNumber, then userId", () => {
+    const inputs = [
+      editedToRaceResultInput("u-no-pos", { ...EMPTY_EDIT, gateNumber: "2" }),
+      editedToRaceResultInput("u-p3", { ...EMPTY_EDIT, position: "3", gateNumber: "1" }),
+      editedToRaceResultInput("u-p1", { ...EMPTY_EDIT, position: "1", gateNumber: "4" }),
+      editedToRaceResultInput("u-no-pos-g1", { ...EMPTY_EDIT, gateNumber: "1" }),
+    ];
+    const sorted = sortRaceResultInputs(inputs);
+    expect(sorted.map((i) => i.userId)).toEqual(["u-p1", "u-p3", "u-no-pos-g1", "u-no-pos"]);
   });
 });
 

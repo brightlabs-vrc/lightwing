@@ -15,6 +15,7 @@ import {
   EMPTY_EDIT,
   inferFinishTimes,
   summarizeChanges,
+  sortRaceResultInputs,
   type ChangeSummary,
   type DerivedRow,
   type EditedResult,
@@ -116,6 +117,25 @@ export function useEventResults({
     [],
   )
 
+  // Handle atomic multi-row result updates (e.g. drag-and-drop reorder, auto-draw, compact)
+  const handleBulkResultChange = useCallback(
+    (patches: Record<string, Partial<EditedResult>>) => {
+      const entries = Object.entries(patches)
+      if (entries.length === 0) return
+      setEditedResults((current) => {
+        const next = { ...current }
+        for (const [userId, patch] of entries) {
+          next[userId] = {
+            ...(next[userId] ?? EMPTY_EDIT),
+            ...patch,
+          }
+        }
+        return next
+      })
+    },
+    [],
+  )
+
   // Mark row as pending deletion or reset its inputs
   const togglePendingDeletion = useCallback((userId: string) => {
     setPendingDeletions((current) => {
@@ -201,9 +221,11 @@ export function useEventResults({
         return
       }
 
-      const activeStagedChanges = derivedStates
-        .filter((d) => d.rowState === 'new' || d.rowState === 'modified')
-        .map((d) => editedToRaceResultInput(d.member.userId, d.edit))
+      const activeStagedChanges = sortRaceResultInputs(
+        derivedStates
+          .filter((d) => d.rowState === 'new' || d.rowState === 'modified')
+          .map((d) => editedToRaceResultInput(d.member.userId, d.edit)),
+      )
 
       let nextResults = [...results]
 
@@ -244,14 +266,16 @@ export function useEventResults({
           setGlobalSuccess('Successfully updated result in-place.')
         }
       } else if (deletedCount > 0) {
-        const fullReplacePayload = derivedStates
-          .filter((d) => d.rowState === 'unchanged' && d.savedResult)
-          .map((d) => savedToRaceResultInput(d.savedResult!))
-          .concat(
-            derivedStates
-              .filter((d) => d.rowState === 'new' || d.rowState === 'modified')
-              .map((d) => editedToRaceResultInput(d.member.userId, d.edit)),
-          )
+        const fullReplacePayload = sortRaceResultInputs(
+          derivedStates
+            .filter((d) => d.rowState === 'unchanged' && d.savedResult)
+            .map((d) => savedToRaceResultInput(d.savedResult!))
+            .concat(
+              derivedStates
+                .filter((d) => d.rowState === 'new' || d.rowState === 'modified')
+                .map((d) => editedToRaceResultInput(d.member.userId, d.edit)),
+            ),
+        )
 
         const response = await replaceRaceResults(eventId, selectedRaceId, fullReplacePayload, authHeader)
         nextResults = response.results
@@ -297,6 +321,7 @@ export function useEventResults({
     derivedStates,
     changeSummary,
     handleResultChange,
+    handleBulkResultChange,
     togglePendingDeletion,
     handleUndoRow,
     resetStandingsDraft,

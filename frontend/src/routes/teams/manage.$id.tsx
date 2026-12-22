@@ -2089,6 +2089,7 @@ function OrgEventDetailView({
     handleDeleteRace,
     handleSelectRace,
     handleResultChange,
+    handleBulkResultChange,
     togglePendingDeletion,
     handleUndoRow,
     resetStandingsDraft,
@@ -3418,6 +3419,7 @@ function OrgEventDetailView({
                   onSave={() => void handleUnifiedSave()}
                   onResetAll={resetStandingsDraft}
                   onResultChange={handleResultChange}
+                  onBulkResultChange={handleBulkResultChange}
                   onTogglePendingDeletion={togglePendingDeletion}
                   onUndoRow={handleUndoRow}
                   noTopMargin

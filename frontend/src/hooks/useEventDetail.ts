@@ -326,6 +326,7 @@ export function useEventDetail(eventId: string) {
     handleDeleteRace: racesHook.handleDeleteRace,
     handleSelectRace,
     handleResultChange: resultsHook.handleResultChange,
+    handleBulkResultChange: resultsHook.handleBulkResultChange,
     togglePendingDeletion: resultsHook.togglePendingDeletion,
     handleUndoRow: resultsHook.handleUndoRow,
     resetStandingsDraft: resultsHook.resetStandingsDraft,

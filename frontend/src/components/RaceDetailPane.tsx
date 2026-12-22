@@ -231,6 +231,7 @@ interface RaceDetailPaneProps {
   handleUnifiedSave: () => Promise<void>
   resetStandingsDraft: () => void
   handleResultChange: (userId: string, field: any, value: string) => void
+  handleBulkResultChange?: (patches: Record<string, any>) => void
   togglePendingDeletion: (userId: string) => void
   handleUndoRow: (userId: string) => void
 }
@@ -260,6 +261,7 @@ export function RaceDetailPane({
   handleUnifiedSave,
   resetStandingsDraft,
   handleResultChange,
+  handleBulkResultChange,
   togglePendingDeletion,
   handleUndoRow,
 }: RaceDetailPaneProps) {
@@ -709,6 +711,7 @@ export function RaceDetailPane({
         onSave={handleUnifiedSave}
         onResetAll={resetStandingsDraft}
         onResultChange={handleResultChange}
+        onBulkResultChange={handleBulkResultChange}
         onTogglePendingDeletion={togglePendingDeletion}
         onUndoRow={handleUndoRow}
         noTopMargin={true}
