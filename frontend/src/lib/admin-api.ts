@@ -1,4 +1,4 @@
-import { appClient } from './api'
+import { appClient, safeLocalStorageGet, safeLocalStorageSet } from './api'
 import { MOCK_MODE } from './mock-mode'
 import type { auth, eventmanager, teammanager } from './client'
 import type { ClassTier, EventStatus, EventTag, EventOwnerType, SiteRole } from '../types'
@@ -96,27 +96,23 @@ let mockRaceResultsMap = new Map<string, eventmanager.RaceResultView[]>(([
 const RESULTS_LOCAL_STORAGE_KEY = 'lightwing:mock:race_results'
 
 function saveMockResults() {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const obj: Record<string, eventmanager.RaceResultView[]> = {}
-    mockRaceResultsMap.forEach((val, key) => {
-      obj[key] = val
-    })
-    window.localStorage.setItem(RESULTS_LOCAL_STORAGE_KEY, JSON.stringify(obj))
-  }
+  const obj: Record<string, eventmanager.RaceResultView[]> = {}
+  mockRaceResultsMap.forEach((val, key) => {
+    obj[key] = val
+  })
+  safeLocalStorageSet(RESULTS_LOCAL_STORAGE_KEY, JSON.stringify(obj))
 }
 
 function loadMockResults() {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem(RESULTS_LOCAL_STORAGE_KEY)
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored)
-        for (const [key, val] of Object.entries(parsed)) {
-          mockRaceResultsMap.set(key, val as eventmanager.RaceResultView[])
-        }
-      } catch {
-        // ignore
+  const stored = safeLocalStorageGet(RESULTS_LOCAL_STORAGE_KEY)
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored)
+      for (const [key, val] of Object.entries(parsed)) {
+        mockRaceResultsMap.set(key, val as eventmanager.RaceResultView[])
       }
+    } catch {
+      // ignore
     }
   }
 }
@@ -417,7 +413,7 @@ export async function getAdminEvent(eventId: string): Promise<eventmanager.Event
     return appClient.eventmanager.GetEvent(eventId)
   }
 
-  const stored = typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem('lightwing:mock:public_events') : null
+  const stored = safeLocalStorageGet('lightwing:mock:public_events')
   let event: eventmanager.EventDetail | undefined
   if (stored) {
     try {
@@ -557,7 +553,7 @@ export async function setEventSignupsLocked(
   )
 
   let publicEvents = []
-  const stored = typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem('lightwing:mock:public_events') : null
+  const stored = safeLocalStorageGet('lightwing:mock:public_events')
   if (stored) {
     try {
       publicEvents = JSON.parse(stored)
@@ -576,9 +572,7 @@ export async function setEventSignupsLocked(
       signupsLocked: locked,
       updatedAt: new Date().toISOString()
     }
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem('lightwing:mock:public_events', JSON.stringify(publicEvents))
-    }
+    safeLocalStorageSet('lightwing:mock:public_events', JSON.stringify(publicEvents))
   }
 
   const updated = mockEvents.find((event) => event.id === eventId)
@@ -645,7 +639,7 @@ export async function updateAdminEvent(
   })
 
   let publicEvents = []
-  const stored = typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem('lightwing:mock:public_events') : null
+  const stored = safeLocalStorageGet('lightwing:mock:public_events')
   if (stored) {
     try {
       publicEvents = JSON.parse(stored)
@@ -667,9 +661,7 @@ export async function updateAdminEvent(
       customScoringTables: params.customScoringTables !== undefined ? params.customScoringTables : publicEvents[pubEvtIndex].customScoringTables,
       updatedAt: new Date().toISOString()
     }
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem('lightwing:mock:public_events', JSON.stringify(publicEvents))
-    }
+    safeLocalStorageSet('lightwing:mock:public_events', JSON.stringify(publicEvents))
   }
 
   return getAdminEvent(eventId)
@@ -972,20 +964,18 @@ export async function updateRaceEvent(
   }
 
   // Persist updated mock events back to localStorage if available to persist across visual test reloads
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('lightwing:mock:public_events')
-    if (stored) {
-      try {
-        const publicEvents = JSON.parse(stored)
-        const idx = publicEvents.findIndex((e: any) => e.id === eventId)
-        if (idx !== -1) {
-          publicEvents[idx].raceEvents = mockEvents.find((e) => e.id === eventId)?.raceEvents ?? []
-          publicEvents[idx].updatedAt = new Date().toISOString()
-          window.localStorage.setItem('lightwing:mock:public_events', JSON.stringify(publicEvents))
-        }
-      } catch {
-        // ignore
+  const stored = safeLocalStorageGet('lightwing:mock:public_events')
+  if (stored) {
+    try {
+      const publicEvents = JSON.parse(stored)
+      const idx = publicEvents.findIndex((e: any) => e.id === eventId)
+      if (idx !== -1) {
+        publicEvents[idx].raceEvents = mockEvents.find((e) => e.id === eventId)?.raceEvents ?? []
+        publicEvents[idx].updatedAt = new Date().toISOString()
+        safeLocalStorageSet('lightwing:mock:public_events', JSON.stringify(publicEvents))
       }
+    } catch {
+      // ignore
     }
   }
 

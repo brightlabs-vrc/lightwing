@@ -121,7 +121,7 @@ function EventDetailPage() {
   const { session } = useAuth()
   const { toast } = useToast()
 
-  const { data: event, isLoading, error } = useQuery({
+  const { data: event, isLoading, error, refetch } = useQuery({
     queryKey: ['public-event', eventId],
     queryFn: () => getPublicEvent(eventId),
     initialData: loaderData?.event ?? undefined,
@@ -246,11 +246,29 @@ function EventDetailPage() {
     )
   }
   if (error) {
+    const detail = error instanceof Error && error.message ? error.message : null
     return (
       <PixelContainer maxWidth="md" padding="md">
         <PixelEmptyState
           title="Error loading event"
-          description="Something went wrong while fetching the event details."
+          description={
+            detail
+              ? `Something went wrong while fetching the event details (${detail}).`
+              : 'Something went wrong while fetching the event details.'
+          }
+          action={
+            <PixelButton
+              type="button"
+              variant="solid"
+              tone="purple"
+              size="sm"
+              onClick={() => {
+                void refetch()
+              }}
+            >
+              RETRY
+            </PixelButton>
+          }
         />
       </PixelContainer>
     )

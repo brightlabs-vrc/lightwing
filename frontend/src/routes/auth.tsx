@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import {
   PixelAlert,
   PixelBadge,
@@ -51,6 +51,8 @@ function AuthPage() {
   })
 
   const { session, loading, startDiscordSignIn } = useAuth()
+  const [signingIn, setSigningIn] = useState(false)
+  const [signInError, setSignInError] = useState<string | null>(null)
   const search = Route.useSearch()
   const navigate = useNavigate()
   const redirectPath = sanitizeRedirect(search.redirect)
@@ -67,8 +69,21 @@ function AuthPage() {
     }
   }, [loading, session, navigate, redirectPath])
 
+  const handleDiscordSignIn = async () => {
+    setSigningIn(true)
+    setSignInError(null)
+    try {
+      await startDiscordSignIn(redirectPath)
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? `: ${err.message}` : ''
+      setSignInError(`Unable to start Discord sign-in${detail}. Please try again.`)
+      setSigningIn(false)
+    }
+  }
+
   const errorMessage =
-    search.error === 'forbidden'
+    signInError ??
+    (search.error === 'forbidden'
       ? 'Your account is authenticated, but it does not currently have SITE_ADMIN privileges.'
       : search.error === 'oauth' ||
           search.error === 'state_mismatch' ||
@@ -76,7 +91,7 @@ function AuthPage() {
         ? `Discord authentication failed${search.error_description ? `: ${search.error_description}` : ` (${search.error})`}. This usually happens when the login session expires between steps or is interrupted. Please try signing in again.`
         : search.error
           ? `Authentication error: ${search.error}. Please try signing in again.`
-          : null
+          : null)
 
   return (
     <PixelContainer maxWidth="sm" padding="md" className="py-6 sm:py-12">
@@ -160,14 +175,15 @@ function AuthPage() {
                 variant="solid"
                 tone="purple"
                 size="lg"
+                disabled={signingIn}
                 onClick={() => {
-                  void startDiscordSignIn(redirectPath)
+                  void handleDiscordSignIn()
                 }}
                 className="w-full"
               >
                 <span className="inline-flex items-center justify-center gap-2.5">
                   <i className="hn hn-discord text-lg shrink-0" aria-hidden="true" />
-                  <span>CONTINUE WITH DISCORD</span>
+                  <span>{signingIn ? 'REDIRECTING TO DISCORD...' : 'CONTINUE WITH DISCORD'}</span>
                 </span>
               </PixelButton>
 

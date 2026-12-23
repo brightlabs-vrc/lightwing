@@ -136,6 +136,72 @@ describe('Frontend Auth Module (localStorage & Token Auth)', () => {
     expect(mockAssign).toHaveBeenCalledWith('https://discord.com/oauth2/authorize?client_id=123')
   })
 
+  it('preserves stored token when GetSession fails with a transient network error', async () => {
+    writeStoredSessionToken('still-valid-token')
+
+    vi.spyOn(appClient.auth, 'GetSession').mockRejectedValue(new TypeError('Load failed'))
+
+    const session = await getAuthSession()
+
+    expect(session).toBeNull()
+    expect(getStoredSessionToken()).toBe('still-valid-token')
+  })
+
+  it('extracts OAuth hash token even when localStorage throws SecurityError', async () => {
+    const throwingStorage = {
+      getItem: () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      },
+      setItem: () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      },
+      removeItem: () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      },
+    }
+    vi.stubGlobal('localStorage', throwingStorage)
+    vi.stubGlobal('window', {
+      location: {
+        origin: 'https://comp.cosyne.jp.eu.org',
+        pathname: '/auth',
+        search: '',
+        hash: '#access_token=safari-memory-token',
+        assign: vi.fn(),
+      },
+      history: {
+        replaceState: vi.fn(),
+      },
+      localStorage: throwingStorage,
+    })
+
+    vi.spyOn(appClient.auth, 'GetSession').mockResolvedValue({
+      session: {
+        token: 'safari-memory-token',
+        expiresAt: new Date().toISOString(),
+      },
+      user: {
+        id: 'user-safari',
+        name: 'Safari Racer',
+        email: 'safari@example.com',
+        slug: 'safari-racer',
+        image: null,
+        biography: '',
+        careerOverview: '',
+        vrchatUsername: 'SafariRacer',
+        classTier: 'OP',
+        siteRole: 'USER',
+        teams: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    } as any)
+
+    const session = await getAuthSession()
+
+    expect(session?.user.name).toBe('Safari Racer')
+    expect(getStoredSessionToken()).toBe('safari-memory-token')
+  })
+
   it('signs out by calling appClient.auth.SignOut and clearing localStorage', async () => {
     writeStoredSessionToken('active-token-999')
 
