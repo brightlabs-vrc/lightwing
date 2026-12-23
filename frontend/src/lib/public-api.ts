@@ -1,4 +1,4 @@
-import { appClient } from './api'
+import { appClient, safeLocalStorageGet, safeLocalStorageSet } from './api'
 import { MOCK_MODE } from './mock-mode'
 import type { auth, eventmanager, scorecalc, teammanager } from './client'
 
@@ -148,8 +148,8 @@ const mockRaceResults = {
 const LOCAL_STORAGE_KEY = 'lightwing:mock:public_events'
 
 function loadMockEvents(): eventmanager.EventDetail[] {
-  if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
-    const stored = globalThis.localStorage.getItem(LOCAL_STORAGE_KEY)
+  if (MOCK_MODE) {
+    const stored = safeLocalStorageGet(LOCAL_STORAGE_KEY)
     if (stored) {
       try {
         return JSON.parse(stored)
@@ -270,13 +270,7 @@ function loadMockEvents(): eventmanager.EventDetail[] {
 }
 
 export function saveMockEvents(events: eventmanager.EventDetail[]) {
-  console.log("saveMockEvents called w/ length:", events.length);
-  if (typeof window !== 'undefined' && window.localStorage) {
-    console.log("Saving mock events to localStorage:", LOCAL_STORAGE_KEY);
-    window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(events))
-  } else {
-    console.log("window.localStorage not available!");
-  }
+  safeLocalStorageSet(LOCAL_STORAGE_KEY, JSON.stringify(events))
 }
 
 // Mock events for public API - excluding DRAFT events
@@ -284,7 +278,7 @@ export let mockPublicEvents: eventmanager.EventDetail[] = loadMockEvents()
 
 function getCurrentMockUserId(): string | null {
   if (!MOCK_MODE) return null
-  const stored = globalThis.localStorage.getItem('lightwing:mock:session')
+  const stored = safeLocalStorageGet('lightwing:mock:session')
   if (!stored) return null
   try {
     const session = JSON.parse(stored) as { user?: { id: string } }
@@ -523,12 +517,12 @@ export async function updateMyProfile(
 
   mockUserProfileMap.set(userId, updated)
 
-  const stored = globalThis.localStorage.getItem('lightwing:mock:session')
+  const stored = safeLocalStorageGet('lightwing:mock:session')
   if (stored && params.vrchatUsername !== undefined) {
     try {
       const session = JSON.parse(stored) as any
       session.user.vrchatUsername = params.vrchatUsername
-      globalThis.localStorage.setItem('lightwing:mock:session', JSON.stringify(session))
+      safeLocalStorageSet('lightwing:mock:session', JSON.stringify(session))
     } catch {
       // ignore
     }
@@ -561,17 +555,15 @@ export async function getPublicRaceResults(
     return appClient.eventmanager.ListRaceResults({ EventID: eventId, RaceID: raceId })
   }
   let results = mockRaceResults[raceId] ?? []
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('lightwing:mock:race_results')
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored)
-        if (parsed[raceId]) {
-          results = parsed[raceId]
-        }
-      } catch {
-        // ignore
+  const stored = safeLocalStorageGet('lightwing:mock:race_results')
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored)
+      if (parsed[raceId]) {
+        results = parsed[raceId]
       }
+    } catch {
+      // ignore
     }
   }
   return { results }

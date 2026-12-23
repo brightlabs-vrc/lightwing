@@ -403,10 +403,8 @@ func upsertUserAndSession(ctx context.Context, svc *Service, token *oauth2.Token
 		activeOrgID = ""
 	}
 
-	if err := qq.DeleteSessionsByUser(ctx, userID); err != nil {
-		return "", fmt.Errorf("failed to delete old sessions: %w", err)
-	}
-
+	// Keep existing sessions intact so users can stay signed in across
+	// multiple devices (e.g. desktop + MacBook) without revoking other sessions.
 	err = qq.InsertSession(ctx, sqlc.InsertSessionParams{
 		ID: generateID(), UserId: userID, Token: sessionToken,
 		ActiveOrganizationId: sql.NullString{String: activeOrgID, Valid: activeOrgID != ""},

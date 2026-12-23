@@ -1,4 +1,12 @@
-import { appClient, getStoredSessionToken, writeStoredSessionToken } from './api'
+import {
+  appClient,
+  getStoredSessionToken,
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+  writeStoredSessionToken,
+} from './api'
+import { APIError, ErrCode } from './client'
 import { MOCK_MODE } from './mock-mode'
 
 export type SiteRole = 'USER' | 'SITE_ADMIN' | 'EVENT_ADMIN'
@@ -54,7 +62,7 @@ function sanitizeRedirectPath(raw: string | undefined): string {
 }
 
 function readMockSession(): AuthSession | null {
-  const raw = globalThis.localStorage.getItem(MOCK_SESSION_KEY)
+  const raw = safeLocalStorageGet(MOCK_SESSION_KEY)
   if (!raw) {
     return null
   }
@@ -68,11 +76,22 @@ function readMockSession(): AuthSession | null {
 
 function writeMockSession(session: AuthSession | null) {
   if (!session) {
-    globalThis.localStorage.removeItem(MOCK_SESSION_KEY)
+    safeLocalStorageRemove(MOCK_SESSION_KEY)
     return
   }
 
-  globalThis.localStorage.setItem(MOCK_SESSION_KEY, JSON.stringify(session))
+  safeLocalStorageSet(MOCK_SESSION_KEY, JSON.stringify(session))
+}
+
+function isUnauthenticatedError(err: unknown): boolean {
+  if (err instanceof APIError) {
+    return err.status === 401 || err.code === ErrCode.Unauthenticated
+  }
+  if (err instanceof Error) {
+    const msg = err.message.toLowerCase()
+    return msg.includes('unauthenticated') || msg.includes('401') || msg.includes('invalid or expired session')
+  }
+  return false
 }
 
 export async function getAuthSession(): Promise<AuthSession | null> {
@@ -96,7 +115,11 @@ export async function getAuthSession(): Promise<AuthSession | null> {
         const remainingHash = params.toString()
         const newHash = remainingHash ? `#${remainingHash}` : ''
         const newUrl = `${window.location.pathname}${window.location.search}${newHash}`
-        window.history.replaceState(null, '', newUrl)
+        try {
+          window.history.replaceState(null, '', newUrl)
+        } catch {
+          // Ignore restricted history state errors in strict browsers
+        }
       }
     }
 
@@ -112,7 +135,11 @@ export async function getAuthSession(): Promise<AuthSession | null> {
         const remainingSearch = params.toString()
         const newSearch = remainingSearch ? `?${remainingSearch}` : ''
         const newUrl = `${window.location.pathname}${newSearch}${window.location.hash}`
-        window.history.replaceState(null, '', newUrl)
+        try {
+          window.history.replaceState(null, '', newUrl)
+        } catch {
+          // Ignore restricted history state errors in strict browsers
+        }
       }
     }
   }
@@ -132,7 +159,9 @@ export async function getAuthSession(): Promise<AuthSession | null> {
       return null
     }
   } catch (err) {
-    writeStoredSessionToken(null)
+    if (isUnauthenticatedError(err)) {
+      writeStoredSessionToken(null)
+    }
     return null
   }
 }

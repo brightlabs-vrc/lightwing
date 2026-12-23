@@ -10,7 +10,8 @@
     "preview": "vite preview --host --port 4173",
     "cf:dev": "wrangler dev",
     "cf:deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:webkit": "playwright test --project=webkit"
   },
   "keywords": [
     "vite",
@@ -52,6 +53,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.0",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.1.11",
     "@tanstack/router-devtools": "^1.167.0",
     "@testing-library/react": "^16.3.3",
