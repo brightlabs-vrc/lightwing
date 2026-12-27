@@ -140,7 +140,7 @@ describe('TeamProfileView', () => {
     ],
   }
 
-  it('renders organization details with ORGANIZATION badge, tight avatar cluster, separated STAFF and MEMBERS directories, and AFFILIATED TEAMS without team stats', () => {
+  it('renders organization details with ORGANIZATION badge, tight avatar cluster, STAFF directory without redundant MEMBERS list card, and AFFILIATED TEAMS without team stats', () => {
     const { unmount } = render(<TeamProfileView team={mockOrg} />)
 
     expect(screen.getByText('Twilight Festival')).not.toBeNull()
@@ -155,17 +155,17 @@ describe('TeamProfileView', () => {
     expect(staffDir.textContent).toContain('Sir Brycius')
     expect(staffDir.textContent).not.toContain('Bluebrealk')
 
-    const membersDir = screen.getByTestId('members-directory')
-    expect(membersDir.textContent).toContain('Bluebrealk')
-    expect(membersDir.textContent).not.toContain('Sir Brycius')
+    expect(screen.queryByTestId('members-directory')).toBeNull()
 
     const avatarCluster = screen.getByTestId('members-avatar-cluster')
     expect(avatarCluster.className).toContain('flex-wrap')
     expect(avatarCluster.className).toContain('gap-1.5')
+    expect(avatarCluster.querySelector('img[alt="Bluebrealk"]')).not.toBeNull()
+    expect(avatarCluster.querySelector('img[alt="Sir Brycius"]')).not.toBeNull()
     unmount()
   })
 
-  it('renders competitive team details with TEAM badge, separated STAFF and MEMBERS directories, AFFILIATED ORGANIZATIONS, and calculated TEAM STATISTICS', () => {
+  it('renders competitive team details with TEAM badge, STAFF directory without redundant MEMBERS list card, AFFILIATED ORGANIZATIONS, and calculated TEAM STATISTICS', () => {
     const { unmount } = render(<TeamProfileView team={mockIndependentTeam} />)
 
     expect(screen.getByText('Apex Racing Syndicate')).not.toBeNull()
@@ -183,9 +183,11 @@ describe('TeamProfileView', () => {
     expect(staffDir.textContent).toContain('SpeedRacer')
     expect(staffDir.textContent).not.toContain('TrackRunner')
 
-    const membersDir = screen.getByTestId('members-directory')
-    expect(membersDir.textContent).toContain('TrackRunner')
-    expect(membersDir.textContent).not.toContain('SpeedRacer')
+    expect(screen.queryByTestId('members-directory')).toBeNull()
+
+    const avatarCluster = screen.getByTestId('members-avatar-cluster')
+    expect(avatarCluster.querySelector('img[alt="TrackRunner"]')).not.toBeNull()
+    expect(avatarCluster.querySelector('img[alt="SpeedRacer"]')).not.toBeNull()
     unmount()
   })
 })
