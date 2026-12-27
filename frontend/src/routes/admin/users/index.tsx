@@ -109,7 +109,7 @@ function AdminUsersPage() {
                   setSearch(evt.target.value)
                   setPage(1)
                 }}
-                placeholder="Search name, VRChat, or @slug..."
+                placeholder="Search name, VRChat, or @handle..."
                 size="small"
                 block
               />

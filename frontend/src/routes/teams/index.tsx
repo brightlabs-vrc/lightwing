@@ -137,7 +137,7 @@ function TeamsDirectoryPage() {
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search organizations or teams by name, @slug, or description..."
+          placeholder="Search organizations or teams by name, @handle, or description..."
           className="w-full max-w-lg px-4 py-2 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary text-center shadow-sm"
         />
 

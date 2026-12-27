@@ -322,10 +322,7 @@ function LeaderboardHubPage() {
         {/* Row 2: Time Trials Spotlight */}
         <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
           <div className="flex items-center justify-between gap-2 flex-wrap pb-2.5 border-b border-retro-border">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <PixelSectionHeader title="TIME TRIALS — COURSE RECORDS" titleTone="gold" size="sm" className="!w-auto !mb-0" />
-              <PixelBadge tone="green">STAFF VERIFIED</PixelBadge>
-            </div>
+            <PixelSectionHeader title="TIME TRIALS — COURSE RECORDS" titleTone="gold" size="sm" />
             <Link
               to="/leaderboard/time-trials"
               className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap shrink-0"

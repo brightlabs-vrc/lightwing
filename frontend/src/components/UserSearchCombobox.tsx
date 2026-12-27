@@ -11,7 +11,7 @@ interface UserSearchComboboxProps {
 export const UserSearchCombobox: React.FC<UserSearchComboboxProps> = ({
   value,
   onChange,
-  placeholder = 'Search user by name, VRChat username, or @slug...',
+  placeholder = 'Search user by name, VRChat username, or @handle...',
 }) => {
   const [searchTerm, setSearchTerm] = useState('')
   const [results, setResults] = useState<auth.UserSearchItem[]>([])

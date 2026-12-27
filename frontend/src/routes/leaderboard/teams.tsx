@@ -112,7 +112,7 @@ function TeamLeaderboardPage() {
           <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
             <input
               type="text"
-              placeholder="Search team or @slug..."
+              placeholder="Search team or @handle..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value)
