@@ -119,218 +119,220 @@ function LeaderboardHubPage() {
   const featuredCourses = racecourses.slice(0, 6)
 
   return (
-    <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto space-y-5">
-      {/* Clean Hub Header */}
-      <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <PixelSectionHeader
-              title="LEADERBOARD"
-              titleTone="cyan"
-              size="lg"
-            />
-            <p className="font-sans text-xs sm:text-sm text-retro-muted mt-1">
-              Season standings for individual racers, competitive teams, and staff-verified time trials.
-            </p>
-          </div>
+    <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto">
+      <div className="flex flex-col gap-5">
+        {/* Clean Hub Header */}
+        <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="min-w-0">
+              <PixelSectionHeader
+                title="LEADERBOARD"
+                titleTone="cyan"
+                size="md"
+              />
+              <p className="font-sans text-xs sm:text-sm text-retro-muted mt-1">
+                Season standings for individual racers, competitive teams, and staff-verified time trials.
+              </p>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <select
-              aria-label="Season Year"
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              className="px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-xs sm:text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary"
-            >
-              <option value={0}>All-Time</option>
-              {availableYears.map((y) => (
-                <option key={y} value={y}>
-                  {y} Season
-                </option>
-              ))}
-            </select>
-
-            {session?.user ? (
-              <PixelButton
-                variant="solid"
-                tone="purple"
-                size="sm"
-                onClick={() => setSubmitModalOpen(true)}
-                disabled={racecourses.length === 0}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <select
+                aria-label="Season Year"
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+                className="px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-xs sm:text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary"
               >
-                + SUBMIT TIME
-              </PixelButton>
-            ) : (
-              <PixelButton asChild variant="solid" tone="purple" size="sm">
-                <Link to="/auth">SIGN IN TO SUBMIT TIME</Link>
-              </PixelButton>
-            )}
-          </div>
-        </div>
-      </PixelCard>
+                <option value={0}>All-Time</option>
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y} Season
+                  </option>
+                ))}
+              </select>
 
-      {/* Row 1: Individual & Teams Podium Previews */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        {/* Top Individual Racers */}
-        <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-retro-border">
-            <PixelSectionHeader title="TOP INDIVIDUAL RACERS" titleTone="purple" size="sm" />
-            <Link
-              to="/leaderboard/individual"
-              className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap"
-            >
-              FULL BOARD →
-            </Link>
+              {session?.user ? (
+                <PixelButton
+                  variant="solid"
+                  tone="purple"
+                  size="sm"
+                  className="whitespace-nowrap shrink-0"
+                  onClick={() => setSubmitModalOpen(true)}
+                  disabled={racecourses.length === 0}
+                >
+                  + SUBMIT TIME
+                </PixelButton>
+              ) : (
+                <PixelButton asChild variant="solid" tone="purple" size="sm" className="whitespace-nowrap shrink-0">
+                  <Link to="/auth">SIGN IN TO SUBMIT TIME</Link>
+                </PixelButton>
+              )}
+            </div>
           </div>
+        </PixelCard>
 
-          <div className="mt-3">
-            {loadingStandings ? (
-              <PixelSkeletonInlineRows rows={5} />
-            ) : individualTop.length === 0 ? (
-              <div className="font-sans text-xs text-retro-muted italic py-4">
-                No individual standings recorded for this season yet.
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {individualTop.map((e, idx) => {
-                  const rank = e.rank || idx + 1
-                  const targetSlug = e.slug || e.userId
-                  return (
-                    <div
-                      key={e.userId}
-                      className="flex items-center justify-between gap-3 p-2.5 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 flex justify-center shrink-0">
-                          <RankBadge rank={rank} />
+        {/* Row 1: Individual & Teams Podium Previews */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+          {/* Top Individual Racers */}
+          <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-retro-border">
+              <PixelSectionHeader title="TOP INDIVIDUAL RACERS" titleTone="purple" size="sm" />
+              <Link
+                to="/leaderboard/individual"
+                className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap shrink-0"
+              >
+                FULL BOARD →
+              </Link>
+            </div>
+
+            <div className="mt-3">
+              {loadingStandings ? (
+                <PixelSkeletonInlineRows rows={5} />
+              ) : individualTop.length === 0 ? (
+                <div className="font-sans text-xs text-retro-muted italic py-4">
+                  No individual standings recorded for this season yet.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {individualTop.map((e, idx) => {
+                    const rank = e.rank || idx + 1
+                    const targetSlug = e.slug || e.userId
+                    return (
+                      <div
+                        key={e.userId}
+                        className="flex items-center justify-between gap-3 p-2.5 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-10 flex justify-center shrink-0">
+                            <RankBadge rank={rank} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <Link
+                                to="/$user"
+                                params={{ user: targetSlug }}
+                                className="font-pixel text-xs sm:text-sm font-bold text-retro-text hover:text-retro-primary truncate"
+                              >
+                                {e.name}
+                              </Link>
+                              {e.siteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                            </div>
+                            <div className="font-sans text-[11px] text-retro-muted truncate">
+                              {e.slug ? `@${e.slug}` : 'Participant'}
+                              {e.classTier ? ` • ${e.classTier}` : ''}
+                            </div>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+
+                        <div className="text-right shrink-0">
+                          <div className="font-mono text-sm font-bold text-retro-gold">
+                            {e.totalPoints.toLocaleString()} pts
+                          </div>
+                          <div className="font-mono text-[11px] text-retro-muted">
+                            {e.rating ?? 1500} Rtg
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </PixelCard>
+
+          {/* Top Competitive Teams */}
+          <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-retro-border">
+              <PixelSectionHeader title="TOP TEAMS" titleTone="cyan" size="sm" />
+              <Link
+                to="/leaderboard/teams"
+                className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap shrink-0"
+              >
+                FULL BOARD →
+              </Link>
+            </div>
+
+            <div className="mt-3">
+              {loadingStandings ? (
+                <PixelSkeletonInlineRows rows={5} />
+              ) : teamTop.length === 0 ? (
+                <div className="font-sans text-xs text-retro-muted italic py-4">
+                  No team standings recorded for this season yet.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {teamTop.map((t, idx) => {
+                    const rank = t.rank || idx + 1
+                    return (
+                      <div
+                        key={t.teamId}
+                        className="flex items-center justify-between gap-3 p-2.5 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-10 flex justify-center shrink-0">
+                            <RankBadge rank={rank} />
+                          </div>
+                          {t.logo ? (
+                            <img
+                              src={t.logo}
+                              alt={t.name}
+                              className="w-8 h-8 rounded border border-retro-border object-cover shrink-0 bg-retro-bg"
+                            />
+                          ) : (
+                            <div className="w-8 h-8 rounded border border-retro-border bg-retro-primary/15 text-retro-primary font-pixel text-[10px] font-bold flex items-center justify-center shrink-0">
+                              {t.name.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
                             <Link
-                              to="/$user"
-                              params={{ user: targetSlug }}
-                              className="font-pixel text-xs sm:text-sm font-bold text-retro-text hover:text-retro-primary truncate"
+                              to="/t/$team"
+                              params={{ team: t.slug || t.teamId }}
+                              className="font-pixel text-xs sm:text-sm font-bold text-retro-text hover:text-retro-primary block truncate"
                             >
-                              {e.name}
+                              {t.name}
                             </Link>
-                            {e.siteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                            <div className="font-sans text-[11px] text-retro-muted truncate">
+                              @{t.slug} • {t.memberCount} {t.memberCount === 1 ? 'member' : 'members'}
+                            </div>
                           </div>
-                          <div className="font-sans text-[11px] text-retro-muted truncate">
-                            {e.slug ? `@${e.slug}` : 'Participant'}
-                            {e.classTier ? ` • ${e.classTier}` : ''}
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <div className="font-mono text-sm font-bold text-retro-gold">
+                            {t.teamEventsParticipated > 0
+                              ? `${t.teamTotalPoints.toLocaleString()} pts`
+                              : t.memberPointsAverage > 0
+                                ? `${t.memberPointsAverage.toFixed(1)} avg`
+                                : '—'}
+                          </div>
+                          <div className="font-mono text-[11px] text-retro-muted">
+                            {t.teamEventRankAverage > 0
+                              ? `Avg #${t.teamEventRankAverage.toFixed(1)}`
+                              : `${t.teamEventsParticipated} events`}
                           </div>
                         </div>
                       </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </PixelCard>
+        </div>
 
-                      <div className="text-right shrink-0">
-                        <div className="font-mono text-sm font-bold text-retro-gold">
-                          {e.totalPoints.toLocaleString()} pts
-                        </div>
-                        <div className="font-mono text-[11px] text-retro-muted">
-                          {e.rating ?? 1500} Rtg
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </PixelCard>
-
-        {/* Top Competitive Teams */}
+        {/* Row 2: Time Trials Spotlight */}
         <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-retro-border">
-            <PixelSectionHeader title="TOP TEAMS" titleTone="cyan" size="sm" />
+          <div className="flex items-center justify-between gap-2 flex-wrap pb-2.5 border-b border-retro-border">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <PixelSectionHeader title="TIME TRIALS — COURSE RECORDS" titleTone="gold" size="sm" className="!w-auto !mb-0" />
+              <PixelBadge tone="green">STAFF VERIFIED</PixelBadge>
+            </div>
             <Link
-              to="/leaderboard/teams"
-              className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap"
+              to="/leaderboard/time-trials"
+              className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap shrink-0"
             >
-              FULL BOARD →
+              ALL RACECOURSES ({racecourses.length}) →
             </Link>
           </div>
-
-          <div className="mt-3">
-            {loadingStandings ? (
-              <PixelSkeletonInlineRows rows={5} />
-            ) : teamTop.length === 0 ? (
-              <div className="font-sans text-xs text-retro-muted italic py-4">
-                No team standings recorded for this season yet.
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {teamTop.map((t, idx) => {
-                  const rank = t.rank || idx + 1
-                  return (
-                    <div
-                      key={t.teamId}
-                      className="flex items-center justify-between gap-3 p-2.5 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 flex justify-center shrink-0">
-                          <RankBadge rank={rank} />
-                        </div>
-                        {t.logo ? (
-                          <img
-                            src={t.logo}
-                            alt={t.name}
-                            className="w-8 h-8 rounded border border-retro-border object-cover shrink-0 bg-retro-bg"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded border border-retro-border bg-retro-primary/15 text-retro-primary font-pixel text-[10px] font-bold flex items-center justify-center shrink-0">
-                            {t.name.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <Link
-                            to="/t/$team"
-                            params={{ team: t.slug || t.teamId }}
-                            className="font-pixel text-xs sm:text-sm font-bold text-retro-text hover:text-retro-primary block truncate"
-                          >
-                            {t.name}
-                          </Link>
-                          <div className="font-sans text-[11px] text-retro-muted truncate">
-                            @{t.slug} • {t.memberCount} {t.memberCount === 1 ? 'member' : 'members'}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <div className="font-mono text-sm font-bold text-retro-gold">
-                          {t.teamEventsParticipated > 0
-                            ? `${t.teamTotalPoints.toLocaleString()} pts`
-                            : t.memberPointsAverage > 0
-                              ? `${t.memberPointsAverage.toFixed(1)} avg`
-                              : '—'}
-                        </div>
-                        <div className="font-mono text-[11px] text-retro-muted">
-                          {t.teamEventRankAverage > 0
-                            ? `Avg #${t.teamEventRankAverage.toFixed(1)}`
-                            : `${t.teamEventsParticipated} events`}
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </PixelCard>
-      </div>
-
-      {/* Row 2: Time Trials Spotlight */}
-      <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
-        <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-retro-border">
-          <div className="flex items-center gap-2 flex-wrap">
-            <PixelSectionHeader title="TIME TRIALS — COURSE RECORDS" titleTone="gold" size="sm" />
-            <PixelBadge tone="green">STAFF VERIFIED</PixelBadge>
-          </div>
-          <Link
-            to="/leaderboard/time-trials"
-            className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap"
-          >
-            ALL RACECOURSES ({racecourses.length}) →
-          </Link>
-        </div>
 
         <div className="mt-4">
           {loadingTimeTrials ? (
@@ -439,6 +441,7 @@ function LeaderboardHubPage() {
         racecourses={racecourses}
         onSubmitted={() => fetchTimeTrialsOverview()}
       />
+      </div>
     </PixelContainer>
   )
 }

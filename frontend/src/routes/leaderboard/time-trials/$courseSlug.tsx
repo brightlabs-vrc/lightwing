@@ -75,27 +75,28 @@ function CourseTimeTrialLeaderboardPage() {
   const total = data?.total ?? 0
 
   return (
-    <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto space-y-5">
-      <div>
-        <Link
-          to="/leaderboard/time-trials"
-          className="font-pixel text-xs text-retro-cyan hover:underline inline-flex items-center gap-1"
-        >
-          ← ALL RACECOURSES
-        </Link>
-      </div>
+    <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto">
+      <div className="flex flex-col gap-5">
+        <div>
+          <Link
+            to="/leaderboard/time-trials"
+            className="font-pixel text-xs text-retro-cyan hover:underline inline-flex items-center gap-1"
+          >
+            ← ALL RACECOURSES
+          </Link>
+        </div>
 
-      {course && (
-        <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex items-center gap-2 flex-wrap">
-                <PixelSectionHeader title={course.name.toUpperCase()} titleTone="cyan" size="lg" />
-                <PixelBadge tone={course.trackType.toLowerCase() === 'dirt' ? 'gold' : 'green'}>
-                  {course.trackType.toUpperCase()} • {course.distanceMeters}M
-                </PixelBadge>
-                {!course.isActive && <PixelBadge tone="neutral">ARCHIVED</PixelBadge>}
-              </div>
+        {course && (
+          <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <PixelSectionHeader title={course.name.toUpperCase()} titleTone="cyan" size="md" className="!w-auto !mb-0" />
+                  <PixelBadge tone={course.trackType.toLowerCase() === 'dirt' ? 'gold' : 'green'}>
+                    {course.trackType.toUpperCase()} • {course.distanceMeters}M
+                  </PixelBadge>
+                  {!course.isActive && <PixelBadge tone="neutral">ARCHIVED</PixelBadge>}
+                </div>
               {course.description && (
                 <p className="font-sans text-xs sm:text-sm text-retro-muted">{course.description}</p>
               )}
@@ -277,6 +278,7 @@ function CourseTimeTrialLeaderboardPage() {
         onClose={() => setEvidenceData(null)}
         data={evidenceData}
       />
+      </div>
     </PixelContainer>
   )
 }

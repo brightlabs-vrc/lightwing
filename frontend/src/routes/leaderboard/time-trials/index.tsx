@@ -102,48 +102,50 @@ function TimeTrialsDirectoryPage() {
   }
 
   return (
-    <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto space-y-5">
-      <div>
-        <Link
-          to="/leaderboard"
-          className="font-pixel text-xs text-retro-cyan hover:underline inline-flex items-center gap-1"
-        >
-          ← LEADERBOARD
-        </Link>
-      </div>
-
-      {/* Header Card */}
-      <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <PixelSectionHeader
-              title="TIME TRIALS"
-              titleTone="gold"
-              size="lg"
-            />
-            <p className="font-sans text-xs sm:text-sm text-retro-muted mt-1">
-              Select a racecourse to view staff-verified personal bests or submit your own run.
-            </p>
-          </div>
-          <div className="shrink-0">
-            {session?.user ? (
-              <PixelButton
-                variant="solid"
-                tone="purple"
-                size="sm"
-                onClick={() => setSubmitModalOpen(true)}
-                disabled={racecourses.length === 0}
-              >
-                + SUBMIT TIME
-              </PixelButton>
-            ) : (
-              <PixelButton asChild variant="solid" tone="purple" size="sm">
-                <Link to="/auth">SIGN IN TO SUBMIT TIME</Link>
-              </PixelButton>
-            )}
-          </div>
+    <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto">
+      <div className="flex flex-col gap-5">
+        <div>
+          <Link
+            to="/leaderboard"
+            className="font-pixel text-xs text-retro-cyan hover:underline inline-flex items-center gap-1"
+          >
+            ← LEADERBOARD
+          </Link>
         </div>
-      </PixelCard>
+
+        {/* Header Card */}
+        <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="min-w-0">
+              <PixelSectionHeader
+                title="TIME TRIALS"
+                titleTone="gold"
+                size="md"
+              />
+              <p className="font-sans text-xs sm:text-sm text-retro-muted mt-1">
+                Select a racecourse to view staff-verified personal bests or submit your own run.
+              </p>
+            </div>
+            <div className="shrink-0">
+              {session?.user ? (
+                <PixelButton
+                  variant="solid"
+                  tone="purple"
+                  size="sm"
+                  className="whitespace-nowrap shrink-0"
+                  onClick={() => setSubmitModalOpen(true)}
+                  disabled={racecourses.length === 0}
+                >
+                  + SUBMIT TIME
+                </PixelButton>
+              ) : (
+                <PixelButton asChild variant="solid" tone="purple" size="sm" className="whitespace-nowrap shrink-0">
+                  <Link to="/auth">SIGN IN TO SUBMIT TIME</Link>
+                </PixelButton>
+              )}
+            </div>
+          </div>
+        </PixelCard>
 
       {/* Racecourses Directory */}
       <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
@@ -232,12 +234,13 @@ function TimeTrialsDirectoryPage() {
       {/* Authenticated User's Submissions */}
       {session?.user && (
         <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-retro-border">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-retro-border">
             <PixelSectionHeader title="MY SUBMISSIONS" titleTone="purple" size="sm" />
             <PixelButton
               variant="ghost"
               tone="purple"
               size="sm"
+              className="whitespace-nowrap shrink-0"
               onClick={() => setSubmitModalOpen(true)}
               disabled={racecourses.length === 0}
             >
@@ -328,6 +331,7 @@ function TimeTrialsDirectoryPage() {
           loadRacecourses()
         }}
       />
+      </div>
     </PixelContainer>
   )
 }
