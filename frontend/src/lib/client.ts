@@ -16,7 +16,7 @@ export const Local: BaseURL = "http://localhost:4000"
  * Environment returns a BaseURL for calling the cloud environment with the given name.
  */
 export function Environment(name: string): BaseURL {
-    return `https://${name}-6kmfo.encr.app`
+    return `https://${name}-tgpb2.encr.app`
 }
 
 /**
@@ -29,13 +29,14 @@ export function PreviewEnv(pr: number | string): BaseURL {
 const BROWSER = typeof globalThis === "object" && ("window" in globalThis);
 
 /**
- * Client is an API client for the 6kmfo Encore application.
+ * Client is an API client for the tgpb2 Encore application.
  */
 export default class Client {
     public readonly auth: auth.ServiceClient
     public readonly eventmanager: eventmanager.ServiceClient
     public readonly scorecalc: scorecalc.ServiceClient
     public readonly teammanager: teammanager.ServiceClient
+    public readonly timetrials: timetrials.ServiceClient
     private readonly options: ClientOptions
     private readonly target: string
 
@@ -70,6 +71,7 @@ export default class Client {
         this.eventmanager = new eventmanager.ServiceClient(base)
         this.scorecalc = new scorecalc.ServiceClient(base)
         this.teammanager = new teammanager.ServiceClient(base)
+        this.timetrials = new timetrials.ServiceClient(base)
     }
 
     /**
@@ -111,6 +113,21 @@ export interface ClientOptions {
 
 export namespace auth {
     /**
+     * AdminImageUploadSettingsResponse returns non-secret provider config plus
+     * boolean flags showing which Encore secrets are present.
+     */
+    export interface AdminImageUploadSettingsResponse {
+        config: ImageUploadConfig
+        hasImgurClientId: boolean
+        hasS3Credentials: boolean
+        hasPomfToken: boolean
+        s3AccessKeyIdPreview: string
+        s3SecretAccessKeyPreview: string
+        pomfApiTokenPreview: string
+        imgurClientIdPreview: string
+    }
+
+    /**
      * DeleteUserResponse confirms hard deletion of a user account.
      */
     export interface DeleteUserResponse {
@@ -137,6 +154,30 @@ export namespace auth {
     }
 
     /**
+     * ImageUploadConfig holds the non-secret runtime settings stored in site_setting.
+     * ProviderChain defines the ordered fallback list; Provider mirrors the primary
+     * entry (or "disabled" when the chain is empty) for backwards compatibility.
+     */
+    export interface ImageUploadConfig {
+        provider: ImageUploadProviderName
+        providerChain: ImageUploadProviderName[]
+        maxBytes: number
+        allowedMimeTypes: string[]
+        s3PublicBaseUrl: string
+        s3Endpoint: string
+        s3Bucket: string
+        s3Region: string
+        pomfUploadUrl: string
+        pomfPublicBaseUrl: string
+        pomfFieldName: string
+    }
+
+    /**
+     * ImageUploadProviderName identifies the active image upload backend.
+     */
+    export type ImageUploadProviderName = string
+
+    /**
      * ListUsersRequest carries search/pagination query params.
      * 
      * Mirrors ts-legacy/auth/users.ts listUsers (GET /api/users)
@@ -153,6 +194,18 @@ export namespace auth {
     export interface ListUsersResponse {
         users: UserProfile[]
         total: number
+    }
+
+    /**
+     * PublicUploadConfigResponse tells frontend forms whether direct image uploads
+     * are enabled and the max allowed file size.
+     */
+    export interface PublicUploadConfigResponse {
+        enabled: boolean
+        provider: string
+        providers: string[]
+        maxBytes: number
+        allowedMimeTypes: string[]
     }
 
     /**
@@ -223,6 +276,33 @@ export namespace auth {
     }
 
     /**
+     * UpdateImageUploadSettingsRequest carries flat non-secret upload config fields
+     * (avoiding embedded structs for reliable Encore API decoding) plus optional
+     * write-only credential updates. Blank credential fields leave previously saved
+     * keys intact unless the corresponding clear flag is true.
+     */
+    export interface UpdateImageUploadSettingsRequest {
+        provider: ImageUploadProviderName
+        providerChain: ImageUploadProviderName[]
+        maxBytes: number
+        allowedMimeTypes: string[]
+        s3PublicBaseUrl: string
+        s3Endpoint: string
+        s3Bucket: string
+        s3Region: string
+        pomfUploadUrl: string
+        pomfPublicBaseUrl: string
+        pomfFieldName: string
+        s3AccessKeyId: string
+        s3SecretAccessKey: string
+        clearS3Credentials: boolean
+        pomfApiToken: string
+        clearPomfToken: boolean
+        imgurClientId: string
+        clearImgurClientId: boolean
+    }
+
+    /**
      * UpdateUserRequest carries the target id and editable fields.
      * (The id travels in the body rather than a :id path param because this
      * Encore version only accepts scalar params alongside path params.)
@@ -237,6 +317,34 @@ export namespace auth {
         biography: string
         careerOverview: string
         vrchatUsername: string
+    }
+
+    /**
+     * UploadImageRequest accepts a base64-encoded image (typically lossless WebP
+     * encoded on the client via @jsquash/webp WASM) and forwards it to the active
+     * image upload provider.
+     */
+    export interface UploadImageRequest {
+        /**
+         * "avatar" | "logo" | "banner"
+         */
+        purpose: string
+
+        /**
+         * optional hint; verified via magic bytes
+         */
+        contentType: string
+
+        dataBase64: string
+    }
+
+    /**
+     * UploadImageResponse returns the resulting URL and detected MIME type.
+     */
+    export interface UploadImageResponse {
+        url: string
+        contentType: string
+        provider: string
     }
 
     /**
@@ -283,7 +391,11 @@ export namespace auth {
             this.baseClient = baseClient
             this.Callback = this.Callback.bind(this)
             this.DeleteUser = this.DeleteUser.bind(this)
+            this.GetAvatar = this.GetAvatar.bind(this)
+            this.GetImageUploadSettings = this.GetImageUploadSettings.bind(this)
+            this.GetPublicUploadConfig = this.GetPublicUploadConfig.bind(this)
             this.GetSession = this.GetSession.bind(this)
+            this.GetUploadedImage = this.GetUploadedImage.bind(this)
             this.GetUser = this.GetUser.bind(this)
             this.GetUserBySlug = this.GetUserBySlug.bind(this)
             this.ListUsers = this.ListUsers.bind(this)
@@ -291,7 +403,9 @@ export namespace auth {
             this.SetUserSiteRole = this.SetUserSiteRole.bind(this)
             this.SignInSocial = this.SignInSocial.bind(this)
             this.SignOut = this.SignOut.bind(this)
+            this.UpdateImageUploadSettings = this.UpdateImageUploadSettings.bind(this)
             this.UpdateUser = this.UpdateUser.bind(this)
+            this.UploadImage = this.UploadImage.bind(this)
         }
 
         /**
@@ -315,12 +429,47 @@ export namespace auth {
         }
 
         /**
+         * GetAvatar serves a user's avatar from the 30-day Encore Object Storage cache.
+         * For Discord-sourced avatars it fetches Discord's native resized WebP
+         * (?size=128) with zero CGO re-encoding, and serves stale cached bytes if the
+         * upstream URL later returns 404.
+         */
+        public async GetAvatar(method: "GET", userId: string, body?: RequestInit["body"], options?: CallParameters): Promise<globalThis.Response> {
+            return this.baseClient.callAPI(method, `/api/avatars/${encodeURIComponent(userId)}`, body, options)
+        }
+
+        /**
+         * GetImageUploadSettings returns the active upload provider settings for SITE_ADMIN.
+         */
+        public async GetImageUploadSettings(): Promise<AdminImageUploadSettingsResponse> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/admin/settings/image-upload`)
+            return await resp.json() as AdminImageUploadSettingsResponse
+        }
+
+        /**
+         * GetPublicUploadConfig returns whether direct image uploads are enabled.
+         */
+        public async GetPublicUploadConfig(): Promise<PublicUploadConfigResponse> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/config/upload`)
+            return await resp.json() as PublicUploadConfigResponse
+        }
+
+        /**
          * GetSession returns the session and user profile for the authenticated caller.
          */
         public async GetSession(): Promise<GetSessionResponse> {
             // Now make the actual call to the API
             const resp = await this.baseClient.callTypedAPI("POST", `/auth.GetSession`)
             return await resp.json() as GetSessionResponse
+        }
+
+        /**
+         * GetUploadedImage serves files uploaded via the encore_objects provider.
+         */
+        public async GetUploadedImage(method: "GET", key: string, body?: RequestInit["body"], options?: CallParameters): Promise<globalThis.Response> {
+            return this.baseClient.callAPI(method, `/api/uploads/${encodeURIComponent(key)}`, body, options)
         }
 
         /**
@@ -408,10 +557,28 @@ export namespace auth {
             await this.baseClient.callTypedAPI("POST", `/auth.SignOut`)
         }
 
+        /**
+         * UpdateImageUploadSettings updates the active image upload provider config (SITE_ADMIN only).
+         */
+        public async UpdateImageUploadSettings(params: UpdateImageUploadSettingsRequest): Promise<AdminImageUploadSettingsResponse> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/admin/settings/image-upload`, JSON.stringify(params))
+            return await resp.json() as AdminImageUploadSettingsResponse
+        }
+
         public async UpdateUser(params: UpdateUserRequest): Promise<UserProfile> {
             // Now make the actual call to the API
             const resp = await this.baseClient.callTypedAPI("PATCH", `/api/users`, JSON.stringify(params))
             return await resp.json() as UserProfile
+        }
+
+        /**
+         * UploadImage validates and stores an uploaded image using the configured provider.
+         */
+        public async UploadImage(params: UploadImageRequest): Promise<UploadImageResponse> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/uploads/image`, JSON.stringify(params))
+            return await resp.json() as UploadImageResponse
         }
     }
 }
@@ -2370,7 +2537,7 @@ export namespace teammanager {
          */
         action: string
 
-        organizationId?: string
+        organizationId: string
     }
 
     export interface SubmitOrgApplicationRequest {
@@ -2403,7 +2570,7 @@ export namespace teammanager {
         description: string
         status: string
         organizations: LinkedOrganization[]
-        pendingOrganizations?: LinkedOrganization[]
+        pendingOrganizations: LinkedOrganization[]
         teams: LinkedTeam[]
         primaryOrganizationId: string
         isOrganization: boolean
@@ -2421,13 +2588,13 @@ export namespace teammanager {
         /**
          * "NEW_TEAM" | "ORG_AFFILIATION"
          */
-        applicationType?: string
+        applicationType: string
 
         submittedByUserId: string
         createdAt: string
         updatedAt: string
         primaryOrganization: LinkedOrganization
-        targetOrganization?: LinkedOrganization
+        targetOrganization: LinkedOrganization
         secondaryOrganizations: LinkedOrganization[]
         members: TeamMemberSummary[]
     }
@@ -2847,6 +3014,379 @@ export namespace teammanager {
     }
 }
 
+export namespace timetrials {
+    /**
+     * CourseLeaderboardEntry is a single runner's verified personal best on a racecourse.
+     */
+    export interface CourseLeaderboardEntry {
+        rank: number
+        submissionId: string
+        userId: string
+        name: string
+        slug: string
+        image: string
+        siteRole: string
+        timeMs: number
+        timeFormatted: string
+        gapMs: number
+        evidenceUrl: string
+        evidenceImageUrl: string
+        notes: string
+        reviewedByName: string
+        reviewedBySlug: string
+        reviewedAt: string
+        submittedAt: string
+    }
+
+    export interface CreateRacecourseRequest {
+        name: string
+        slug: string
+        location: string
+        distanceMeters: number
+        trackType: string
+        vrchatWorldUrl: string
+        thumbnailUrl: string
+        description: string
+    }
+
+    export interface DeleteRacecourseRequest {
+        id: string
+    }
+
+    export interface GetCourseLeaderboardRequest {
+        CourseSlug: string
+        CourseID: string
+        Page: number
+        PageSize: number
+    }
+
+    export interface GetCourseLeaderboardResponse {
+        racecourse: RacecourseView
+        entries: CourseLeaderboardEntry[]
+        total: number
+        page: number
+        pageSize: number
+    }
+
+    export interface GetRacecourseDetailRequest {
+        Slug: string
+        ID: string
+    }
+
+    export interface ListAdminQueueRequest {
+        /**
+         * "PENDING" (default), "APPROVED", "REJECTED", or "ALL"
+         */
+        Status: string
+
+        Limit: number
+        Offset: number
+    }
+
+    export interface ListAdminQueueResponse {
+        submissions: SubmissionView[]
+        pendingCount: number
+    }
+
+    export interface ListMySubmissionsResponse {
+        submissions: SubmissionView[]
+    }
+
+    export interface ListRacecoursesRequest {
+        IncludeInactive: boolean
+        TrackType: string
+    }
+
+    export interface ListRacecoursesResponse {
+        racecourses: RacecourseView[]
+    }
+
+    export interface ListRecentVerifiedRequest {
+        Limit: number
+    }
+
+    export interface ListRecentVerifiedResponse {
+        entries: RecentVerifiedEntry[]
+    }
+
+    /**
+     * RacecourseView is the public/admin representation of a racecourse with its
+     * current verified world record summary.
+     */
+    export interface RacecourseView {
+        id: string
+        slug: string
+        name: string
+        location: string
+        distanceMeters: number
+        trackType: string
+        vrchatWorldUrl: string
+        thumbnailUrl: string
+        description: string
+        isActive: boolean
+        createdBy: string
+        createdAt: string
+        updatedAt: string
+        wrTimeMs: number
+        wrTimeFormatted: string
+        wrUserId: string
+        wrUserName: string
+        wrUserSlug: string
+        wrUserImage: string
+        verifiedRunnerCount: number
+        verifiedRunCount: number
+    }
+
+    export interface RecentVerifiedEntry {
+        submissionId: string
+        racecourseId: string
+        racecourseName: string
+        racecourseSlug: string
+        racecourseDistanceMeters: number
+        racecourseTrackType: string
+        userId: string
+        userName: string
+        userSlug: string
+        userImage: string
+        userSiteRole: string
+        timeMs: number
+        timeFormatted: string
+        evidenceUrl: string
+        evidenceImageUrl: string
+        reviewedByName: string
+        reviewedBySlug: string
+        reviewedAt: string
+    }
+
+    export interface ReviewTimeTrialRequest {
+        submissionId: string
+        /**
+         * "APPROVE" | "REJECT" | "REVOKE"
+         */
+        action: string
+
+        reviewNote: string
+    }
+
+    /**
+     * SubmissionView represents a time trial submission (for My Submissions and Admin Queue).
+     */
+    export interface SubmissionView {
+        id: string
+        racecourseId: string
+        racecourseName: string
+        racecourseSlug: string
+        racecourseDistanceMeters: number
+        racecourseTrackType: string
+        userId: string
+        userName: string
+        userSlug: string
+        userImage: string
+        userSiteRole: string
+        timeMs: number
+        timeFormatted: string
+        evidenceUrl: string
+        evidenceImageUrl: string
+        notes: string
+        status: string
+        reviewedBy: string
+        reviewedByName: string
+        reviewedBySlug: string
+        reviewedAt: string
+        reviewNote: string
+        currentWrMs: number
+        currentWrFormatted: string
+        userPbMs: number
+        userPbFormatted: string
+        createdAt: string
+        updatedAt: string
+    }
+
+    export interface SubmitTimeTrialRequest {
+        racecourseId: string
+        timeMs: number
+        timeFormatted: string
+        evidenceUrl: string
+        evidenceImageUrl: string
+        notes: string
+    }
+
+    export interface UpdateRacecourseRequest {
+        id: string
+        name: string
+        slug: string
+        location: string
+        distanceMeters: number
+        trackType: string
+        vrchatWorldUrl: string
+        thumbnailUrl: string
+        description: string
+        isActive: boolean
+    }
+
+    export interface WithdrawSubmissionRequest {
+        id: string
+    }
+
+    export class ServiceClient {
+        private baseClient: BaseClient
+
+        constructor(baseClient: BaseClient) {
+            this.baseClient = baseClient
+            this.CreateRacecourse = this.CreateRacecourse.bind(this)
+            this.DeleteRacecourse = this.DeleteRacecourse.bind(this)
+            this.GetCourseLeaderboard = this.GetCourseLeaderboard.bind(this)
+            this.GetRacecourseDetail = this.GetRacecourseDetail.bind(this)
+            this.ListAdminQueue = this.ListAdminQueue.bind(this)
+            this.ListMySubmissions = this.ListMySubmissions.bind(this)
+            this.ListRacecourses = this.ListRacecourses.bind(this)
+            this.ListRecentVerified = this.ListRecentVerified.bind(this)
+            this.ReviewTimeTrial = this.ReviewTimeTrial.bind(this)
+            this.SubmitTimeTrial = this.SubmitTimeTrial.bind(this)
+            this.UpdateRacecourse = this.UpdateRacecourse.bind(this)
+            this.WithdrawSubmission = this.WithdrawSubmission.bind(this)
+        }
+
+        /**
+         * CreateRacecourse creates a new racecourse (EVENT_ADMIN or SITE_ADMIN).
+         */
+        public async CreateRacecourse(params: CreateRacecourseRequest): Promise<RacecourseView> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/timetrials/racecourses`, JSON.stringify(params))
+            return await resp.json() as RacecourseView
+        }
+
+        /**
+         * DeleteRacecourse permanently deletes a racecourse (SITE_ADMIN only, and only
+         * when it has zero approved records; otherwise archive it via UpdateRacecourse).
+         */
+        public async DeleteRacecourse(params: DeleteRacecourseRequest): Promise<void> {
+            await this.baseClient.callTypedAPI("POST", `/api/timetrials/racecourses/delete`, JSON.stringify(params))
+        }
+
+        /**
+         * GetCourseLeaderboard returns the public, staff-verified PB leaderboard for a racecourse.
+         */
+        public async GetCourseLeaderboard(params: GetCourseLeaderboardRequest): Promise<GetCourseLeaderboardResponse> {
+            // Convert our params into the objects we need for the request
+            const query = makeRecord<string, string | string[]>({
+                courseId:   params.CourseID,
+                courseSlug: params.CourseSlug,
+                page:       String(params.Page),
+                pageSize:   String(params.PageSize),
+            })
+
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/timetrials/leaderboard`, undefined, {query})
+            return await resp.json() as GetCourseLeaderboardResponse
+        }
+
+        /**
+         * GetRacecourseDetail returns a single racecourse by slug or ID with WR metadata.
+         */
+        public async GetRacecourseDetail(params: GetRacecourseDetailRequest): Promise<RacecourseView> {
+            // Convert our params into the objects we need for the request
+            const query = makeRecord<string, string | string[]>({
+                id:   params.ID,
+                slug: params.Slug,
+            })
+
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/timetrials/racecourses/detail`, undefined, {query})
+            return await resp.json() as RacecourseView
+        }
+
+        /**
+         * ListAdminQueue lists time trial submissions for EVENT_ADMIN / SITE_ADMIN review.
+         */
+        public async ListAdminQueue(params: ListAdminQueueRequest): Promise<ListAdminQueueResponse> {
+            // Convert our params into the objects we need for the request
+            const query = makeRecord<string, string | string[]>({
+                limit:  String(params.Limit),
+                offset: String(params.Offset),
+                status: params.Status,
+            })
+
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/timetrials/admin/queue`, undefined, {query})
+            return await resp.json() as ListAdminQueueResponse
+        }
+
+        /**
+         * ListMySubmissions lists the current authenticated user's time trial submissions.
+         */
+        public async ListMySubmissions(): Promise<ListMySubmissionsResponse> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/timetrials/submissions/mine`)
+            return await resp.json() as ListMySubmissionsResponse
+        }
+
+        /**
+         * ListRacecourses returns racecourses with current verified WR metadata.
+         */
+        public async ListRacecourses(params: ListRacecoursesRequest): Promise<ListRacecoursesResponse> {
+            // Convert our params into the objects we need for the request
+            const query = makeRecord<string, string | string[]>({
+                includeInactive: String(params.IncludeInactive),
+                trackType:       params.TrackType,
+            })
+
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/timetrials/racecourses`, undefined, {query})
+            return await resp.json() as ListRacecoursesResponse
+        }
+
+        /**
+         * ListRecentVerified returns the latest staff-verified time trial runs across active racecourses.
+         */
+        public async ListRecentVerified(params: ListRecentVerifiedRequest): Promise<ListRecentVerifiedResponse> {
+            // Convert our params into the objects we need for the request
+            const query = makeRecord<string, string | string[]>({
+                limit: String(params.Limit),
+            })
+
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/timetrials/recent`, undefined, {query})
+            return await resp.json() as ListRecentVerifiedResponse
+        }
+
+        /**
+         * ReviewTimeTrial approves, rejects, or revokes a time trial submission (EVENT_ADMIN / SITE_ADMIN).
+         */
+        public async ReviewTimeTrial(params: ReviewTimeTrialRequest): Promise<SubmissionView> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/timetrials/admin/review`, JSON.stringify(params))
+            return await resp.json() as SubmissionView
+        }
+
+        /**
+         * SubmitTimeTrial lets an authenticated user submit a time trial run with
+         * required evidence (at least one of video URL or uploaded screenshot; both allowed).
+         */
+        public async SubmitTimeTrial(params: SubmitTimeTrialRequest): Promise<SubmissionView> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/timetrials/submissions`, JSON.stringify(params))
+            return await resp.json() as SubmissionView
+        }
+
+        /**
+         * UpdateRacecourse updates an existing racecourse or archives/unarchives it.
+         */
+        public async UpdateRacecourse(params: UpdateRacecourseRequest): Promise<RacecourseView> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/timetrials/racecourses/update`, JSON.stringify(params))
+            return await resp.json() as RacecourseView
+        }
+
+        /**
+         * WithdrawSubmission lets a user cancel their own PENDING submission.
+         */
+        public async WithdrawSubmission(params: WithdrawSubmissionRequest): Promise<void> {
+            await this.baseClient.callTypedAPI("POST", `/api/timetrials/submissions/withdraw`, JSON.stringify(params))
+        }
+    }
+}
+
 // JSONValue represents an arbitrary JSON value.
 export type JSONValue = string | number | boolean | null | JSONValue[] | {[key: string]: JSONValue}
 
@@ -3078,7 +3618,7 @@ class BaseClient {
         // Add User-Agent header if the script is running in the server
         // because browsers do not allow setting User-Agent headers to requests
         if (!BROWSER) {
-            this.headers["User-Agent"] = "6kmfo-Generated-TS-Client (Encore/v1.58.14)";
+            this.headers["User-Agent"] = "tgpb2-Generated-TS-Client (Encore/v1.58.14)";
         }
 
         this.requestInit = options.requestInit ?? {};

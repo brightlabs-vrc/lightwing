@@ -1,0 +1,215 @@
+import React, { useEffect, useState } from 'react'
+import { PixelButton, PixelModal } from '@pxlkit/ui-kit'
+import { LosslessWebPUploadButton } from './LosslessWebPUploadButton'
+import { submitTimeTrial, type RacecourseView } from '../lib/timetrials-api'
+import { parseTimeInputToMs } from '../lib/time-format'
+
+export interface SubmitTimeTrialModalProps {
+  open: boolean
+  onClose: () => void
+  racecourses: RacecourseView[]
+  defaultCourseId?: string
+  onSubmitted?: () => void
+}
+
+export const SubmitTimeTrialModal: React.FC<SubmitTimeTrialModalProps> = ({
+  open,
+  onClose,
+  racecourses,
+  defaultCourseId,
+  onSubmitted,
+}) => {
+  const activeCourses = racecourses.filter((c) => c.isActive)
+  const [racecourseId, setRacecourseId] = useState(defaultCourseId || activeCourses[0]?.id || '')
+  const [timeInput, setTimeInput] = useState('')
+  const [evidenceUrl, setEvidenceUrl] = useState('')
+  const [evidenceImageUrl, setEvidenceImageUrl] = useState('')
+  const [notes, setNotes] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (open) {
+      setRacecourseId(defaultCourseId || activeCourses[0]?.id || '')
+      setError(null)
+    }
+  }, [open, defaultCourseId, racecourses])
+
+  const parsedMs = parseTimeInputToMs(timeInput)
+  const hasEvidence = evidenceUrl.trim().length > 0 || evidenceImageUrl.trim().length > 0
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+
+    if (!racecourseId) {
+      setError('Please select a racecourse.')
+      return
+    }
+    if (!parsedMs) {
+      setError('Please enter a valid finish time (e.g. 2:22.418 or 58.104).')
+      return
+    }
+    if (!hasEvidence) {
+      setError('Please provide at least one form of evidence: a screenshot or a video URL (you can submit both).')
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      await submitTimeTrial({
+        racecourseId,
+        timeMs: parsedMs,
+        evidenceUrl: evidenceUrl.trim() || undefined,
+        evidenceImageUrl: evidenceImageUrl.trim() || undefined,
+        notes: notes.trim(),
+      })
+      setTimeInput('')
+      setEvidenceUrl('')
+      setEvidenceImageUrl('')
+      setNotes('')
+      onSubmitted?.()
+      onClose()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Failed to submit time trial')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <PixelModal open={open} onClose={onClose} title="SUBMIT TIME TRIAL">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 font-sans text-sm">
+        {error && (
+          <div className="p-2.5 rounded border-2 border-red-500/60 bg-red-500/10 text-red-700 text-xs font-semibold">
+            {error}
+          </div>
+        )}
+
+        <div>
+          <label className="block font-pixel text-[10px] text-retro-muted uppercase mb-1">
+            RACECOURSE *
+          </label>
+          <select
+            value={racecourseId}
+            onChange={(e) => setRacecourseId(e.target.value)}
+            required
+            className="w-full px-3 py-2 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text focus:outline-none focus:border-retro-primary"
+          >
+            {activeCourses.length === 0 ? (
+              <option value="">No active racecourses available</option>
+            ) : (
+              activeCourses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.distanceMeters}m • {c.trackType})
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+
+        <div>
+          <label className="block font-pixel text-[10px] text-retro-muted uppercase mb-1">
+            FINISH TIME (MM:SS.MMM) *
+          </label>
+          <input
+            type="text"
+            value={timeInput}
+            onChange={(e) => setTimeInput(e.target.value)}
+            placeholder="e.g. 2:22.418 or 58.104"
+            required
+            className="w-full px-3 py-2 bg-retro-bg border-2 border-retro-border rounded font-mono text-sm text-retro-text focus:outline-none focus:border-retro-primary"
+          />
+          {timeInput.trim() && (
+            <div className="mt-1 text-[11px] font-mono">
+              {parsedMs ? (
+                <span className="text-retro-green">Valid time ({parsedMs.toLocaleString()} ms)</span>
+              ) : (
+                <span className="text-red-600">Expected format: m:ss.mmm (e.g. 2:22.418)</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="p-3 rounded border border-retro-border bg-retro-bg/50 space-y-3">
+          <div className="font-pixel text-[10px] text-retro-cyan uppercase">
+            EVIDENCE (SCREENSHOT OR VIDEO REQUIRED — BOTH ALLOWED)
+          </div>
+
+          <div>
+            <label className="block font-pixel text-[10px] text-retro-muted uppercase mb-1">
+              VIDEO URL
+            </label>
+            <input
+              type="url"
+              value={evidenceUrl}
+              onChange={(e) => setEvidenceUrl(e.target.value)}
+              placeholder="https://youtu.be/... or Streamable / Medal / Twitch clip"
+              className="w-full px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-xs text-retro-text focus:outline-none focus:border-retro-primary"
+            />
+          </div>
+
+          <div>
+            <label className="block font-pixel text-[10px] text-retro-muted uppercase mb-1">
+              SCREENSHOT IMAGE
+            </label>
+            <div className="flex items-center gap-2 flex-wrap">
+              <input
+                type="url"
+                value={evidenceImageUrl}
+                onChange={(e) => setEvidenceImageUrl(e.target.value)}
+                placeholder="Paste image URL or upload below..."
+                className="flex-1 min-w-[180px] px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-xs text-retro-text focus:outline-none focus:border-retro-primary"
+              />
+              <LosslessWebPUploadButton
+                purpose="banner"
+                label="UPLOAD"
+                onUploaded={(url) => setEvidenceImageUrl(url)}
+              />
+            </div>
+            {evidenceImageUrl.trim() && (
+              <img
+                src={evidenceImageUrl}
+                alt="Uploaded evidence preview"
+                className="mt-2 max-h-36 rounded border border-retro-border object-contain bg-black/80"
+              />
+            )}
+          </div>
+        </div>
+
+        <div>
+          <label className="block font-pixel text-[10px] text-retro-muted uppercase mb-1">
+            NOTES (OPTIONAL)
+          </label>
+          <textarea
+            rows={2}
+            maxLength={500}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Optional notes (e.g. avatar/build, track conditions)..."
+            className="w-full px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-xs text-retro-text focus:outline-none focus:border-retro-primary"
+          />
+        </div>
+
+        <p className="text-[11px] text-retro-muted">
+          Your submission will enter the <strong>Staff Approval Queue</strong> and appear on the public leaderboard once verified by an Event or Site Admin.
+        </p>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-retro-border">
+          <PixelButton type="button" variant="ghost" tone="neutral" size="sm" onClick={onClose}>
+            CANCEL
+          </PixelButton>
+          <PixelButton
+            type="submit"
+            variant="solid"
+            tone="purple"
+            size="sm"
+            disabled={submitting || activeCourses.length === 0}
+          >
+            {submitting ? 'SUBMITTING...' : 'SUBMIT FOR REVIEW'}
+          </PixelButton>
+        </div>
+      </form>
+    </PixelModal>
+  )
+}

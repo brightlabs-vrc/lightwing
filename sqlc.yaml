@@ -55,3 +55,14 @@ sql:
         out: "scorecalcworker/sqlc"
         sql_package: "database/sql"
         emit_pointers_for_null_types: false
+  - engine: "postgresql"
+    schema:
+      - "shared/migrations/*.sql"
+    queries:
+      - "timetrials/sqlc/queries"
+    gen:
+      go:
+        package: "sqlc"
+        out: "timetrials/sqlc"
+        sql_package: "database/sql"
+        emit_pointers_for_null_types: false

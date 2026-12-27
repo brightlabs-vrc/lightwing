@@ -25,12 +25,14 @@ import {
   ShieldCheckIcon,
   ShieldIcon,
   SignOutIcon,
+  StopwatchIcon,
   ThreeBarsIcon,
   XIcon,
 } from '@primer/octicons-react'
 import { useAuth } from '../../hooks/useAuth'
 import { usePageHead } from '../../hooks/usePageHead'
 import { listAdminApplications } from '../../lib/admin-api'
+import { listAdminTimeTrialQueue } from '../../lib/timetrials-api'
 
 export interface AdminBreadcrumb {
   label: string
@@ -73,11 +75,16 @@ export function AdminLayout({
   useEffect(() => {
     if (!authHeader) return
     let cancelled = false
-    listAdminApplications(authHeader)
-      .then((res) => {
+    Promise.all([
+      listAdminApplications(authHeader).catch(() => ({ organizations: [], teams: [] })),
+      listAdminTimeTrialQueue({ status: 'PENDING', limit: 1 }).catch(() => ({ submissions: [], pendingCount: 0 })),
+    ])
+      .then(([appsRes, ttRes]) => {
         if (cancelled) return
-        const count = (res.organizations?.length ?? 0) + (res.teams?.length ?? 0)
-        setPendingApprovalsCount(count)
+        const orgCount = isSiteAdmin ? (appsRes.organizations?.length ?? 0) : 0
+        const teamCount = appsRes.teams?.length ?? 0
+        const ttCount = ttRes.pendingCount ?? 0
+        setPendingApprovalsCount(orgCount + teamCount + ttCount)
       })
       .catch(() => {
         // non-fatal sidebar counter fetch
@@ -85,7 +92,7 @@ export function AdminLayout({
     return () => {
       cancelled = true
     }
-  }, [authHeader, pathname])
+  }, [authHeader, pathname, isSiteAdmin])
 
   useEffect(() => {
     setMobileNavOpen(false)
@@ -121,6 +128,17 @@ export function AdminLayout({
             <CalendarIcon />
           </NavList.LeadingVisual>
           Events &amp; Races
+        </NavList.Item>
+
+        <NavList.Item
+          as={Link}
+          to="/admin/racecourses"
+          aria-current={isCurrent('/admin/racecourses') ? 'page' : undefined}
+        >
+          <NavList.LeadingVisual>
+            <StopwatchIcon />
+          </NavList.LeadingVisual>
+          Racecourses
         </NavList.Item>
 
         <NavList.Item

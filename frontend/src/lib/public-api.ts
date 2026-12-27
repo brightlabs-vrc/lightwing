@@ -887,6 +887,7 @@ export async function getPublicTeamProfile(teamOrSlug: string): Promise<teammana
     primaryOrganizationId: '',
     isOrganization: false,
     organizations: [],
+    pendingOrganizations: [],
     teams: [],
     administratorSlotsRemaining: 3,
     stats: {

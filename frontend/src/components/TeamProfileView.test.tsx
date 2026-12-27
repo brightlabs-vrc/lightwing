@@ -37,6 +37,7 @@ describe('TeamProfileView', () => {
     primaryOrganizationId: 'org_1',
     isOrganization: true,
     organizations: [],
+    pendingOrganizations: [],
     teams: [
       {
         id: 'team_spica',
@@ -105,6 +106,7 @@ describe('TeamProfileView', () => {
         memberCount: 2,
       },
     ],
+    pendingOrganizations: [],
     teams: [],
     stats: {
       rankingAverage: 1.5,
