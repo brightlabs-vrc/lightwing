@@ -192,7 +192,7 @@ export const SubmitTimeTrialModal: React.FC<SubmitTimeTrialModalProps> = ({
         </div>
 
         <p className="text-[11px] text-retro-muted">
-          Your submission will enter the <strong>Staff Approval Queue</strong> and appear on the public leaderboard once verified by an Event or Site Admin.
+          Limited to <strong>1 submission every 6 hours</strong>. Your run will enter the <strong>Staff Approval Queue</strong> and appear on the public leaderboard once verified by an Event or Site Admin.
         </p>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-retro-border">

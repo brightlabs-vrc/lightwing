@@ -135,6 +135,13 @@ SELECT COUNT(*)::int AS count
 FROM "time_trial_submission"
 WHERE "userId" = $1 AND "racecourseId" = $2 AND "status" = 'PENDING';
 
+-- name: GetUserLatestSubmissionTime :one
+SELECT "createdAt"
+FROM "time_trial_submission"
+WHERE "userId" = $1
+ORDER BY "createdAt" DESC
+LIMIT 1;
+
 -- name: CreateTimeTrialSubmission :one
 INSERT INTO "time_trial_submission" (
     "id", "racecourseId", "userId", "timeMs",

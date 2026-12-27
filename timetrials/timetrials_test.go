@@ -190,7 +190,25 @@ func TestSubmissionValidationApprovalGateAndPBDeduplication(t *testing.T) {
 		t.Fatalf("unexpected sub1: %+v", sub1)
 	}
 
-	// 3. Video + screenshot submission succeeds
+	// 2b. Second submission within 6 hours must be rate-limited
+	if _, err := submitTimeTrial(ctx, actorFor(runner1ID, auth.SiteRoleUser), &SubmitTimeTrialRequest{
+		RacecourseID:     rc.ID,
+		TimeFormatted:    sptr("1:58.100"),
+		EvidenceURL:      sptr("https://youtu.be/dQw4w9WgXcQ"),
+		EvidenceImageURL: sptr("https://example.com/proof2.webp"),
+	}); errs.Code(err) != errs.ResourceExhausted {
+		t.Fatalf("expected ResourceExhausted within 6h cooldown, got %v", err)
+	}
+
+	// Simulate 7 hours passing since sub1 so runner1 can submit a faster PB
+	if _, err := db.Exec(ctx,
+		`UPDATE "time_trial_submission" SET "createdAt" = CURRENT_TIMESTAMP - INTERVAL '7 hours' WHERE id = $1`,
+		sub1.ID,
+	); err != nil {
+		t.Fatalf("failed to backdate sub1: %v", err)
+	}
+
+	// 3. Video + screenshot submission succeeds after 6h cooldown
 	sub2, err := submitTimeTrial(ctx, actorFor(runner1ID, auth.SiteRoleUser), &SubmitTimeTrialRequest{
 		RacecourseID:     rc.ID,
 		TimeFormatted:    sptr("1:58.100"),

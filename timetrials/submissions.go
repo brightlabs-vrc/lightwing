@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -15,7 +16,10 @@ import (
 	"encore.app/timetrials/sqlc"
 )
 
-const maxPendingSubmissionsPerCourse = 3
+const (
+	maxPendingSubmissionsPerCourse = 3
+	submissionCooldown             = 6 * time.Hour
+)
 
 // SubmissionView represents a time trial submission (for My Submissions and Admin Queue).
 type SubmissionView struct {
@@ -155,6 +159,33 @@ func submitTimeTrial(ctx context.Context, actor *auth.Actor, p *SubmitTimeTrialR
 	}
 	if !rc.IsActive {
 		return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "this racecourse is archived and no longer accepting submissions"}
+	}
+
+	// Enforce 1 submission per 6 hours per user across all racecourses.
+	lastSubmittedAt, err := q().GetUserLatestSubmissionTime(ctx, actor.UserID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, errs.WrapCode(err, errs.Internal, "failed to check submission cooldown")
+	}
+	if err == nil {
+		elapsed := time.Since(lastSubmittedAt.UTC())
+		if elapsed < submissionCooldown {
+			remaining := submissionCooldown - elapsed
+			hours := int(remaining.Hours())
+			minutes := int(remaining.Minutes()) % 60
+			if hours == 0 && minutes == 0 {
+				minutes = 1
+			}
+			var waitStr string
+			if hours > 0 {
+				waitStr = fmt.Sprintf("%dh %dm", hours, minutes)
+			} else {
+				waitStr = fmt.Sprintf("%dm", minutes)
+			}
+			return nil, &errs.Error{
+				Code:    errs.ResourceExhausted,
+				Message: fmt.Sprintf("you can only submit one time trial record every 6 hours; please try again in %s", waitStr),
+			}
+		}
 	}
 
 	pendingCount, err := q().CountUserPendingForCourse(ctx, sqlc.CountUserPendingForCourseParams{

@@ -396,6 +396,21 @@ func (q *Queries) GetSubmissionByID(ctx context.Context, id string) (TimeTrialSu
 	return i, err
 }
 
+const getUserLatestSubmissionTime = `-- name: GetUserLatestSubmissionTime :one
+SELECT "createdAt"
+FROM "time_trial_submission"
+WHERE "userId" = $1
+ORDER BY "createdAt" DESC
+LIMIT 1
+`
+
+func (q *Queries) GetUserLatestSubmissionTime(ctx context.Context, userid string) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getUserLatestSubmissionTime, userid)
+	var createdAt time.Time
+	err := row.Scan(&createdAt)
+	return createdAt, err
+}
+
 const listAdminSubmissionQueue = `-- name: ListAdminSubmissionQueue :many
 SELECT
     s."id",
