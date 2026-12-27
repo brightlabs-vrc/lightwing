@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
-  PixelBadge,
   PixelButton,
   PixelCard,
   PixelContainer,
@@ -347,23 +346,15 @@ function LeaderboardHubPage() {
                   params={{ courseSlug: c.slug }}
                   className="block p-3.5 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="font-pixel text-xs font-bold text-retro-text truncate">
-                      {c.name}
-                    </div>
-                    <PixelBadge tone={c.trackType.toLowerCase() === 'dirt' ? 'gold' : 'green'}>
-                      {c.trackType.toUpperCase()} • {c.distanceMeters}M
-                    </PixelBadge>
+                  <div className="font-pixel text-xs font-bold text-retro-text truncate" title={c.name}>
+                    {c.name}
                   </div>
 
-                  <div className="mt-3 flex items-baseline justify-between gap-2">
+                  <div className="mt-2.5 flex items-baseline justify-between gap-2">
                     {c.wrTimeFormatted ? (
-                      <>
-                        <span className="font-mono text-lg font-bold text-retro-gold">
-                          {c.wrTimeFormatted}
-                        </span>
-                        <PixelBadge tone="gold">WR</PixelBadge>
-                      </>
+                      <span className="font-mono text-lg font-bold text-retro-gold">
+                        {c.wrTimeFormatted}
+                      </span>
                     ) : (
                       <span className="font-sans text-xs text-retro-muted italic">No record yet</span>
                     )}
@@ -402,7 +393,6 @@ function LeaderboardHubPage() {
                   className="px-3 py-2 rounded bg-retro-bg/60 border border-retro-border flex flex-wrap items-center justify-between gap-2"
                 >
                   <div className="flex items-center gap-2 flex-wrap">
-                    <PixelBadge tone="green">✓ VERIFIED</PixelBadge>
                     <Link
                       to="/$user"
                       params={{ user: item.userSlug || item.userId }}
