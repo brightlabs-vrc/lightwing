@@ -142,6 +142,15 @@ function ManageOrgPage() {
   // Applications state
   const [applications, setApplications] = useState<teammanager.TeamApplicationView[]>([])
   const [loadingApplications, setLoadingApplications] = useState(false)
+  const [reviewingAppKey, setReviewingAppKey] = useState<string | null>(null)
+  const [updatingRoleUserId, setUpdatingRoleUserId] = useState<string | null>(null)
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string
+    message: string
+    confirmLabel: string
+    onConfirm: () => Promise<void>
+  } | null>(null)
+  const [confirmRunning, setConfirmRunning] = useState(false)
 
   // Modals / Inline Editors state
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false)
@@ -315,6 +324,18 @@ function ManageOrgPage() {
   }
 
   useEffect(() => {
+    setSelectedManagedEventId(null)
+    setIsTeamModalOpen(false)
+    setMemberSearch('')
+    setGradeSearch('')
+    setMemberPage(1)
+    setGradePage(1)
+    setError(null)
+    setSuccess(null)
+    setConfirmAction(null)
+  }, [teamId])
+
+  useEffect(() => {
     void loadTeamData()
   }, [teamId, authHeader])
 
@@ -431,22 +452,27 @@ function ManageOrgPage() {
     }
   }
 
-  async function handleDeleteAffiliatedTeam(targetTeamId: string, targetTeamName: string) {
+  function handleDeleteAffiliatedTeam(targetTeamId: string, targetTeamName: string) {
     if (!authHeader) return
-    if (!confirm(`Are you sure you want to permanently delete team "${targetTeamName}"?`)) return
-
-    setError(null)
-    setSuccess(null)
-    try {
-      await deleteAdminTeam(targetTeamId, authHeader)
-      setSuccess(`Team "${targetTeamName}" deleted.`)
-      toast({ tone: 'green', title: `Team "${targetTeamName}" deleted.` })
-      void loadTeamData()
-    } catch (cause) {
-      const msg = cause instanceof Error ? cause.message : 'Failed to delete team'
-      setError(msg)
-      toast({ tone: 'red', title: msg })
-    }
+    setConfirmAction({
+      title: 'DELETE AFFILIATED TEAM',
+      message: `Are you sure you want to permanently delete team "${targetTeamName}"?`,
+      confirmLabel: 'DELETE TEAM',
+      onConfirm: async () => {
+        setError(null)
+        setSuccess(null)
+        try {
+          await deleteAdminTeam(targetTeamId, authHeader)
+          setSuccess(`Team "${targetTeamName}" deleted.`)
+          toast({ tone: 'green', title: `Team "${targetTeamName}" deleted.` })
+          void loadTeamData()
+        } catch (cause) {
+          const msg = cause instanceof Error ? cause.message : 'Failed to delete team'
+          setError(msg)
+          toast({ tone: 'red', title: msg })
+        }
+      },
+    })
   }
 
   async function handleAddMember(evt: React.FormEvent) {
@@ -481,21 +507,26 @@ function ManageOrgPage() {
     }
   }
 
-  async function handleRemoveMember(memberUserId: string) {
+  function handleRemoveMember(memberUserId: string) {
     if (!authHeader) return
-    if (!confirm('Are you sure you want to remove this member?')) return
-
-    setError(null)
-    setSuccess(null)
-    try {
-      const updated = await removeAdminTeamMember(resolvedEntityId, memberUserId, authHeader)
-      setTeam(updated)
-      setSuccess('Member removed successfully.')
-      toast({ tone: 'green', title: 'Member removed.' })
-      void fetchRoster()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to remove member')
-    }
+    setConfirmAction({
+      title: 'REMOVE MEMBER',
+      message: 'Are you sure you want to remove this member from the roster?',
+      confirmLabel: 'REMOVE MEMBER',
+      onConfirm: async () => {
+        setError(null)
+        setSuccess(null)
+        try {
+          const updated = await removeAdminTeamMember(resolvedEntityId, memberUserId, authHeader)
+          setTeam(updated)
+          setSuccess('Member removed successfully.')
+          toast({ tone: 'green', title: 'Member removed.' })
+          void fetchRoster()
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : 'Failed to remove member')
+        }
+      },
+    })
   }
 
   async function handleChangeRole(memberUserId: string, newRole: string) {
@@ -503,6 +534,7 @@ function ManageOrgPage() {
 
     setError(null)
     setSuccess(null)
+    setUpdatingRoleUserId(memberUserId)
     try {
       const updated = await updateAdminTeamMemberRole(resolvedEntityId, memberUserId, newRole, authHeader)
       setTeam(updated)
@@ -511,6 +543,8 @@ function ManageOrgPage() {
       void fetchRoster()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to change member role')
+    } finally {
+      setUpdatingRoleUserId(null)
     }
   }
 
@@ -589,17 +623,22 @@ function ManageOrgPage() {
     }
   }
 
-  async function handleDeleteEvent(eventId: string) {
+  function handleDeleteEvent(eventId: string) {
     if (!authHeader) return
-    if (!confirm('Are you sure you want to soft-delete this event?')) return
-
-    try {
-      await deleteAdminEvent(eventId, authHeader, false)
-      toast({ tone: 'green', title: 'Event moved to pending deletion.' })
-      void fetchOrgEvents()
-    } catch (cause) {
-      toast({ tone: 'red', title: cause instanceof Error ? cause.message : 'Failed to delete event' })
-    }
+    setConfirmAction({
+      title: 'SOFT-DELETE EVENT',
+      message: 'Are you sure you want to move this event to Pending Deletion?',
+      confirmLabel: 'DELETE EVENT',
+      onConfirm: async () => {
+        try {
+          await deleteAdminEvent(eventId, authHeader, false)
+          toast({ tone: 'green', title: 'Event moved to pending deletion.' })
+          void fetchOrgEvents()
+        } catch (cause) {
+          toast({ tone: 'red', title: cause instanceof Error ? cause.message : 'Failed to delete event' })
+        }
+      },
+    })
   }
 
   async function handleRestoreEvent(eventId: string) {
@@ -620,7 +659,8 @@ function ManageOrgPage() {
     targetOrgId?: string,
   ) {
     if (!authHeader) return
-
+    const rowKey = `${appId}:${targetOrgId ?? 'primary'}`
+    setReviewingAppKey(rowKey)
     try {
       const reviewType = targetOrgId ? 'TEAM_ORG' : 'TEAM'
       await reviewAdminApplication(appId, reviewType, action, authHeader, targetOrgId)
@@ -634,6 +674,8 @@ function ManageOrgPage() {
       }
     } catch (cause) {
       toast({ tone: 'red', title: cause instanceof Error ? cause.message : 'Failed to review application' })
+    } finally {
+      setReviewingAppKey(null)
     }
   }
 
@@ -656,17 +698,22 @@ function ManageOrgPage() {
     }
   }
 
-  async function handleUnlinkSecondaryOrg(orgId: string) {
+  function handleUnlinkSecondaryOrg(orgId: string) {
     if (!authHeader) return
-    if (!confirm('Are you sure you want to unlink this secondary organization?')) return
-
-    try {
-      const updated = await unlinkSecondaryOrganization(resolvedEntityId, orgId, authHeader)
-      setTeam(updated)
-      toast({ tone: 'green', title: 'Secondary organization unlinked.' })
-    } catch (cause) {
-      toast({ tone: 'red', title: cause instanceof Error ? cause.message : 'Failed to unlink organization' })
-    }
+    setConfirmAction({
+      title: 'UNLINK ORGANIZATION',
+      message: 'Are you sure you want to unlink this secondary organization?',
+      confirmLabel: 'UNLINK',
+      onConfirm: async () => {
+        try {
+          const updated = await unlinkSecondaryOrganization(resolvedEntityId, orgId, authHeader)
+          setTeam(updated)
+          toast({ tone: 'green', title: 'Secondary organization unlinked.' })
+        } catch (cause) {
+          toast({ tone: 'red', title: cause instanceof Error ? cause.message : 'Failed to unlink organization' })
+        }
+      },
+    })
   }
 
   async function handleApplyToOrg(evt: React.FormEvent) {
@@ -734,17 +781,23 @@ function ManageOrgPage() {
       header: 'CHANGE ROLE',
       width: '25%',
       render: (m) => (
-        <select
-          value={m.role}
-          onChange={(e) => handleChangeRole(m.userId, e.target.value)}
-          className="px-2 py-1 bg-retro-bg border border-retro-border rounded font-sans text-xs text-retro-text"
-        >
-          {roleOptions.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+        <div className="inline-flex items-center gap-2">
+          <select
+            value={m.role}
+            disabled={updatingRoleUserId === m.userId}
+            onChange={(e) => void handleChangeRole(m.userId, e.target.value)}
+            className="px-2 py-1 bg-retro-bg border border-retro-border rounded font-sans text-xs text-retro-text disabled:opacity-60"
+          >
+            {roleOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          {updatingRoleUserId === m.userId && (
+            <span className="font-pixel text-[10px] text-retro-cyan">SAVING...</span>
+          )}
+        </div>
       ),
     },
     {
@@ -1295,6 +1348,7 @@ function ManageOrgPage() {
                           <div className="flex flex-wrap gap-2 items-center">
                             <div className="flex-1 min-w-[200px]">
                               <UserSearchCombobox
+                                variant="pixel"
                                 value={newGradeUserId}
                                 onChange={setNewGradeUserId}
                                 placeholder="Search participant by name, @username or email..."
@@ -1318,10 +1372,10 @@ function ManageOrgPage() {
                                 if (!newGradeUserId || !authHeader) return
                                 setSavingGrade(true)
                                 try {
-                                  await updateAdminUserClass(newGradeUserId, teamId, newGradeTier, authHeader)
+                                  await updateAdminUserClass(newGradeUserId, resolvedEntityId, newGradeTier, authHeader)
                                   setNewGradeUserId('')
                                   const offset = (gradePage - 1) * gradePageSize
-                                  const res = await listOrgClassGrades(teamId, gradeSearch, gradePageSize, offset)
+                                  const res = await listOrgClassGrades(resolvedEntityId, gradeSearch, gradePageSize, offset)
                                   setClassGrades(res.entries)
                                   setTotalClassGrades(res.total)
                                   toast({ tone: 'green', title: 'Assigned organization class grade.' })
@@ -1369,9 +1423,9 @@ function ManageOrgPage() {
                                             const v = e.target.value as ClassTier | ''
                                             setSavingGrade(true)
                                             try {
-                                              await updateAdminUserClass(cg.userId, teamId, v === '' ? null : v, authHeader)
+                                              await updateAdminUserClass(cg.userId, resolvedEntityId, v === '' ? null : v, authHeader)
                                               const offset = (gradePage - 1) * gradePageSize
-                                              const res = await listOrgClassGrades(teamId, gradeSearch, gradePageSize, offset)
+                                              const res = await listOrgClassGrades(resolvedEntityId, gradeSearch, gradePageSize, offset)
                                               setClassGrades(res.entries)
                                               setTotalClassGrades(res.total)
                                               toast({ tone: 'green', title: v ? 'Updated class grade.' : 'Cleared class grade.' })
@@ -1404,9 +1458,9 @@ function ManageOrgPage() {
                                             if (!authHeader) return
                                             setSavingGrade(true)
                                             try {
-                                              await updateAdminUserClass(cg.userId, teamId, null, authHeader)
+                                              await updateAdminUserClass(cg.userId, resolvedEntityId, null, authHeader)
                                               const offset = (gradePage - 1) * gradePageSize
-                                              const res = await listOrgClassGrades(teamId, gradeSearch, gradePageSize, offset)
+                                              const res = await listOrgClassGrades(resolvedEntityId, gradeSearch, gradePageSize, offset)
                                               setClassGrades(res.entries)
                                               setTotalClassGrades(res.total)
                                               toast({ tone: 'green', title: 'Cleared class grade.' })
@@ -1606,18 +1660,23 @@ function ManageOrgPage() {
 
                             <PixelStack direction="row" gap={2}>
                               <PixelButton
+                                type="button"
                                 variant="solid"
                                 tone="green"
                                 size="sm"
-                                onClick={() => handleReviewApplication(app.id, 'APPROVE', targetOrgId)}
+                                loading={reviewingAppKey === rowKey}
+                                disabled={reviewingAppKey === rowKey}
+                                onClick={() => void handleReviewApplication(app.id, 'APPROVE', targetOrgId)}
                               >
                                 APPROVE
                               </PixelButton>
                               <PixelButton
+                                type="button"
                                 variant="ghost"
                                 tone="red"
                                 size="sm"
-                                onClick={() => handleReviewApplication(app.id, 'REJECT', targetOrgId)}
+                                disabled={reviewingAppKey === rowKey}
+                                onClick={() => void handleReviewApplication(app.id, 'REJECT', targetOrgId)}
                               >
                                 REJECT
                               </PixelButton>
@@ -1653,7 +1712,7 @@ function ManageOrgPage() {
 
                 <div>
                   <label className="block font-pixel text-xs text-retro-text mb-1">SELECT USER</label>
-                  <UserSearchCombobox value={selectedUserId} onChange={setSelectedUserId} />
+                  <UserSearchCombobox variant="pixel" value={selectedUserId} onChange={setSelectedUserId} />
                 </div>
 
                 <div>
@@ -1672,7 +1731,7 @@ function ManageOrgPage() {
                 </div>
 
                 <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-                  <PixelButton variant="ghost" tone="neutral" onClick={() => setIsMemberModalOpen(false)}>
+                  <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setIsMemberModalOpen(false)}>
                     CANCEL
                   </PixelButton>
                   <PixelButton variant="solid" tone="purple" type="submit" loading={addingMember}>
@@ -1920,7 +1979,7 @@ function ManageOrgPage() {
                 )}
 
                 <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-                  <PixelButton variant="ghost" tone="neutral" onClick={() => setIsCreateEventModalOpen(false)}>
+                  <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setIsCreateEventModalOpen(false)}>
                     CANCEL
                   </PixelButton>
                   <PixelButton variant="solid" tone="purple" type="submit" loading={creatingEvent}>
@@ -1971,7 +2030,7 @@ function ManageOrgPage() {
                 </div>
 
                 <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-                  <PixelButton variant="ghost" tone="neutral" onClick={() => setIsApplyOrgModalOpen(false)}>
+                  <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setIsApplyOrgModalOpen(false)}>
                     CANCEL
                   </PixelButton>
                   <PixelButton variant="solid" tone="purple" type="submit" loading={applyingOrg}>
@@ -2014,7 +2073,7 @@ function ManageOrgPage() {
                 </div>
 
                 <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-                  <PixelButton variant="ghost" tone="neutral" onClick={() => setIsLinkOrgModalOpen(false)}>
+                  <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setIsLinkOrgModalOpen(false)}>
                     CANCEL
                   </PixelButton>
                   <PixelButton variant="solid" tone="purple" type="submit" loading={linkingOrg}>
@@ -2037,6 +2096,50 @@ function ManageOrgPage() {
         }}
         onProceed={() => setDiscordLinkWarning(null)}
       />
+      <PixelModal
+        open={Boolean(confirmAction)}
+        onClose={() => {
+          if (!confirmRunning) setConfirmAction(null)
+        }}
+        title={confirmAction?.title ?? 'CONFIRM ACTION'}
+      >
+        {confirmAction && (
+          <PixelStack gap={4}>
+            <p className="font-sans text-sm text-retro-text">{confirmAction.message}</p>
+            <div className="flex justify-end gap-2 pt-3 border-t border-retro-border">
+              <PixelButton
+                type="button"
+                variant="ghost"
+                tone="neutral"
+                size="sm"
+                disabled={confirmRunning}
+                onClick={() => setConfirmAction(null)}
+              >
+                CANCEL
+              </PixelButton>
+              <PixelButton
+                type="button"
+                variant="solid"
+                tone="red"
+                size="sm"
+                loading={confirmRunning}
+                disabled={confirmRunning}
+                onClick={async () => {
+                  setConfirmRunning(true)
+                  try {
+                    await confirmAction.onConfirm()
+                    setConfirmAction(null)
+                  } finally {
+                    setConfirmRunning(false)
+                  }
+                }}
+              >
+                {confirmAction.confirmLabel}
+              </PixelButton>
+            </div>
+          </PixelStack>
+        )}
+      </PixelModal>
     </ManagementLayout>
   )
 }
@@ -2287,22 +2390,22 @@ function OrgEventDetailView({
     const maxBackupNum = editMaxBackupRosterSize.trim() ? Number(editMaxBackupRosterSize) : null
 
     if ((!selectedEvent?.granularParticipation || selectedEvent?.isTeamEvent) && limitNum !== null && (isNaN(limitNum) || !Number.isSafeInteger(limitNum) || limitNum <= 0)) {
-      alert(selectedEvent?.isTeamEvent ? 'Team limit must be a positive whole number.' : 'Participant limit must be a positive whole number.')
+      toast({ tone: 'red', title: selectedEvent?.isTeamEvent ? 'Team limit must be a positive whole number.' : 'Participant limit must be a positive whole number.' })
       return
     }
 
     if (selectedEvent?.granularParticipation && maxConcurrentNum !== null && (isNaN(maxConcurrentNum) || !Number.isSafeInteger(maxConcurrentNum) || maxConcurrentNum <= 0)) {
-      alert('Max races per participant must be a positive whole number.')
+      toast({ tone: 'red', title: 'Max races per participant must be a positive whole number.' })
       return
     }
 
     if (selectedEvent?.isTeamEvent && maxPrimaryNum !== null && (isNaN(maxPrimaryNum) || !Number.isSafeInteger(maxPrimaryNum) || maxPrimaryNum <= 0)) {
-      alert('Max primary roster size must be a positive whole number.')
+      toast({ tone: 'red', title: 'Max primary roster size must be a positive whole number.' })
       return
     }
 
     if (selectedEvent?.isTeamEvent && maxBackupNum !== null && (isNaN(maxBackupNum) || !Number.isSafeInteger(maxBackupNum) || maxBackupNum < 0)) {
-      alert('Max backup roster size must be 0 or a positive whole number.')
+      toast({ tone: 'red', title: 'Max backup roster size must be 0 or a positive whole number.' })
       return
     }
 
@@ -2339,18 +2442,18 @@ function OrgEventDetailView({
       for (const grade of grades) {
         const table = editCustomScoringTables[grade]
         if (!table) {
-          alert(`Custom table for grade ${grade} is missing.`)
+          toast({ tone: 'red', title: `Custom table for grade ${grade} is missing.` })
           return
         }
         for (let pos = 1; pos <= 10; pos++) {
           const val = table[pos]
           if (val === undefined || val === null || String(val).trim() === '') {
-            alert(`Custom table for grade ${grade} is missing value for position #${pos}.`)
+            toast({ tone: 'red', title: `Custom table for grade ${grade} is missing value for position #${pos}.` })
             return
           }
           const num = Number(val)
           if (!Number.isInteger(num) || num < 0) {
-            alert(`Custom table for grade ${grade}, position #${pos} must be a valid non-negative integer.`)
+            toast({ tone: 'red', title: `Custom table for grade ${grade}, position #${pos} must be a valid non-negative integer.` })
             return
           }
         }
@@ -3092,7 +3195,7 @@ function OrgEventDetailView({
             ) : (
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 bg-retro-bg rounded border border-retro-border">
                 <div className="flex-1 min-w-0">
-                  <UserSearchCombobox value={addMemberUserId} onChange={setAddMemberUserId} />
+                  <UserSearchCombobox variant="pixel" value={addMemberUserId} onChange={setAddMemberUserId} />
                 </div>
                 <PixelButton
                   variant="solid"
@@ -3341,7 +3444,7 @@ function OrgEventDetailView({
                           )}
                         />
                       ) : selectedEvent.granularParticipation ? (
-                        <UserSearchCombobox value={addRaceMemberUserId} onChange={setAddRaceMemberUserId} />
+                        <UserSearchCombobox variant="pixel" value={addRaceMemberUserId} onChange={setAddRaceMemberUserId} />
                       ) : (
                         <RaceMemberCombobox
                           value={addRaceMemberUserId}
@@ -3608,7 +3711,7 @@ function OrgEventDetailView({
             )}
 
             <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-              <PixelButton variant="ghost" tone="neutral" onClick={() => setShowEditModal(false)}>
+              <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setShowEditModal(false)}>
                 CANCEL
               </PixelButton>
               <PixelButton variant="solid" tone="purple" type="submit">
@@ -3635,7 +3738,7 @@ function OrgEventDetailView({
               Are you sure you want to proceed and save these scoring changes?
             </p>
             <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-              <PixelButton variant="ghost" tone="neutral" onClick={() => setShowConfirmModal(false)}>
+              <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setShowConfirmModal(false)}>
                 CANCEL
               </PixelButton>
               <PixelButton
@@ -3748,6 +3851,7 @@ function OrgEventDetailView({
 
             <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
               <PixelButton
+                type="button"
                 variant="ghost"
                 tone="neutral"
                 onClick={() => {
@@ -3781,7 +3885,7 @@ function OrgEventDetailView({
               Are you sure you want to proceed and update the race grade?
             </p>
             <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-              <PixelButton variant="ghost" tone="neutral" onClick={() => setShowRaceGradeConfirm(false)}>
+              <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setShowRaceGradeConfirm(false)}>
                 CANCEL
               </PixelButton>
               <PixelButton
@@ -3855,7 +3959,7 @@ function OrgEventDetailView({
             )}
 
             <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-              <PixelButton variant="ghost" tone="neutral" onClick={() => setShowCreateRaceModal(false)}>
+              <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setShowCreateRaceModal(false)}>
                 CANCEL
               </PixelButton>
               <PixelButton variant="solid" tone="purple" type="submit">
@@ -3885,7 +3989,7 @@ function OrgEventDetailView({
             />
 
             <div className="flex justify-end gap-2 pt-4 border-t border-retro-border">
-              <PixelButton variant="ghost" tone="neutral" onClick={() => setShowCreateDatasetModal(false)}>
+              <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setShowCreateDatasetModal(false)}>
                 CANCEL
               </PixelButton>
               <PixelButton variant="solid" tone="purple" type="submit">

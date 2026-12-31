@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useAuth } from '../../hooks/useAuth'
 import { listAdminTeams, listApprovedOrganizations } from '../../lib/admin-api'
 import {
+  PixelButton,
   PixelContainer,
   PixelStack,
-  PixelButton,
 } from '@pxlkit/ui-kit'
 import { UserHeaderDropdown } from '../../components/UserHeaderDropdown'
 
@@ -13,20 +13,28 @@ interface ManagementLayoutProps {
   children: React.ReactNode
 }
 
+interface ManagedEntityOption {
+  id: string
+  name: string
+  slug: string
+  kind: 'ORGANIZATION' | 'TEAM'
+}
+
 export function ManagementLayout({ children }: ManagementLayoutProps) {
   const { session, signOutUser } = useAuth()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const isManagePage = pathname.startsWith('/teams/manage/')
+  const isNewPage = pathname === '/teams/new' || pathname.startsWith('/teams/new/')
   const currentTeamId = pathname.split('/teams/manage/')[1]?.split('/')[0]
 
-  const [userManagedOrgs, setUserManagedOrgs] = useState<Array<{ id: string; name: string; slug: string }>>([])
+  const [managedEntities, setManagedEntities] = useState<ManagedEntityOption[]>([])
   const [loadingOrgs, setLoadingOrgs] = useState(true)
 
   useEffect(() => {
-    async function fetchOrgs() {
+    async function fetchEntities() {
       try {
-        const list: Array<{ id: string; name: string; slug: string }> = []
+        const list: ManagedEntityOption[] = []
         const adminOrgIds = new Set<string>()
         const isAdminRole = (role?: string | null) => {
           const r = (role || '').trim().toLowerCase()
@@ -40,23 +48,38 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
             r === 'admin'
           )
         }
+
+        const approvedOrgsRes = await listApprovedOrganizations().catch(() => ({ organizations: [] }))
+        const knownOrgIds = new Set((approvedOrgsRes.organizations || []).map((o) => o.id))
+
         if (session?.user?.teams) {
           for (const t of session.user.teams) {
             if (!list.some((x) => x.id === t.organizationId)) {
-              list.push({ id: t.organizationId, name: t.name, slug: t.slug })
+              list.push({
+                id: t.organizationId,
+                name: t.name,
+                slug: t.slug,
+                kind: knownOrgIds.has(t.organizationId) ? 'ORGANIZATION' : 'TEAM',
+              })
             }
             if (isAdminRole(t.role)) {
               adminOrgIds.add(t.organizationId)
             }
           }
         }
+
         const isGlobalAdmin =
           session?.user?.siteRole === 'SITE_ADMIN' || session?.user?.siteRole === 'EVENT_ADMIN'
         if (isGlobalAdmin) {
-          const orgsRes = await listApprovedOrganizations()
-          for (const ao of orgsRes.organizations || []) {
+          for (const ao of approvedOrgsRes.organizations || []) {
             if (!list.some((x) => x.id === ao.id)) {
-              list.push({ id: ao.id, name: ao.name, slug: ao.slug })
+              list.push({ id: ao.id, name: ao.name, slug: ao.slug, kind: 'ORGANIZATION' })
+            }
+          }
+          const teamsRes = await listAdminTeams('', 100, 0).catch(() => ({ teams: [], total: 0 }))
+          for (const t of teamsRes.teams || []) {
+            if (!list.some((x) => x.id === t.id)) {
+              list.push({ id: t.id, name: t.name, slug: t.slug, kind: 'TEAM' })
             }
           }
         } else if (adminOrgIds.size > 0) {
@@ -64,19 +87,23 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
           for (const t of teamsRes.teams || []) {
             if (t.primaryOrganizationId && adminOrgIds.has(t.primaryOrganizationId)) {
               if (!list.some((x) => x.id === t.id)) {
-                list.push({ id: t.id, name: t.name, slug: t.slug })
+                list.push({ id: t.id, name: t.name, slug: t.slug, kind: 'TEAM' })
               }
             }
           }
         }
-        setUserManagedOrgs(list)
+        setManagedEntities(list)
       } catch {
+        // ignore
       } finally {
         setLoadingOrgs(false)
       }
     }
-    void fetchOrgs()
+    void fetchEntities()
   }, [session])
+
+  const orgOptions = managedEntities.filter((e) => e.kind === 'ORGANIZATION')
+  const teamOptions = managedEntities.filter((e) => e.kind === 'TEAM')
 
   return (
     <div className="min-h-screen bg-retro-bg text-retro-text font-sans">
@@ -91,7 +118,18 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
                 </span>
               </Link>
 
-              {isManagePage && (loadingOrgs || userManagedOrgs.length > 0) && (
+              {isNewPage && (
+                <div className="flex items-center sm:pl-4 sm:border-l-2 sm:border-retro-border">
+                  <Link
+                    to="/teams"
+                    className="font-pixel text-[11px] sm:text-xs text-retro-cyan hover:underline whitespace-nowrap"
+                  >
+                    ← BACK TO TEAMS
+                  </Link>
+                </div>
+              )}
+
+              {isManagePage && (loadingOrgs || managedEntities.length > 0) && (
                 <div className="flex items-center gap-2 sm:pl-4 sm:border-l-2 sm:border-retro-border min-w-0">
                   <span className="font-pixel text-[10px] sm:text-xs text-retro-muted font-bold shrink-0">
                     ENTITY:
@@ -100,6 +138,7 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
                     <div className="h-7 w-40 sm:w-52 bg-retro-bg border-2 border-retro-border rounded animate-pulse" />
                   ) : (
                     <select
+                      aria-label="Switch managed entity"
                       value={currentTeamId || ''}
                       onChange={(e) => {
                         const targetId = e.target.value
@@ -109,14 +148,27 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
                       }}
                       className="px-2.5 py-1 bg-retro-bg border-2 border-retro-border rounded font-pixel text-[11px] sm:text-xs text-retro-primary font-bold focus:outline-none focus:border-retro-primary cursor-pointer max-w-[190px] sm:max-w-xs truncate"
                     >
-                      {currentTeamId && !userManagedOrgs.some((o) => o.id === currentTeamId) && (
+                      {currentTeamId && !managedEntities.some((o) => o.id === currentTeamId) && (
                         <option value={currentTeamId}>CURRENT ({currentTeamId})</option>
                       )}
-                      {userManagedOrgs.map((org) => (
-                        <option key={org.id} value={org.id}>
-                          {org.name.toUpperCase()} (@{org.slug})
-                        </option>
-                      ))}
+                      {orgOptions.length > 0 && (
+                        <optgroup label="Organizations">
+                          {orgOptions.map((org) => (
+                            <option key={org.id} value={org.id}>
+                              {org.name.toUpperCase()} (@{org.slug})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {teamOptions.length > 0 && (
+                        <optgroup label="Teams">
+                          {teamOptions.map((team) => (
+                            <option key={team.id} value={team.id}>
+                              {team.name.toUpperCase()} (@{team.slug})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   )}
                 </div>

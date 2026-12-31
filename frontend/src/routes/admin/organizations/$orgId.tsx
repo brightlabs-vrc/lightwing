@@ -48,13 +48,18 @@ function AdminOrgDetailPage() {
   const [totalMembers, setTotalMembers] = useState(0)
   const [memberPage, setMemberPage] = useState(1)
   const [memberPageSize, setMemberPageSize] = useState(10)
-  const [memberSearch, setMemberSearch] = useState('')
+  const [memberSearchInput, setMemberSearchInput] = useState('')
+  const [debouncedMemberSearch, setDebouncedMemberSearch] = useState('')
+  const [updatingRoleUserId, setUpdatingRoleUserId] = useState<string | null>(null)
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<{ userId: string; name: string } | null>(null)
+  const [removingMember, setRemovingMember] = useState(false)
 
   const [classGrades, setClassGrades] = useState<eventmanager.OrgClassEntry[]>([])
   const [totalClassGrades, setTotalClassGrades] = useState(0)
   const [gradePage, setGradePage] = useState(1)
   const [gradePageSize, setGradePageSize] = useState(10)
-  const [gradeSearch, setGradeSearch] = useState('')
+  const [gradeSearchInput, setGradeSearchInput] = useState('')
+  const [debouncedGradeSearch, setDebouncedGradeSearch] = useState('')
   const [newGradeUserId, setNewGradeUserId] = useState('')
   const [newGradeTier, setNewGradeTier] = useState<ClassTier>('G3')
   const [savingGrade, setSavingGrade] = useState(false)
@@ -80,6 +85,20 @@ function AdminOrgDetailPage() {
     return token ? `Bearer ${token}` : null
   }, [session?.session.token])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedMemberSearch(memberSearchInput.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [memberSearchInput])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedGradeSearch(gradeSearchInput.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [gradeSearchInput])
+
   async function loadOrgData() {
     setLoading(true)
     setError(null)
@@ -101,7 +120,7 @@ function AdminOrgDetailPage() {
   async function fetchRoster() {
     try {
       const offset = (memberPage - 1) * memberPageSize
-      const response = await listAdminTeamMembers(orgId, memberSearch, memberPageSize, offset)
+      const response = await listAdminTeamMembers(orgId, debouncedMemberSearch, memberPageSize, offset)
       setMembers(response.members)
       setTotalMembers(response.total)
     } catch (cause) {
@@ -112,7 +131,7 @@ function AdminOrgDetailPage() {
   async function fetchClassGrades() {
     try {
       const offset = (gradePage - 1) * gradePageSize
-      const response = await listOrgClassGrades(orgId, gradeSearch, gradePageSize, offset)
+      const response = await listOrgClassGrades(orgId, debouncedGradeSearch, gradePageSize, offset)
       setClassGrades(response.entries)
       setTotalClassGrades(response.total)
     } catch (cause) {
@@ -142,11 +161,11 @@ function AdminOrgDetailPage() {
 
   useEffect(() => {
     void fetchRoster()
-  }, [orgId, memberPage, memberPageSize, memberSearch])
+  }, [orgId, memberPage, memberPageSize, debouncedMemberSearch])
 
   useEffect(() => {
     void fetchClassGrades()
-  }, [orgId, gradePage, gradePageSize, gradeSearch])
+  }, [orgId, gradePage, gradePageSize, debouncedGradeSearch])
 
   async function handleUpdateOrg(evt: React.FormEvent) {
     evt.preventDefault()
@@ -198,23 +217,27 @@ function AdminOrgDetailPage() {
     }
   }
 
-  async function handleRemoveMember(memberUserId: string) {
-    if (!authHeader) return
-    if (!confirm('Are you sure you want to remove this staff member from the organization?')) return
+  async function handleConfirmRemoveMember() {
+    if (!authHeader || !removeMemberTarget) return
+    setRemovingMember(true)
     setError(null)
     setSuccess(null)
     try {
-      await removeAdminTeamMember(orgId, memberUserId, authHeader)
-      setSuccess('Staff member removed successfully.')
+      await removeAdminTeamMember(orgId, removeMemberTarget.userId, authHeader)
+      setSuccess(`Removed ${removeMemberTarget.name} from staff roster.`)
+      setRemoveMemberTarget(null)
       void fetchRoster()
       void loadOrgData()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to remove staff member')
+    } finally {
+      setRemovingMember(false)
     }
   }
 
   async function handleChangeRole(memberUserId: string, newRole: string) {
     if (!authHeader) return
+    setUpdatingRoleUserId(memberUserId)
     setError(null)
     setSuccess(null)
     try {
@@ -224,6 +247,8 @@ function AdminOrgDetailPage() {
       void loadOrgData()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to change staff role')
+    } finally {
+      setUpdatingRoleUserId(null)
     }
   }
 
@@ -303,38 +328,62 @@ function AdminOrgDetailPage() {
             <div
               style={{
                 padding: '16px',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                display: 'flex',
+                alignItems: 'flex-start',
                 gap: '16px',
+                flexWrap: 'wrap',
               }}
             >
-              <div>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>
-                  Slug Identifier
+              {org.logo && (
+                <img
+                  src={org.logo}
+                  alt={`${org.name} logo`}
+                  style={{
+                    width: '64px',
+                    height: '64px',
+                    borderRadius: '8px',
+                    objectFit: 'cover',
+                    border: '1px solid var(--borderColor-default, #d0d7de)',
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              <div
+                style={{
+                  flex: '1 1 260px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                  gap: '16px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>
+                    Slug Identifier
+                  </div>
+                  <div style={{ fontSize: '14px', fontWeight: 600 }}>@{org.slug}</div>
                 </div>
-                <div style={{ fontSize: '14px', fontWeight: 600 }}>@{org.slug}</div>
-              </div>
-              <div>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>
-                  Administrator Slots
+                <div>
+                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>
+                    Administrator Slots
+                  </div>
+                  <div style={{ marginTop: '2px' }}>
+                    <Label variant={org.administratorSlotsRemaining > 0 ? 'success' : 'danger'}>
+                      {org.administratorSlotsRemaining} / 3 slots remaining
+                    </Label>
+                  </div>
                 </div>
-                <div style={{ marginTop: '2px' }}>
-                  <Label variant={org.administratorSlotsRemaining > 0 ? 'success' : 'danger'}>
-                    {org.administratorSlotsRemaining} / 3 slots remaining
-                  </Label>
+                <div>
+                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>
+                    Discord Invite
+                  </div>
+                  <div style={{ fontSize: '13px', wordBreak: 'break-all' }}>{org.discordInvite || 'Not configured'}</div>
                 </div>
-              </div>
-              <div>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>
-                  Discord Invite
+                <div>
+                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>
+                    VRChat Group ID
+                  </div>
+                  <code style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>{org.vrchatGroupId || 'Not configured'}</code>
                 </div>
-                <div style={{ fontSize: '13px', wordBreak: 'break-all' }}>{org.discordInvite || 'Not configured'}</div>
-              </div>
-              <div>
-                <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>
-                  VRChat Group ID
-                </div>
-                <code style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>{org.vrchatGroupId || 'Not configured'}</code>
               </div>
             </div>
           </section>
@@ -355,9 +404,9 @@ function AdminOrgDetailPage() {
                   block
                   leadingVisual={SearchIcon}
                   placeholder="Search staff..."
-                  value={memberSearch}
+                  value={memberSearchInput}
                   onChange={(e) => {
-                    setMemberSearch(e.target.value)
+                    setMemberSearchInput(e.target.value)
                     setMemberPage(1)
                   }}
                 />
@@ -377,50 +426,55 @@ function AdminOrgDetailPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {members.map((member) => (
-                        <tr key={member.userId}>
-                          <td>
-                            <div style={{ fontWeight: 600 }}>
-                              <UserLink userId={member.userId} name={member.name} />
-                            </div>
-                            {member.slug && (
-                              <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
-                                @{member.slug}
+                      {members.map((member) => {
+                        const isRoleBusy = updatingRoleUserId === member.userId
+                        return (
+                          <tr key={member.userId} style={{ opacity: isRoleBusy ? 0.65 : 1 }}>
+                            <td>
+                              <div style={{ fontWeight: 600 }}>
+                                <UserLink admin userId={member.userId} name={member.name} slug={member.slug} />
                               </div>
-                            )}
-                          </td>
-                          <td>
-                            <Label variant={member.role === 'administrator' ? 'accent' : 'secondary'} size="small">
-                              {member.role}
-                            </Label>
-                          </td>
-                          <td>
-                            <Select
-                              size="small"
-                              block
-                              value={member.role}
-                              onChange={(e) => void handleChangeRole(member.userId, e.target.value)}
-                            >
-                              {roleOptions.map((opt) => (
-                                <Select.Option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </Select.Option>
-                              ))}
-                            </Select>
-                          </td>
-                          <td style={{ textAlign: 'right' }}>
-                            <Button
-                              type="button"
-                              size="small"
-                              variant="danger"
-                              leadingVisual={TrashIcon}
-                              onClick={() => void handleRemoveMember(member.userId)}
-                            >
-                              Remove
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
+                              {member.slug && (
+                                <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
+                                  @{member.slug}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <Label variant={member.role === 'administrator' ? 'accent' : 'secondary'} size="small">
+                                {member.role}
+                              </Label>
+                            </td>
+                            <td>
+                              <Select
+                                size="small"
+                                block
+                                disabled={isRoleBusy}
+                                value={member.role}
+                                onChange={(e) => void handleChangeRole(member.userId, e.target.value)}
+                              >
+                                {roleOptions.map((opt) => (
+                                  <Select.Option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </Select.Option>
+                                ))}
+                              </Select>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <Button
+                                type="button"
+                                size="small"
+                                variant="danger"
+                                leadingVisual={TrashIcon}
+                                disabled={isRoleBusy}
+                                onClick={() => setRemoveMemberTarget({ userId: member.userId, name: member.name })}
+                              >
+                                Remove
+                              </Button>
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -429,7 +483,10 @@ function AdminOrgDetailPage() {
                   pageSize={memberPageSize}
                   total={totalMembers}
                   onPageChange={setMemberPage}
-                  onPageSizeChange={setMemberPageSize}
+                  onPageSizeChange={(next) => {
+                    setMemberPageSize(next)
+                    setMemberPage(1)
+                  }}
                 />
               </>
             ) : (
@@ -455,9 +512,9 @@ function AdminOrgDetailPage() {
                   block
                   leadingVisual={SearchIcon}
                   placeholder="Search participant..."
-                  value={gradeSearch}
+                  value={gradeSearchInput}
                   onChange={(e) => {
-                    setGradeSearch(e.target.value)
+                    setGradeSearchInput(e.target.value)
                     setGradePage(1)
                   }}
                 />
@@ -516,7 +573,7 @@ function AdminOrgDetailPage() {
                         {classGrades.map((cg) => (
                           <tr key={cg.userId}>
                             <td>
-                              <UserLink userId={cg.userId} name={cg.name} slug={cg.slug} />
+                              <UserLink admin userId={cg.userId} name={cg.name} slug={cg.slug} />
                               {cg.slug && (
                                 <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
                                   @{cg.slug}
@@ -560,7 +617,10 @@ function AdminOrgDetailPage() {
                     pageSize={gradePageSize}
                     total={totalClassGrades}
                     onPageChange={setGradePage}
-                    onPageSizeChange={setGradePageSize}
+                    onPageSizeChange={(next) => {
+                      setGradePageSize(next)
+                      setGradePage(1)
+                    }}
                   />
                 </>
               ) : (
@@ -607,7 +667,7 @@ function AdminOrgDetailPage() {
             <FormControl>
               <FormControl.Label>Logo URL</FormControl.Label>
               <TextInput block value={orgLogo} onChange={(e) => setOrgLogo(e.target.value)} />
-              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setOrgLogo(url)} onError={setError} />
+              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setOrgLogo(url)} onError={setOrgError} />
             </FormControl>
 
             <FormControl>
@@ -664,6 +724,35 @@ function AdminOrgDetailPage() {
               </Button>
             </div>
           </form>
+        </Dialog>
+      )}
+
+      {removeMemberTarget && (
+        <Dialog
+          title="Remove Staff Member?"
+          onClose={() => {
+            if (!removingMember) setRemoveMemberTarget(null)
+          }}
+          width="small"
+          footerButtons={[
+            {
+              buttonType: 'default',
+              content: 'Cancel',
+              onClick: () => setRemoveMemberTarget(null),
+              disabled: removingMember,
+            },
+            {
+              buttonType: 'danger',
+              content: removingMember ? 'Removing...' : 'Remove Staff',
+              onClick: () => void handleConfirmRemoveMember(),
+              disabled: removingMember,
+            },
+          ]}
+        >
+          <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.5 }}>
+            Are you sure you want to remove <strong>{removeMemberTarget.name}</strong> from this
+            organization&apos;s staff roster?
+          </p>
         </Dialog>
       )}
     </AdminLayout>

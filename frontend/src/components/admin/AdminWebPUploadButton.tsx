@@ -12,6 +12,17 @@ export interface AdminWebPUploadButtonProps {
   disabled?: boolean
 }
 
+let cachedUploadEnabledPromise: Promise<boolean> | null = null
+
+function fetchUploadEnabled(): Promise<boolean> {
+  if (!cachedUploadEnabledPromise) {
+    cachedUploadEnabledPromise = getPublicUploadConfig()
+      .then((cfg) => cfg.enabled)
+      .catch(() => false)
+  }
+  return cachedUploadEnabledPromise
+}
+
 /**
  * GitHub Primer upload button restricted to /admin/* routes.
  * Shares the same lazy-loaded @jsquash/webp lossless VP8L pipeline.
@@ -25,18 +36,14 @@ export const AdminWebPUploadButton: React.FC<AdminWebPUploadButtonProps> = ({
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [enabled, setEnabled] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const [status, setStatus] = useState<string | null>(null)
+  const [phase, setPhase] = useState<'idle' | 'encoding' | 'uploading'>('idle')
+  const [status, setStatus] = useState<{ text: string; isError: boolean } | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    getPublicUploadConfig()
-      .then((cfg) => {
-        if (!cancelled) setEnabled(cfg.enabled)
-      })
-      .catch(() => {
-        if (!cancelled) setEnabled(false)
-      })
+    fetchUploadEnabled().then((isEnabled) => {
+      if (!cancelled) setEnabled(isEnabled)
+    })
     return () => {
       cancelled = true
     }
@@ -47,34 +54,46 @@ export const AdminWebPUploadButton: React.FC<AdminWebPUploadButtonProps> = ({
   }
 
   const defaultLabel = 'Upload'
+  const busy = phase !== 'idle'
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
 
-    setUploading(true)
+    setPhase('encoding')
     setStatus(null)
     try {
       const encoded = await encodeFileToLosslessWebP(file, WEBP_PRESETS[purpose])
+      setPhase('uploading')
       const uploaded = await uploadImage({
         purpose,
         contentType: 'image/webp',
         dataBase64: encoded.base64,
       })
       onUploaded(uploaded.url)
-      setStatus(`Uploaded ${encoded.width}×${encoded.height} lossless WebP (${Math.round(encoded.byteLength / 1024)} KB)`)
+      setStatus({
+        text: `Uploaded ${encoded.width}×${encoded.height} lossless WebP (${Math.round(encoded.byteLength / 1024)} KB)`,
+        isError: false,
+      })
     } catch (err) {
       const msg = err instanceof Error ? err.message : `Failed to upload ${purpose}`
       if (onError) {
         onError(msg)
       } else {
-        setStatus(msg)
+        setStatus({ text: msg, isError: true })
       }
     } finally {
-      setUploading(false)
+      setPhase('idle')
     }
   }
+
+  const buttonText =
+    phase === 'encoding'
+      ? 'Encoding WebP...'
+      : phase === 'uploading'
+      ? 'Uploading...'
+      : (label ?? defaultLabel)
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
@@ -88,13 +107,22 @@ export const AdminWebPUploadButton: React.FC<AdminWebPUploadButtonProps> = ({
       <Button
         type="button"
         size="small"
-        disabled={disabled || uploading}
+        disabled={disabled || busy}
         onClick={() => inputRef.current?.click()}
       >
-        {uploading ? 'Encoding WebP...' : (label ?? defaultLabel)}
+        {buttonText}
       </Button>
       {status && (
-        <span style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>{status}</span>
+        <span
+          style={{
+            fontSize: '12px',
+            color: status.isError
+              ? 'var(--fgColor-danger, #d1242f)'
+              : 'var(--fgColor-muted, #636c76)',
+          }}
+        >
+          {status.text}
+        </span>
       )}
     </div>
   )

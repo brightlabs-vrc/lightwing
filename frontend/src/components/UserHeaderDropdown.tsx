@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link } from '@tanstack/react-router'
+import { useToast } from '@pxlkit/ui-kit'
 import { StaffIcon } from './StaffBadge'
 
 export interface UserHeaderDropdownProps {
@@ -31,8 +32,11 @@ function formatClassTierLabel(classTier?: string | null): string {
 }
 
 export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownProps) {
+  const { toast } = useToast()
   const [isOpen, setIsOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   const displayName = session.user.vrchatUsername || session.user.name
   const avatarUrl = session.user.image || '/fallback_avatar.jpg'
@@ -54,14 +58,7 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
       normalized === 'eventadministrator'
     )
   }
-  const preferredAdminOrg = session.user.teams?.find((t) => isStaffRole(t.role))
-  const managedOrgId = preferredAdminOrg
-    ? preferredAdminOrg.organizationId
-    : session.user.teams && session.user.teams.length > 0
-      ? session.user.teams[0].organizationId
-      : isSiteAdmin
-        ? 'org_mock_urs'
-        : null
+  const preferredAdminOrg = session.user.teams?.find((t) => isStaffRole(t.role)) ?? null
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -69,18 +66,45 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
         setIsOpen(false)
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && isOpen) {
+        setIsOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
     document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [])
+  }, [isOpen])
+
+  const handleSignOut = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await signOutUser('/auth')
+      setIsOpen(false)
+    } catch (err) {
+      toast({
+        tone: 'red',
+        title: err instanceof Error ? err.message : 'Failed to sign out. Please try again.',
+      })
+    } finally {
+      setSigningOut(false)
+    }
+  }
 
   return (
     <div className="relative" ref={dropdownRef}>
       <button
+        ref={triggerRef}
         type="button"
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="flex items-center gap-2.5 pl-1 pr-2.5 py-1 border-2 border-retro-border hover:border-retro-primary rounded transition-colors bg-retro-surface focus:outline-none cursor-pointer"
+        className="flex items-center gap-2 pl-1 pr-2.5 py-1 border-2 border-retro-border hover:border-retro-primary rounded transition-colors bg-retro-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-retro-primary cursor-pointer"
         title={`${displayName} — ${classTierLabel}`}
       >
         <img
@@ -100,10 +124,17 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
             {classTierLabel}
           </span>
         </div>
+        <span className="text-[9px] text-retro-muted ml-0.5" aria-hidden="true">
+          {isOpen ? '▲' : '▼'}
+        </span>
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-56 bg-retro-surface border-2 border-retro-border-strong rounded shadow-lg z-50 py-1 font-pixel text-xs">
+        <div
+          role="menu"
+          aria-label="Account menu"
+          className="absolute right-0 mt-2 w-56 bg-retro-surface border-2 border-retro-border-strong rounded shadow-lg z-50 py-1 font-pixel text-xs"
+        >
           <div className="px-3 py-2 border-b border-retro-border">
             <div className="flex items-center gap-1.5">
               <span className="text-retro-text font-bold truncate">{displayName}</span>
@@ -113,6 +144,7 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
           </div>
 
           <Link
+            role="menuitem"
             to="/$user"
             params={{ user: userSlug }}
             onClick={() => setIsOpen(false)}
@@ -121,6 +153,7 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
             MY PROFILE
           </Link>
           <Link
+            role="menuitem"
             to="/profile"
             onClick={() => setIsOpen(false)}
             className="block px-3 py-2 text-retro-text hover:bg-retro-bg hover:text-retro-primary transition-colors"
@@ -130,17 +163,22 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
 
           <div className="border-t border-retro-border my-1" />
 
-          {managedOrgId && (
+          {preferredAdminOrg && (
             <Link
+              role="menuitem"
               to="/teams/manage/$id"
-              params={{ id: managedOrgId }}
+              params={{ id: preferredAdminOrg.organizationId }}
               onClick={() => setIsOpen(false)}
               className="block px-3 py-2 text-retro-primary hover:bg-retro-bg transition-colors"
             >
-              ORG / TEAM CONSOLE
+              <div>ORG / TEAM CONSOLE</div>
+              <div className="font-sans text-[10px] text-retro-muted truncate mt-0.5">
+                {preferredAdminOrg.name}
+              </div>
             </Link>
           )}
           <Link
+            role="menuitem"
             to="/teams/new"
             onClick={() => setIsOpen(false)}
             className="block px-3 py-2 text-retro-text hover:bg-retro-bg hover:text-retro-primary transition-colors"
@@ -149,6 +187,7 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
           </Link>
           {isSiteAdmin && (
             <Link
+              role="menuitem"
               to="/admin"
               onClick={() => setIsOpen(false)}
               className="block px-3 py-2 text-retro-gold hover:bg-retro-bg transition-colors"
@@ -158,14 +197,15 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
           )}
 
           <button
+            role="menuitem"
             type="button"
+            disabled={signingOut}
             onClick={() => {
-              setIsOpen(false)
-              void signOutUser('/auth')
+              void handleSignOut()
             }}
-            className="w-full text-left px-3 py-2 text-retro-red hover:bg-retro-bg transition-colors border-t border-retro-border mt-1 cursor-pointer"
+            className="w-full text-left px-3 py-2 text-retro-red hover:bg-retro-bg transition-colors border-t border-retro-border mt-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            SIGN OUT
+            {signingOut ? 'SIGNING OUT...' : 'SIGN OUT'}
           </button>
         </div>
       )}

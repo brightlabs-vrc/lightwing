@@ -1,11 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button, Flash, FormControl, IconButton, Label, Select, TextInput } from '@primer/react'
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from '@primer/octicons-react'
 import { useAuth } from '../../hooks/useAuth'
-import { usePageHead } from '../../hooks/usePageHead'
-import { requireAdminPanel } from '../../lib/auth-guard'
+import { requireSiteAdmin } from '../../lib/auth-guard'
 import { AdminLayout } from './-AdminLayout'
+import { PrimerSkeletonDetail } from '../../components/LoadingSkeleton'
 import {
   getAdminImageUploadSettings,
   updateAdminImageUploadSettings,
@@ -16,7 +16,7 @@ import {
 
 export const Route = createFileRoute('/admin/settings')({
   beforeLoad: async ({ location }) => {
-    await requireAdminPanel(location)
+    await requireSiteAdmin(location)
   },
   component: AdminSettingsPage,
 })
@@ -32,10 +32,12 @@ function providerLabel(value: ImageUploadProviderName): string {
   return ALL_PROVIDERS.find((p) => p.value === value)?.label ?? value
 }
 
+const BYTES_PER_MB = 1024 * 1024
+
 const DEFAULT_CONFIG: ImageUploadConfig = {
   provider: 'disabled',
   providerChain: [],
-  maxBytes: 2 * 1024 * 1024,
+  maxBytes: 2 * BYTES_PER_MB,
   allowedMimeTypes: ['image/webp', 'image/png', 'image/jpeg'],
   s3PublicBaseUrl: '',
   s3Endpoint: '',
@@ -59,16 +61,18 @@ function normalizeLoadedConfig(raw: Partial<ImageUploadConfig>): ImageUploadConf
   return merged
 }
 
-function AdminSettingsPage() {
-  usePageHead({
-    title: 'Site Settings — Admin',
-    description: 'Configure image upload providers and runtime platform settings.',
-  })
+function bytesToMbInput(bytes: number): string {
+  const mb = bytes / BYTES_PER_MB
+  return String(Math.round(mb * 100) / 100)
+}
 
+function AdminSettingsPage() {
   const { session } = useAuth()
   const isSiteAdmin = session?.user.siteRole === 'SITE_ADMIN'
 
   const [config, setConfig] = useState<ImageUploadConfig>(DEFAULT_CONFIG)
+  const [savedConfig, setSavedConfig] = useState<ImageUploadConfig>(DEFAULT_CONFIG)
+  const [maxSizeMbInput, setMaxSizeMbInput] = useState<string>(bytesToMbInput(DEFAULT_CONFIG.maxBytes))
   const [s3AccessKeyId, setS3AccessKeyId] = useState('')
   const [s3SecretAccessKey, setS3SecretAccessKey] = useState('')
   const [clearS3Credentials, setClearS3Credentials] = useState(false)
@@ -108,7 +112,10 @@ function AdminSettingsPage() {
     getAdminImageUploadSettings()
       .then((resp) => {
         if (cancelled) return
-        setConfig(normalizeLoadedConfig(resp.config))
+        const normalized = normalizeLoadedConfig(resp.config)
+        setConfig(normalized)
+        setSavedConfig(normalized)
+        setMaxSizeMbInput(bytesToMbInput(normalized.maxBytes))
         setSecretsStatus({
           hasImgurClientId: resp.hasImgurClientId,
           hasS3Credentials: resp.hasS3Credentials,
@@ -132,9 +139,38 @@ function AdminSettingsPage() {
     }
   }, [isSiteAdmin])
 
+  const hasUnsavedChanges = useMemo(() => {
+    if (loading) return false
+    const configChanged = JSON.stringify(config) !== JSON.stringify(savedConfig)
+    const secretsChanged =
+      Boolean(s3AccessKeyId.trim()) ||
+      Boolean(s3SecretAccessKey.trim()) ||
+      clearS3Credentials ||
+      Boolean(pomfApiToken.trim()) ||
+      clearPomfToken ||
+      Boolean(imgurClientId.trim()) ||
+      clearImgurClientId
+    return configChanged || secretsChanged
+  }, [
+    loading,
+    config,
+    savedConfig,
+    s3AccessKeyId,
+    s3SecretAccessKey,
+    clearS3Credentials,
+    pomfApiToken,
+    clearPomfToken,
+    imgurClientId,
+    clearImgurClientId,
+  ])
+
   if (!isSiteAdmin) {
     return (
-      <AdminLayout title="Site Settings">
+      <AdminLayout
+        title="Site Settings"
+        subtitle="Configure an ordered fallback chain of image upload providers for lossless WebP avatars, logos, and event banners."
+        breadcrumbs={[{ label: 'Admin', to: '/admin' }, { label: 'Site Settings' }]}
+      >
         <Flash variant="danger">Site Administrator access is required to manage global settings.</Flash>
       </AdminLayout>
     )
@@ -190,7 +226,10 @@ function AdminSettingsPage() {
         ...(imgurClientId.trim() ? { imgurClientId: imgurClientId.trim() } : {}),
         ...(clearImgurClientId ? { clearImgurClientId: true } : {}),
       })
-      setConfig(normalizeLoadedConfig(resp.config))
+      const normalized = normalizeLoadedConfig(resp.config)
+      setConfig(normalized)
+      setSavedConfig(normalized)
+      setMaxSizeMbInput(bytesToMbInput(normalized.maxBytes))
       setS3AccessKeyId('')
       setS3SecretAccessKey('')
       setClearS3Credentials(false)
@@ -216,20 +255,22 @@ function AdminSettingsPage() {
   }
 
   return (
-    <AdminLayout title="Site Settings">
+    <AdminLayout
+      title="Site Settings"
+      subtitle="Configure an ordered fallback chain of image upload providers for lossless WebP avatars, logos, and event banners."
+      breadcrumbs={[{ label: 'Admin', to: '/admin' }, { label: 'Site Settings' }]}
+      actions={
+        hasUnsavedChanges ? (
+          <Label variant="attention">Unsaved changes</Label>
+        ) : undefined
+      }
+    >
       <div style={{ maxWidth: '820px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 600 }}>Site Settings</h1>
-          <p style={{ margin: '4px 0 0', fontSize: '14px', color: 'var(--fgColor-muted, #636c76)' }}>
-            Configure an ordered fallback chain of image upload providers for lossless WebP avatars, logos, and event banners.
-          </p>
-        </div>
-
         {error && <Flash variant="danger">{error}</Flash>}
         {success && <Flash variant="success">{success}</Flash>}
 
         {loading ? (
-          <div style={{ fontSize: '14px', color: 'var(--fgColor-muted, #636c76)' }}>Loading settings...</div>
+          <PrimerSkeletonDetail />
         ) : (
           <form
             onSubmit={(e) => void handleSave(e)}
@@ -328,21 +369,33 @@ function AdminSettingsPage() {
             </div>
 
             <FormControl>
-              <FormControl.Label>Maximum File Size (bytes)</FormControl.Label>
+              <FormControl.Label>Maximum File Size (MB)</FormControl.Label>
               <TextInput
                 block
                 type="number"
-                min={65536}
-                max={10485760}
-                value={String(config.maxBytes)}
-                onChange={(e) =>
-                  setConfig((prev) => ({
-                    ...prev,
-                    maxBytes: Number(e.target.value) || DEFAULT_CONFIG.maxBytes,
-                  }))
-                }
+                min={0.1}
+                max={10}
+                step={0.5}
+                value={maxSizeMbInput}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setMaxSizeMbInput(val)
+                  const parsed = Number(val)
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    const clampedBytes = Math.min(
+                      10 * BYTES_PER_MB,
+                      Math.max(65536, Math.round(parsed * BYTES_PER_MB)),
+                    )
+                    setConfig((prev) => ({
+                      ...prev,
+                      maxBytes: clampedBytes,
+                    }))
+                  }
+                }}
               />
-              <FormControl.Caption>Default is 2097152 (2 MB). Upper cap is 10 MB.</FormControl.Caption>
+              <FormControl.Caption>
+                Default is 2 MB ({config.maxBytes.toLocaleString()} bytes). Upper cap is 10 MB.
+              </FormControl.Caption>
             </FormControl>
 
             {hasProvider('encore_objects') && (

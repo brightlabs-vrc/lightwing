@@ -102,7 +102,7 @@ export function StandingsEditor({
               STANDINGS GRID: {raceName.toUpperCase()}
             </h3>
             <p className="font-sans text-xs text-retro-muted">
-              Assign finishes for registered event participants. Click on a participant or Penalty button to issue conduct penalties. Status: {isRaceNotStarted ? 'Not Started' : isRaceOngoing ? 'Ongoing (Live - Provisional Saving Allowed)' : 'Concluded'}
+              Assign finishes for registered event participants. Use the Penalty button to issue conduct penalties. Status: {isRaceNotStarted ? 'Not Started' : isRaceOngoing ? 'Ongoing (Live - Provisional Saving Allowed)' : 'Concluded'}
             </p>
           </div>
 
@@ -156,7 +156,7 @@ export function StandingsEditor({
             />
           )}
 
-          {changeSummary.totalCount > 0 && !isRaceOngoing && (
+          {changeSummary.totalCount > 0 && (
             <div className="flex items-center justify-between p-3 bg-retro-bg border border-retro-border rounded">
               <span className="font-sans text-xs text-retro-text">
                 Unsaved changes: {changeSummary.newCount > 0 && `${changeSummary.newCount} new, `}
@@ -181,6 +181,7 @@ export function StandingsEditor({
             variant="pixel"
             rows={rows}
             onResultChange={onResultChange}
+            onBulkResultChange={onBulkResultChange}
             onTogglePendingDeletion={onTogglePendingDeletion}
             onUndoRow={onUndoRow}
             scoringType={scoringType}
@@ -217,7 +218,7 @@ export function StandingsEditor({
             Standings Grid: {raceName}
           </h2>
           <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
-            Assign finishes for registered participants. Click a participant or Penalty button to issue conduct penalties. Status:{' '}
+            Assign finishes for registered participants. Use the Penalty button to issue conduct penalties. Status:{' '}
             <strong>
               {isRaceNotStarted ? 'Not Started' : isRaceOngoing ? 'Ongoing (Provisional Saving Allowed)' : 'Concluded'}
             </strong>
@@ -310,7 +311,7 @@ export function StandingsEditor({
           </AlertBanner>
         )}
 
-        {changeSummary.totalCount > 0 && !isRaceOngoing && (
+        {changeSummary.totalCount > 0 && (
           <AlertBanner
             variant="warning"
             action={
@@ -443,6 +444,7 @@ function StandingsTable({
   const [sortMode, setSortMode] = useState<StandingsSortMode>('auto')
   const [sortTrigger, setSortTrigger] = useState(0)
   const [committedOrder, setCommittedOrder] = useState<string[]>([])
+  const [showSplitTelemetry, setShowSplitTelemetry] = useState(false)
   const isPixel = variant === 'pixel'
 
   const activeField: 'position' | 'gateNumber' = isRaceNotStarted ? 'gateNumber' : 'position'
@@ -669,34 +671,66 @@ function StandingsTable({
                 </PixelButton>
               </>
             ) : (
-              <PixelButton
-                variant="ghost"
-                tone="neutral"
-                size="sm"
-                onClick={handleCompactPositions}
-                title="Renumber active finishers sequentially 1..N in current row order"
-              >
-                COMPACT POSITIONS (1..N)
-              </PixelButton>
+              <>
+                <label className="inline-flex items-center gap-1.5 font-sans text-xs text-retro-muted cursor-pointer select-none px-2 py-1">
+                  <input
+                    type="checkbox"
+                    checked={showSplitTelemetry}
+                    onChange={(e) => setShowSplitTelemetry(e.target.checked)}
+                    className="accent-retro-primary cursor-pointer"
+                  />
+                  Show Split Telemetry
+                </label>
+                <PixelButton
+                  variant="ghost"
+                  tone="neutral"
+                  size="sm"
+                  onClick={handleCompactPositions}
+                  title="Renumber active finishers sequentially 1..N in current row order"
+                >
+                  COMPACT POSITIONS (1..N)
+                </PixelButton>
+              </>
             )}
           </div>
         </div>
 
         <div className="overflow-x-auto w-full border border-retro-border rounded bg-retro-bg">
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            <table className="w-full text-left font-sans text-xs border-collapse min-w-[1250px] table-fixed">
+            <table
+              className={`w-full text-left font-sans text-xs border-collapse table-fixed ${
+                isRaceNotStarted
+                  ? 'min-w-[680px]'
+                  : showSplitTelemetry
+                    ? 'min-w-[1120px]'
+                    : 'min-w-[950px]'
+              }`}
+            >
               <thead>
                 <tr className="bg-retro-surface border-b border-retro-border font-pixel text-[11px] text-retro-muted uppercase">
                   <th className="px-2 py-2 align-middle w-[76px]">Order</th>
-                  <th className="px-2.5 py-2 align-middle w-[150px]">Competitor Name</th>
-                  <th className="px-2.5 py-2 align-middle w-[120px]">User ID</th>
+                  <th
+                    className={`px-2.5 py-2 align-middle w-[160px] ${
+                      !isRaceNotStarted ? 'sticky left-0 z-10 bg-retro-surface' : ''
+                    }`}
+                  >
+                    Competitor
+                  </th>
                   <th className="px-2.5 py-2 align-middle w-[95px]">Draw</th>
-                  <th className="px-2.5 py-2 align-middle w-[100px]">Position</th>
-                  <th className="px-2.5 py-2 align-middle w-[65px]">Points</th>
-                  <th className="px-2.5 py-2 align-middle w-[95px]">Finish Time</th>
-                  <th className="px-2.5 py-2 align-middle w-[75px]">Behind</th>
-                  <th className="px-2.5 py-2 align-middle w-[95px]">Passing Order</th>
-                  <th className="px-2.5 py-2 align-middle w-[75px]">Final 3F</th>
+                  {!isRaceNotStarted && (
+                    <>
+                      <th className="px-2.5 py-2 align-middle w-[100px]">Position</th>
+                      <th className="px-2.5 py-2 align-middle w-[65px]">Points</th>
+                      <th className="px-2.5 py-2 align-middle w-[95px]">Finish Time</th>
+                      <th className="px-2.5 py-2 align-middle w-[75px]">Behind</th>
+                      {showSplitTelemetry && (
+                        <>
+                          <th className="px-2.5 py-2 align-middle w-[95px]">Passing Order</th>
+                          <th className="px-2.5 py-2 align-middle w-[75px]">Final 3F</th>
+                        </>
+                      )}
+                    </>
+                  )}
                   <th className="px-2.5 py-2 align-middle w-[110px]">Penalty</th>
                   <th className="px-2.5 py-2 align-middle w-[130px]">Status</th>
                   <th className="px-2.5 py-2 align-middle w-[110px]">Staged Actions</th>
@@ -767,17 +801,17 @@ function StandingsTable({
                                 <span className="text-[10px] text-retro-muted px-1">—</span>
                               )}
                             </td>
-                            <td className="px-2.5 py-1.5 align-middle">
+                            <td
+                              className={`px-2.5 py-1.5 align-middle ${
+                                !isRaceNotStarted ? 'sticky left-0 z-10 bg-retro-bg' : ''
+                              }`}
+                            >
                               <div
-                                className="cursor-pointer truncate font-medium text-retro-text"
-                                onClick={() => !isDeleted && setPenaltyTarget({ userId: member.userId, name: member.name, currentStatus: edit.resultStatus })}
-                                title={`Click ${member.name} to issue penalty`}
+                                className="truncate font-medium text-retro-text"
+                                title={`User ID: ${member.userId}`}
                               >
                                 <UserLink userId={member.userId} name={member.name} />
                               </div>
-                            </td>
-                            <td className="px-2.5 py-1.5 align-middle">
-                              <code className="text-xs text-retro-muted truncate block" title={member.userId}>{member.userId}</code>
                             </td>
                             <td className="px-2.5 py-1.5 align-middle">
                               <div className="flex items-center gap-1">
@@ -804,98 +838,106 @@ function StandingsTable({
                                 )}
                               </div>
                             </td>
-                            <td className="px-2.5 py-1.5 align-middle">
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
-                                  placeholder="None"
-                                  disabled={isDeleted || isRaceNotStarted}
-                                  value={edit.position}
-                                  onChange={(e) => onResultChange(member.userId, 'position', e.target.value)}
-                                  onBlur={handleCommitInputSort}
-                                  onKeyDown={handleNumberInputKeyDown}
-                                  className={`w-full px-1.5 py-1 bg-retro-bg border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50 standings-input-no-spinner ${
-                                    !isRaceNotStarted && isDuplicate ? 'border-red-500' : 'border-retro-border'
-                                  }`}
-                                />
-                                {!isRaceNotStarted && isEligible && !edit.position.trim() && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleQuickAssign(member.userId)}
-                                    className="px-1.5 py-1 text-[10px] font-bold rounded bg-retro-surface border border-retro-border text-retro-primary hover:border-retro-primary shrink-0"
-                                    title={`Assign Position #${nextAvailableNumber}`}
-                                  >
-                                    +#{nextAvailableNumber}
-                                  </button>
-                                )}
-                              </div>
-                              {details.penaltyType === 'POS' && details.effectivePosition !== null && (
-                                <div className="text-[10px] text-red-500 font-bold text-center mt-0.5" title={`Position demoted from ${details.physicalPosition} to ${details.effectivePosition}`}>
-                                  Demoted: Pos {details.effectivePosition}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-2.5 py-1.5 align-middle text-center">
-                              {scoringType === 1 ? (
-                                <div className="font-bold text-retro-primary text-xs">
-                                  {details.awardedPoints} pts
-                                  {details.hasPenalty && details.basePoints > 0 && details.basePoints !== details.awardedPoints && (
-                                    <span className="text-retro-muted text-[10px] font-normal block" title={`Original base points: ${details.basePoints}`}>
-                                      ({details.basePoints} orig)
-                                    </span>
+                            {!isRaceNotStarted && (
+                              <>
+                                <td className="px-2.5 py-1.5 align-middle">
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="number"
+                                      placeholder="None"
+                                      disabled={isDeleted}
+                                      value={edit.position}
+                                      onChange={(e) => onResultChange(member.userId, 'position', e.target.value)}
+                                      onBlur={handleCommitInputSort}
+                                      onKeyDown={handleNumberInputKeyDown}
+                                      className={`w-full px-1.5 py-1 bg-retro-bg border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50 standings-input-no-spinner ${
+                                        isDuplicate ? 'border-red-500' : 'border-retro-border'
+                                      }`}
+                                    />
+                                    {isEligible && !edit.position.trim() && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleQuickAssign(member.userId)}
+                                        className="px-1.5 py-1 text-[10px] font-bold rounded bg-retro-surface border border-retro-border text-retro-primary hover:border-retro-primary shrink-0"
+                                        title={`Assign Position #${nextAvailableNumber}`}
+                                      >
+                                        +#{nextAvailableNumber}
+                                      </button>
+                                    )}
+                                  </div>
+                                  {details.penaltyType === 'POS' && details.effectivePosition !== null && (
+                                    <div className="text-[10px] text-red-500 font-bold text-center mt-0.5" title={`Position demoted from ${details.physicalPosition} to ${details.effectivePosition}`}>
+                                      Demoted: Pos {details.effectivePosition}
+                                    </div>
                                   )}
-                                </div>
-                              ) : (
-                                <input
-                                  type="number"
-                                  placeholder="0"
-                                  disabled={isDeleted || isRaceNotStarted}
-                                  value={edit.points}
-                                  onChange={(e) => onResultChange(member.userId, 'points', e.target.value)}
-                                  className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50 standings-input-no-spinner"
-                                />
-                              )}
-                            </td>
-                            <td className="px-2.5 py-1.5 align-middle">
-                              <input
-                                type="text"
-                                placeholder="1:32.1"
-                                disabled={isDeleted || isRaceNotStarted}
-                                value={edit.finishTime}
-                                onChange={(e) => onResultChange(member.userId, 'finishTime', e.target.value)}
-                                className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text focus:outline-none focus:border-retro-primary disabled:opacity-50"
-                              />
-                            </td>
-                            <td className="px-2.5 py-1.5 align-middle">
-                              <input
-                                type="text"
-                                placeholder="nose"
-                                disabled={isDeleted || isRaceNotStarted}
-                                value={edit.margin}
-                                onChange={(e) => onResultChange(member.userId, 'margin', e.target.value)}
-                                className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50"
-                              />
-                            </td>
-                            <td className="px-2.5 py-1.5 align-middle">
-                              <input
-                                type="text"
-                                placeholder="3-2-1"
-                                disabled={isDeleted || isRaceNotStarted}
-                                value={edit.passingOrder}
-                                onChange={(e) => onResultChange(member.userId, 'passingOrder', e.target.value)}
-                                className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50"
-                              />
-                            </td>
-                            <td className="px-2.5 py-1.5 align-middle">
-                              <input
-                                type="text"
-                                placeholder="34.5"
-                                disabled={isDeleted || isRaceNotStarted}
-                                value={edit.final3F}
-                                onChange={(e) => onResultChange(member.userId, 'final3F', e.target.value)}
-                                className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50"
-                              />
-                            </td>
+                                </td>
+                                <td className="px-2.5 py-1.5 align-middle text-center">
+                                  {scoringType === 1 ? (
+                                    <div className="font-bold text-retro-primary text-xs">
+                                      {details.awardedPoints} pts
+                                      {details.hasPenalty && details.basePoints > 0 && details.basePoints !== details.awardedPoints && (
+                                        <span className="text-retro-muted text-[10px] font-normal block" title={`Original base points: ${details.basePoints}`}>
+                                          ({details.basePoints} orig)
+                                        </span>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <input
+                                      type="number"
+                                      placeholder="0"
+                                      disabled={isDeleted}
+                                      value={edit.points}
+                                      onChange={(e) => onResultChange(member.userId, 'points', e.target.value)}
+                                      className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50 standings-input-no-spinner"
+                                    />
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-1.5 align-middle">
+                                  <input
+                                    type="text"
+                                    placeholder="1:32.1"
+                                    disabled={isDeleted}
+                                    value={edit.finishTime}
+                                    onChange={(e) => onResultChange(member.userId, 'finishTime', e.target.value)}
+                                    className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text focus:outline-none focus:border-retro-primary disabled:opacity-50"
+                                  />
+                                </td>
+                                <td className="px-2.5 py-1.5 align-middle">
+                                  <input
+                                    type="text"
+                                    placeholder="nose"
+                                    disabled={isDeleted}
+                                    value={edit.margin}
+                                    onChange={(e) => onResultChange(member.userId, 'margin', e.target.value)}
+                                    className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50"
+                                  />
+                                </td>
+                                {showSplitTelemetry && (
+                                  <>
+                                    <td className="px-2.5 py-1.5 align-middle">
+                                      <input
+                                        type="text"
+                                        placeholder="3-2-1"
+                                        disabled={isDeleted}
+                                        value={edit.passingOrder}
+                                        onChange={(e) => onResultChange(member.userId, 'passingOrder', e.target.value)}
+                                        className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50"
+                                      />
+                                    </td>
+                                    <td className="px-2.5 py-1.5 align-middle">
+                                      <input
+                                        type="text"
+                                        placeholder="34.5"
+                                        disabled={isDeleted}
+                                        value={edit.final3F}
+                                        onChange={(e) => onResultChange(member.userId, 'final3F', e.target.value)}
+                                        className="w-full px-1.5 py-1 bg-retro-bg border border-retro-border rounded text-xs text-retro-text text-center focus:outline-none focus:border-retro-primary disabled:opacity-50"
+                                      />
+                                    </td>
+                                  </>
+                                )}
+                              </>
+                            )}
                             <td className="px-2.5 py-1.5 align-middle">
                               <PixelButton
                                 variant="ghost"
@@ -964,7 +1006,7 @@ function StandingsTable({
           <h4 className="font-pixel text-xs font-bold text-retro-text mb-1">EXPLANATION OF STANDINGS UPDATE ACTIONS</h4>
           <ul className="list-disc list-inside space-y-1 text-retro-muted">
             <li><strong>Drag &amp; Quick-Assign</strong> - Drag rows by <code>⋮⋮</code>, use <code>↑</code>/<code>↓</code>, or click <code>+#{nextAvailableNumber}</code> to set {isRaceNotStarted ? 'Draws' : 'Positions'} without typing. Rows auto-sort on blur/Enter and before saving.</li>
-            <li><strong>Conduct Penalties</strong> - Click on a participant or the "Penalty" button to launch the penalty dialogue for DSQ, DNF, DNS, Position Reduction PEN (POS-x), or Points Reduction PEN (PTS-x).</li>
+            <li><strong>Conduct Penalties</strong> - Use the "Penalty" button to launch the penalty dialogue for DSQ, DNF, DNS, Position Reduction PEN (POS-x), or Points Reduction PEN (PTS-x).</li>
             <li><strong>Smart Save Standings</strong> - The system sorts payloads and executes the safest, most performant update automatically when you click "Save".</li>
           </ul>
         </div>
@@ -1108,33 +1150,83 @@ function StandingsTable({
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={handleCompactPositions}
-              style={toolbarBtnStyle}
-              title="Renumber active finishers sequentially 1..N in current row order"
-            >
-              Compact Positions (1..N)
-            </button>
+            <>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12px',
+                  color: 'var(--fgColor-muted, #636c76)',
+                  cursor: 'pointer',
+                  userSelect: 'none',
+                  padding: '0 6px',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={showSplitTelemetry}
+                  onChange={(e) => setShowSplitTelemetry(e.target.checked)}
+                />
+                Show Split Telemetry
+              </label>
+              <button
+                type="button"
+                onClick={handleCompactPositions}
+                style={toolbarBtnStyle}
+                title="Renumber active finishers sequentially 1..N in current row order"
+              >
+                Compact Positions (1..N)
+              </button>
+            </>
           )}
         </div>
       </div>
 
       <div style={{ overflowX: 'auto', width: '100%', border: '1px solid var(--borderColor-default, #d0d7de)', borderRadius: '6px' }}>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <table className="primer-table" style={{ minWidth: '1220px', width: '100%', tableLayout: 'fixed' }}>
+          <table
+            className="primer-table"
+            style={{
+              minWidth: isRaceNotStarted ? '680px' : showSplitTelemetry ? '1140px' : '960px',
+              width: '100%',
+              tableLayout: 'fixed',
+            }}
+          >
             <thead>
               <tr>
                 <th scope="col" style={{ width: '80px' }}>Order</th>
-                <th scope="col" style={{ width: '155px' }}>Competitor</th>
-                <th scope="col" style={{ width: '120px' }}>User ID</th>
+                <th
+                  scope="col"
+                  style={{
+                    width: '165px',
+                    ...(!isRaceNotStarted
+                      ? {
+                          position: 'sticky',
+                          left: 0,
+                          zIndex: 2,
+                          backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
+                        }
+                      : {}),
+                  }}
+                >
+                  Competitor
+                </th>
                 <th scope="col" style={{ width: '105px' }}>Draw</th>
-                <th scope="col" style={{ width: '110px' }}>Position</th>
-                <th scope="col" style={{ width: '80px' }}>Points</th>
-                <th scope="col" style={{ width: '100px' }}>Finish Time</th>
-                <th scope="col" style={{ width: '85px' }}>Behind</th>
-                <th scope="col" style={{ width: '100px' }}>Passing Order</th>
-                <th scope="col" style={{ width: '85px' }}>Final 3F</th>
+                {!isRaceNotStarted && (
+                  <>
+                    <th scope="col" style={{ width: '110px' }}>Position</th>
+                    <th scope="col" style={{ width: '80px' }}>Points</th>
+                    <th scope="col" style={{ width: '100px' }}>Finish Time</th>
+                    <th scope="col" style={{ width: '85px' }}>Behind</th>
+                    {showSplitTelemetry && (
+                      <>
+                        <th scope="col" style={{ width: '100px' }}>Passing Order</th>
+                        <th scope="col" style={{ width: '85px' }}>Final 3F</th>
+                      </>
+                    )}
+                  </>
+                )}
                 <th scope="col" style={{ width: '130px' }}>Outcome / Penalty</th>
                 <th scope="col" style={{ width: '140px' }}>Status</th>
                 <th scope="col" style={{ width: '130px' }}>Staged Actions</th>
@@ -1151,6 +1243,13 @@ function StandingsTable({
                   const eligibleIdx = eligibleIndexById.get(member.userId)
                   const isDuplicate = duplicateIds.has(member.userId)
                   const details = userDetailsMap.get(member.userId)!
+                  const rowBg = isDeleted
+                    ? 'var(--bgColor-danger-muted, #ffebe9)'
+                    : isModified
+                    ? 'var(--bgColor-accent-muted, #ddf4ff)'
+                    : isNew
+                    ? 'var(--bgColor-success-muted, #dafbe1)'
+                    : 'var(--bgColor-default, #ffffff)'
 
                   return (
                     <SortableStandingsRow
@@ -1158,13 +1257,7 @@ function StandingsTable({
                       id={member.userId}
                       disabled={!isEligible}
                       style={{
-                        backgroundColor: isDeleted
-                          ? 'var(--bgColor-danger-muted, #ffebe9)'
-                          : isModified
-                          ? 'var(--bgColor-accent-muted, #ddf4ff)'
-                          : isNew
-                          ? 'var(--bgColor-success-muted, #dafbe1)'
-                          : undefined,
+                        backgroundColor: isDeleted || isModified || isNew ? rowBg : undefined,
                         textDecoration: isDeleted ? 'line-through' : 'none',
                         opacity: isDeleted ? 0.65 : 1,
                       }}
@@ -1231,18 +1324,23 @@ function StandingsTable({
                               <span style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>—</span>
                             )}
                           </td>
-                          <td>
+                          <td
+                            style={
+                              !isRaceNotStarted
+                                ? {
+                                    position: 'sticky',
+                                    left: 0,
+                                    zIndex: 1,
+                                    backgroundColor: rowBg,
+                                  }
+                                : undefined
+                            }
+                          >
                             <div
-                              style={{ cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}
-                              onClick={() => !isDeleted && setPenaltyTarget({ userId: member.userId, name: member.name, currentStatus: edit.resultStatus })}
-                              title={`Click ${member.name} to issue penalty`}
+                              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}
+                              title={`User ID: ${member.userId}`}
                             >
                               <UserLink userId={member.userId} name={member.name} />
-                            </div>
-                          </td>
-                          <td>
-                            <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={member.userId}>
-                              <code style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>{member.userId}</code>
                             </div>
                           </td>
                           <td>
@@ -1285,119 +1383,126 @@ function StandingsTable({
                               )}
                             </div>
                           </td>
-                          <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <input
-                                type="number"
-                                placeholder="None"
-                                disabled={isDeleted || isRaceNotStarted}
-                                value={edit.position}
-                                onChange={(e) => onResultChange(member.userId, 'position', e.target.value)}
-                                onBlur={handleCommitInputSort}
-                                onKeyDown={handleNumberInputKeyDown}
-                                className="standings-input-no-spinner"
-                                style={{
-                                  ...inputStyle,
-                                  borderColor:
-                                    !isRaceNotStarted && isDuplicate
-                                      ? 'var(--borderColor-danger-emphasis, #cf222e)'
-                                      : 'var(--borderColor-default, #d0d7de)',
-                                }}
-                              />
-                              {!isRaceNotStarted && isEligible && !edit.position.trim() && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickAssign(member.userId)}
-                                  title={`Assign Position #${nextAvailableNumber}`}
-                                  style={{
-                                    padding: '3px 6px',
-                                    fontSize: '10px',
-                                    fontWeight: 600,
-                                    borderRadius: '4px',
-                                    border: '1px solid var(--borderColor-accent-emphasis, #0969da)',
-                                    backgroundColor: 'var(--bgColor-accent-muted, #ddf4ff)',
-                                    color: 'var(--fgColor-accent, #0969da)',
-                                    cursor: 'pointer',
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  +#{nextAvailableNumber}
-                                </button>
+                          {!isRaceNotStarted && (
+                            <>
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                  <input
+                                    type="number"
+                                    placeholder="None"
+                                    disabled={isDeleted}
+                                    value={edit.position}
+                                    onChange={(e) => onResultChange(member.userId, 'position', e.target.value)}
+                                    onBlur={handleCommitInputSort}
+                                    onKeyDown={handleNumberInputKeyDown}
+                                    className="standings-input-no-spinner"
+                                    style={{
+                                      ...inputStyle,
+                                      borderColor: isDuplicate
+                                        ? 'var(--borderColor-danger-emphasis, #cf222e)'
+                                        : 'var(--borderColor-default, #d0d7de)',
+                                    }}
+                                  />
+                                  {isEligible && !edit.position.trim() && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleQuickAssign(member.userId)}
+                                      title={`Assign Position #${nextAvailableNumber}`}
+                                      style={{
+                                        padding: '3px 6px',
+                                        fontSize: '10px',
+                                        fontWeight: 600,
+                                        borderRadius: '4px',
+                                        border: '1px solid var(--borderColor-accent-emphasis, #0969da)',
+                                        backgroundColor: 'var(--bgColor-accent-muted, #ddf4ff)',
+                                        color: 'var(--fgColor-accent, #0969da)',
+                                        cursor: 'pointer',
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      +#{nextAvailableNumber}
+                                    </button>
+                                  )}
+                                </div>
+                                {details.penaltyType === 'POS' && details.effectivePosition !== null && (
+                                  <div style={{ fontSize: '10px', color: 'var(--fgColor-danger, #d1242f)', fontWeight: 600, textAlign: 'center', marginTop: '2px' }} title={`Position demoted from ${details.physicalPosition} to ${details.effectivePosition}`}>
+                                    Demoted: Pos {details.effectivePosition}
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                {scoringType === 1 ? (
+                                  <div style={{ fontWeight: 600, color: 'var(--fgColor-accent, #0969da)', fontSize: '13px', textAlign: 'center' }}>
+                                    {details.awardedPoints} pts
+                                    {details.hasPenalty && details.basePoints > 0 && details.basePoints !== details.awardedPoints && (
+                                      <span style={{ fontSize: '10px', color: 'var(--fgColor-muted, #636c76)', display: 'block', fontWeight: 400 }}>
+                                        ({details.basePoints} orig)
+                                      </span>
+                                    )}
+                                    {!details.hasPenalty && (
+                                      <span style={{ fontSize: '9px', color: 'var(--fgColor-muted, #636c76)', display: 'block', fontWeight: 400 }}>
+                                        (Auto)
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <input
+                                    type="number"
+                                    placeholder="0"
+                                    disabled={isDeleted}
+                                    value={edit.points}
+                                    onChange={(e) => onResultChange(member.userId, 'points', e.target.value)}
+                                    className="standings-input-no-spinner"
+                                    style={inputStyle}
+                                  />
+                                )}
+                              </td>
+                              <td>
+                                <input
+                                  type="text"
+                                  placeholder="1:32.1"
+                                  disabled={isDeleted}
+                                  value={edit.finishTime}
+                                  onChange={(e) => onResultChange(member.userId, 'finishTime', e.target.value)}
+                                  style={inputStyle}
+                                />
+                              </td>
+                              <td>
+                                <input
+                                  type="text"
+                                  placeholder="nose"
+                                  disabled={isDeleted}
+                                  value={edit.margin}
+                                  onChange={(e) => onResultChange(member.userId, 'margin', e.target.value)}
+                                  style={inputStyle}
+                                />
+                              </td>
+                              {showSplitTelemetry && (
+                                <>
+                                  <td>
+                                    <input
+                                      type="text"
+                                      placeholder="3-2-1"
+                                      disabled={isDeleted}
+                                      value={edit.passingOrder}
+                                      onChange={(e) => onResultChange(member.userId, 'passingOrder', e.target.value)}
+                                      style={inputStyle}
+                                    />
+                                  </td>
+                                  <td>
+                                    <input
+                                      type="text"
+                                      placeholder="34.5"
+                                      disabled={isDeleted}
+                                      value={edit.final3F}
+                                      onChange={(e) => onResultChange(member.userId, 'final3F', e.target.value)}
+                                      style={inputStyle}
+                                    />
+                                  </td>
+                                </>
                               )}
-                            </div>
-                            {details.penaltyType === 'POS' && details.effectivePosition !== null && (
-                              <div style={{ fontSize: '10px', color: 'var(--fgColor-danger, #d1242f)', fontWeight: 600, textAlign: 'center', marginTop: '2px' }} title={`Position demoted from ${details.physicalPosition} to ${details.effectivePosition}`}>
-                                Demoted: Pos {details.effectivePosition}
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            {scoringType === 1 ? (
-                              <div style={{ fontWeight: 600, color: 'var(--fgColor-accent, #0969da)', fontSize: '13px', textAlign: 'center' }}>
-                                {details.awardedPoints} pts
-                                {details.hasPenalty && details.basePoints > 0 && details.basePoints !== details.awardedPoints && (
-                                  <span style={{ fontSize: '10px', color: 'var(--fgColor-muted, #636c76)', display: 'block', fontWeight: 400 }}>
-                                    ({details.basePoints} orig)
-                                  </span>
-                                )}
-                                {!details.hasPenalty && (
-                                  <span style={{ fontSize: '9px', color: 'var(--fgColor-muted, #636c76)', display: 'block', fontWeight: 400 }}>
-                                    (Auto)
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <input
-                                type="number"
-                                placeholder="0"
-                                disabled={isDeleted || isRaceNotStarted}
-                                value={edit.points}
-                                onChange={(e) => onResultChange(member.userId, 'points', e.target.value)}
-                                className="standings-input-no-spinner"
-                                style={inputStyle}
-                              />
-                            )}
-                          </td>
-                          <td>
-                            <input
-                              type="text"
-                              placeholder="1:32.1"
-                              disabled={isDeleted || isRaceNotStarted}
-                              value={edit.finishTime}
-                              onChange={(e) => onResultChange(member.userId, 'finishTime', e.target.value)}
-                              style={inputStyle}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="text"
-                              placeholder="nose"
-                              disabled={isDeleted || isRaceNotStarted}
-                              value={edit.margin}
-                              onChange={(e) => onResultChange(member.userId, 'margin', e.target.value)}
-                              style={inputStyle}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="text"
-                              placeholder="3-2-1"
-                              disabled={isDeleted || isRaceNotStarted}
-                              value={edit.passingOrder}
-                              onChange={(e) => onResultChange(member.userId, 'passingOrder', e.target.value)}
-                              style={inputStyle}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="text"
-                              placeholder="34.5"
-                              disabled={isDeleted || isRaceNotStarted}
-                              value={edit.final3F}
-                              onChange={(e) => onResultChange(member.userId, 'final3F', e.target.value)}
-                              style={inputStyle}
-                            />
-                          </td>
+                            </>
+                          )}
                           <td>
                             <button
                               type="button"
@@ -1514,7 +1619,7 @@ function StandingsTable({
         </h4>
         <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: 'var(--fgColor-muted, #636c76)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <li><strong>Drag &amp; Quick-Assign</strong> — Drag rows by <code>⋮⋮</code>, use <code>↑</code>/<code>↓</code>, or click <code>+#{nextAvailableNumber}</code> to assign {isRaceNotStarted ? 'Draws' : 'Positions'} without typing. Rows auto-sort on blur/Enter and before saving.</li>
-          <li><strong>Conduct Penalties</strong> — Click a participant or &quot;Issue Penalty&quot; to assign DSQ, DNF, DNS, Position Reduction (POS-x), or Points Reduction (PTS-x).</li>
+          <li><strong>Conduct Penalties</strong> — Use &quot;Issue Penalty&quot; to assign DSQ, DNF, DNS, Position Reduction (POS-x), or Points Reduction (PTS-x).</li>
           <li><strong>Smart Save Standings</strong> — Payloads are sorted in-client and only modified or deleted entries are sent in batch on save.</li>
         </ul>
       </div>
@@ -1539,13 +1644,33 @@ function PenaltyDialogue({
 }: PenaltyDialogueProps) {
   const initialPenalty = parsePenaltyStatus(currentStatus)
   const [selectedType, setSelectedType] = useState<PenaltyType>(initialPenalty.type)
-  const [amount, setAmount] = useState<number>(initialPenalty.amount ?? 3)
+  const [amountText, setAmountText] = useState<string>(String(initialPenalty.amount ?? 3))
 
-  const previewTag = formatPenaltyStatus(selectedType, amount)
+  const clampAmount = (raw: string): number => {
+    const parsed = parseInt(raw, 10)
+    if (Number.isNaN(parsed)) return 1
+    return Math.min(50, Math.max(1, parsed))
+  }
+
+  const resolvedAmount = clampAmount(amountText)
+  const previewTag = formatPenaltyStatus(selectedType, resolvedAmount)
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    onApply(previewTag)
+    const finalAmount = clampAmount(amountText)
+    setAmountText(String(finalAmount))
+    onApply(formatPenaltyStatus(selectedType, finalAmount))
   }
 
   if (variant === 'pixel') {
@@ -1600,8 +1725,9 @@ function PenaltyDialogue({
                 type="number"
                 min={1}
                 max={50}
-                value={amount}
-                onChange={(e) => setAmount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                value={amountText}
+                onChange={(e) => setAmountText(e.target.value)}
+                onBlur={() => setAmountText(String(clampAmount(amountText)))}
                 className="w-full px-3 py-1.5 bg-retro-surface border border-retro-border rounded font-sans text-xs text-retro-text focus:outline-none focus:border-retro-primary"
               />
             </div>
@@ -1660,6 +1786,7 @@ function PenaltyDialogue({
           </div>
           <button
             type="button"
+            aria-label="Close"
             onClick={onClose}
             style={{ border: 'none', background: 'transparent', fontSize: '18px', cursor: 'pointer', color: 'var(--fgColor-muted, #636c76)', padding: '0 4px' }}
           >
@@ -1721,8 +1848,9 @@ function PenaltyDialogue({
                   type="number"
                   min={1}
                   max={50}
-                  value={amount}
-                  onChange={(e) => setAmount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                  value={amountText}
+                  onChange={(e) => setAmountText(e.target.value)}
+                  onBlur={() => setAmountText(String(clampAmount(amountText)))}
                   style={{ width: '100%', padding: '5px 10px', fontSize: '13px', borderRadius: '6px', border: '1px solid var(--borderColor-default, #d0d7de)' }}
                 />
               </div>

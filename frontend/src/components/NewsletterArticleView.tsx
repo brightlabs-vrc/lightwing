@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { PixelBadge, PixelCard, PixelStack } from '@pxlkit/ui-kit'
 import { MarkdownView } from './MarkdownView'
@@ -78,17 +78,26 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
     editedByName && editedByUserId && authorId && editedByUserId !== authorId,
   )
 
+  const [thumbFailed, setThumbFailed] = useState(false)
+  const [logoFailed, setLogoFailed] = useState(false)
+
+  useEffect(() => {
+    setThumbFailed(false)
+  }, [cleanThumb])
+
+  useEffect(() => {
+    setLogoFailed(false)
+  }, [organizationLogo])
+
   return (
     <PixelCard className="bg-retro-surface border-2 border-retro-border-strong overflow-hidden">
-      {cleanThumb && (
+      {cleanThumb && !thumbFailed && (
         <div className="-mx-4 -mt-4 mb-5 border-b-2 border-retro-border-strong bg-retro-bg">
           <img
             src={cleanThumb}
             alt={title || 'Newsletter thumbnail'}
             className="w-full max-h-80 object-cover"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none'
-            }}
+            onError={() => setThumbFailed(true)}
           />
         </div>
       )}
@@ -97,10 +106,11 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
         {/* Org/Team + Status + Date Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            {organizationLogo ? (
+            {organizationLogo && !logoFailed ? (
               <img
                 src={organizationLogo}
                 alt={organizationName}
+                onError={() => setLogoFailed(true)}
                 className="w-7 h-7 rounded border border-retro-border object-cover bg-retro-bg shrink-0"
               />
             ) : (
@@ -114,8 +124,8 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
               </span>
             ) : (
               <Link
-                to="/$user"
-                params={{ user: organizationSlug || organizationId }}
+                to="/t/$team"
+                params={{ team: organizationSlug || organizationId }}
                 className="font-pixel text-xs text-retro-cyan hover:text-retro-primary font-bold truncate"
               >
                 {organizationName}
@@ -210,7 +220,11 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
         <div className="pt-1">
           <MarkdownView
             content={content}
-            fallbackText="Start writing Markdown in the editor to see your newsletter preview here."
+            fallbackText={
+              isPreview
+                ? 'Start writing Markdown in the editor to see your newsletter preview here.'
+                : 'No content available for this newsletter.'
+            }
           />
         </div>
       </PixelStack>

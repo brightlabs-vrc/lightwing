@@ -111,11 +111,15 @@ export async function deleteRacecourse(id: string): Promise<void> {
 
 export async function listAdminTimeTrialQueue(params?: {
   status?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'
+  racecourseId?: string
+  search?: string
   limit?: number
   offset?: number
 }): Promise<timetrials.ListAdminQueueResponse> {
   return appClient.timetrials.ListAdminQueue({
     Status: params?.status ?? 'PENDING',
+    RacecourseID: params?.racecourseId ?? '',
+    Search: params?.search ?? '',
     Limit: params?.limit ?? 50,
     Offset: params?.offset ?? 0,
   })

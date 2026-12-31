@@ -45,6 +45,20 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ user }) => {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [loadingRecords, setLoadingRecords] = useState(true)
+  const [failedTeamLogos, setFailedTeamLogos] = useState<Record<string, boolean>>({})
+
+  const isStaffRole = (role?: string | null) => {
+    const normalized = (role || '').trim().toUpperCase()
+    return (
+      normalized === 'OWNER' ||
+      normalized === 'ADMIN' ||
+      normalized === 'EVENT_ADMIN' ||
+      normalized === 'ADMINISTRATOR' ||
+      normalized === 'ORGANIZATION_ADMINISTRATOR' ||
+      normalized === 'ORG_ADMIN'
+    )
+  }
+  const adminTeam = user.teams?.find((t) => isStaffRole(t.role)) ?? null
 
   useEffect(() => {
     let active = true
@@ -143,11 +157,11 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ user }) => {
 
           {isSelf && (
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-3 sm:pt-0 border-t sm:border-t-0 border-retro-border w-full sm:w-auto shrink-0">
-              {(session?.user.siteRole === 'SITE_ADMIN' || (user.teams && user.teams.length > 0)) && (
+              {adminTeam && (
                 <PixelButton asChild variant="soft" tone="purple" size="sm" className="flex-1 sm:flex-initial justify-center">
                   <Link
                     to="/teams/manage/$id"
-                    params={{ id: user.teams && user.teams.length > 0 ? user.teams[0].organizationId : 'org_mock_urs' }}
+                    params={{ id: adminTeam.organizationId }}
                   >
                     ORG ADMIN
                   </Link>
@@ -393,10 +407,31 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ user }) => {
                   pageSize={pageSize}
                   total={recordsTotal}
                   onPageChange={setPage}
-                  onPageSizeChange={setPageSize}
+                  onPageSizeChange={(nextSize) => {
+                    setPageSize(nextSize)
+                    setPage(1)
+                  }}
                   variant="pixel"
                 />
               </>
+            ) : selectedYear !== 0 ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="font-sans text-xs text-retro-muted">
+                  No career race records registered for the {selectedYear} season yet.
+                </p>
+                <PixelButton
+                  type="button"
+                  variant="outline"
+                  tone="cyan"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedYear(0)
+                    setPage(1)
+                  }}
+                >
+                  View All-Time
+                </PixelButton>
+              </div>
             ) : (
               <p className="font-sans text-xs text-retro-muted">
                 No career race records registered yet.
@@ -420,10 +455,16 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ user }) => {
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        {t.logo ? (
+                        {t.logo && !failedTeamLogos[t.organizationId] ? (
                           <img
                             src={t.logo}
                             alt={t.name}
+                            onError={() => {
+                              setFailedTeamLogos((prev) => ({
+                                ...prev,
+                                [t.organizationId]: true,
+                              }))
+                            }}
                             className="w-10 h-10 rounded border border-retro-border bg-retro-bg object-cover shadow-sm shrink-0"
                           />
                         ) : (

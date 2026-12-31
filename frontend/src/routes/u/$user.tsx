@@ -1,4 +1,3 @@
-import React, { useEffect, useState } from 'react'
 import { createFileRoute, Link, useParams } from '@tanstack/react-router'
 import {
   PixelContainer,
@@ -6,7 +5,6 @@ import {
   PixelButton,
 } from '@pxlkit/ui-kit'
 import { getPublicUserProfile } from '../../lib/public-api'
-import type { auth } from '../../lib/client'
 import { buildSeoMeta } from '../../lib/seo'
 import { UserProfileView } from '../../components/UserProfileView'
 import { PixelSkeletonProfile } from '../../components/LoadingSkeleton'
@@ -54,69 +52,15 @@ export function UserProfilePage() {
   const { user: userOrSlug } = useParams({ from: '/u/$user' })
   const loaderData = Route.useLoaderData()
 
-  const [loading, setLoading] = useState(!loaderData?.userProfile)
-  const [userProfile, setUserProfile] = useState<auth.UserProfile | null>(
-    loaderData?.userProfile ?? null
-  )
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (
-      loaderData?.userProfile &&
-      (loaderData.userProfile.slug === userOrSlug ||
-        loaderData.userProfile.id === userOrSlug)
-    ) {
-      setUserProfile(loaderData.userProfile)
-      setError(null)
-      setLoading(false)
-      return
-    }
-
-    let active = true
-
-    async function loadUser() {
-      if (!userOrSlug) return
-      setLoading(true)
-      setError(null)
-      try {
-        const u = await getPublicUserProfile(userOrSlug)
-        if (active) {
-          setUserProfile(u)
-        }
-      } catch {
-        if (active) {
-          setError(`No user profile found for "@${userOrSlug}".`)
-        }
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
-      }
-    }
-
-    void loadUser()
-    return () => {
-      active = false
-    }
-  }, [userOrSlug, loaderData])
-
-  if (loading) {
-    return (
-      <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto">
-        <PixelSkeletonProfile />
-      </PixelContainer>
-    )
-  }
-
-  if (userProfile) {
-    return <UserProfileView user={userProfile} />
+  if (loaderData?.userProfile) {
+    return <UserProfileView user={loaderData.userProfile} />
   }
 
   return (
     <PixelContainer maxWidth="md" padding="md">
       <PixelEmptyState
         title="User Not Found"
-        description={error || 'The requested user profile does not exist.'}
+        description={`No user profile found for "@${userOrSlug}".`}
         action={
           <PixelButton asChild variant="solid" tone="purple" size="sm">
             <Link to="/leaderboard">GO TO LEADERBOARD</Link>

@@ -71,6 +71,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   const [insertUrl, setInsertUrl] = useState('')
   const [insertLabel, setInsertLabel] = useState('')
 
+  const isPreviewOnly = mode === 'preview'
+
   const getView = useCallback((): EditorView | null => {
     return editorRef.current?.view ?? null
   }, [])
@@ -235,7 +237,14 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   )
 
   const toolbarBtnClass =
-    'p-1.5 rounded text-retro-muted hover:text-retro-text hover:bg-retro-bg border border-transparent hover:border-retro-border transition-colors cursor-pointer'
+    'p-1.5 rounded text-retro-muted hover:text-retro-text hover:bg-retro-bg border border-transparent hover:border-retro-border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:border-transparent disabled:hover:text-retro-muted'
+
+  const handleModeChange = (nextMode: MarkdownEditorMode) => {
+    setMode(nextMode)
+    if (nextMode === 'preview') {
+      setInsertPopover(null)
+    }
+  }
 
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
@@ -251,6 +260,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           <div className="flex flex-wrap items-center gap-0.5">
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Heading 1"
               aria-label="Heading 1"
               className={toolbarBtnClass}
@@ -260,6 +270,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Heading 2"
               aria-label="Heading 2"
               className={toolbarBtnClass}
@@ -269,6 +280,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Heading 3"
               aria-label="Heading 3"
               className={toolbarBtnClass}
@@ -281,6 +293,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Bold (Ctrl/Cmd+B)"
               aria-label="Bold"
               className={toolbarBtnClass}
@@ -290,6 +303,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Italic (Ctrl/Cmd+I)"
               aria-label="Italic"
               className={toolbarBtnClass}
@@ -299,6 +313,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Strikethrough"
               aria-label="Strikethrough"
               className={toolbarBtnClass}
@@ -308,6 +323,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Inline Code"
               aria-label="Inline Code"
               className={toolbarBtnClass}
@@ -320,6 +336,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Bullet List"
               aria-label="Bullet List"
               className={toolbarBtnClass}
@@ -329,6 +346,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Numbered List"
               aria-label="Numbered List"
               className={toolbarBtnClass}
@@ -338,6 +356,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Task List"
               aria-label="Task List"
               className={toolbarBtnClass}
@@ -350,6 +369,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Blockquote"
               aria-label="Blockquote"
               className={toolbarBtnClass}
@@ -359,6 +379,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Code Block"
               aria-label="Code Block"
               className={toolbarBtnClass}
@@ -368,6 +389,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Insert Table"
               aria-label="Insert Table"
               className={toolbarBtnClass}
@@ -379,6 +401,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Horizontal Rule"
               aria-label="Horizontal Rule"
               className={toolbarBtnClass}
@@ -391,6 +414,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Insert Link (Ctrl/Cmd+K)"
               aria-label="Insert Link"
               className={`${toolbarBtnClass} ${insertPopover === 'link' ? 'bg-retro-bg text-retro-primary border-retro-primary' : ''}`}
@@ -400,6 +424,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
+              disabled={isPreviewOnly}
               title="Insert Image"
               aria-label="Insert Image"
               className={`${toolbarBtnClass} ${insertPopover === 'image' ? 'bg-retro-bg text-retro-primary border-retro-primary' : ''}`}
@@ -413,7 +438,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           <div className="flex items-center rounded border border-retro-border bg-retro-bg p-0.5 gap-0.5">
             <button
               type="button"
-              onClick={() => setMode('write')}
+              onClick={() => handleModeChange('write')}
               className={`flex items-center gap-1 px-2 py-1 rounded font-pixel text-[10px] transition-colors cursor-pointer ${
                 mode === 'write'
                   ? 'bg-retro-primary text-white'
@@ -425,7 +450,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setMode('split')}
+              onClick={() => handleModeChange('split')}
               className={`flex items-center gap-1 px-2 py-1 rounded font-pixel text-[10px] transition-colors cursor-pointer ${
                 mode === 'split'
                   ? 'bg-retro-primary text-white'
@@ -437,7 +462,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setMode('preview')}
+              onClick={() => handleModeChange('preview')}
               className={`flex items-center gap-1 px-2 py-1 rounded font-pixel text-[10px] transition-colors cursor-pointer ${
                 mode === 'preview'
                   ? 'bg-retro-primary text-white'
@@ -451,7 +476,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         </div>
 
         {/* Inline Link / Image Insertion Bar */}
-        {insertPopover && (
+        {insertPopover && !isPreviewOnly && (
           <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-retro-bg/90 border-b border-retro-border">
             <span className="font-pixel text-[10px] text-retro-cyan uppercase">
               {insertPopover === 'image' ? 'INSERT IMAGE' : 'INSERT LINK'}
@@ -460,6 +485,14 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               type="text"
               value={insertLabel}
               onChange={(e) => setInsertLabel(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  confirmInsertMedia()
+                } else if (e.key === 'Escape') {
+                  setInsertPopover(null)
+                }
+              }}
               placeholder={insertPopover === 'image' ? 'Alt text (optional)' : 'Link label'}
               className="px-2 py-1 text-xs rounded bg-retro-surface border border-retro-border text-retro-text font-sans w-40 focus:outline-none focus:border-retro-primary"
             />
@@ -504,7 +537,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           }`}
         >
           {(mode === 'write' || mode === 'split') && (
-            <div className="min-w-0 bg-retro-bg">
+            <div
+              className={`min-w-0 bg-retro-bg ${
+                mode === 'split' ? 'max-h-[560px] overflow-y-auto' : ''
+              }`}
+            >
               <CodeMirror
                 ref={editorRef}
                 value={value}
@@ -525,8 +562,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
           {(mode === 'preview' || mode === 'split') && (
             <div
-              className="min-w-0 bg-retro-bg/40 p-4 overflow-y-auto"
-              style={{ minHeight, maxHeight: mode === 'split' ? '560px' : undefined }}
+              className={`min-w-0 bg-retro-bg/40 p-4 overflow-y-auto ${
+                mode === 'split' ? 'max-h-[560px]' : ''
+              }`}
+              style={{ minHeight }}
             >
               {renderPreview ? (
                 renderPreview(value)

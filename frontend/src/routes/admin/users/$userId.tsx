@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Button, Flash, FormControl, Label, Select, Textarea, TextInput } from '@primer/react'
+import { Avatar, Button, Dialog, Flash, FormControl, Label, Select, Textarea, TextInput } from '@primer/react'
 import { ArrowLeftIcon, PencilIcon, PlusIcon, ShieldCheckIcon, TrashIcon } from '@primer/octicons-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { requireAdminPanel } from '../../../lib/auth-guard'
@@ -42,6 +42,7 @@ function AdminUserDetailPage() {
   const [profile, setProfile] = useState<auth.UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [updatingRole, setUpdatingRole] = useState(false)
+  const [pendingRoleChange, setPendingRoleChange] = useState<SiteRole | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -64,6 +65,16 @@ function AdminUserDetailPage() {
     const token = session?.session.token
     return token ? `Bearer ${token}` : null
   }, [session?.session.token])
+
+  const orgIdSet = useMemo(() => new Set(orgs.map((o) => o.id)), [orgs])
+  const gradedOrgIdSet = useMemo(
+    () => new Set(orgClasses.map((oc) => oc.organizationId)),
+    [orgClasses],
+  )
+  const availableOrgsToGrade = useMemo(
+    () => orgs.filter((o) => !gradedOrgIdSet.has(o.id)),
+    [orgs, gradedOrgIdSet],
+  )
 
   async function loadOrgClasses() {
     try {
@@ -115,8 +126,8 @@ function AdminUserDetailPage() {
     setIsEditing(false)
   }
 
-  async function handleSaveOrgClass(organizationId: string, tier: ClassTier | null) {
-    if (!profile || !authHeader || !organizationId) return
+  async function handleSaveOrgClass(organizationId: string, tier: ClassTier | null): Promise<boolean> {
+    if (!profile || !authHeader || !organizationId) return false
     setSavingOrgGrade(true)
     setError(null)
     setSuccess(null)
@@ -124,8 +135,10 @@ function AdminUserDetailPage() {
       await updateAdminUserClass(profile.id, organizationId, tier, authHeader)
       await loadOrgClasses()
       setSuccess(tier ? 'Updated organization class grade.' : 'Cleared organization class grade.')
+      return true
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to update organization class grade.')
+      return false
     } finally {
       setSavingOrgGrade(false)
     }
@@ -195,9 +208,11 @@ function AdminUserDetailPage() {
     try {
       const updated = await updateAdminUserSiteRole(profile.id, siteRole, authHeader)
       setProfile(updated)
+      setPendingRoleChange(null)
       setSuccess(`Updated site role for ${profile.name} to ${siteRole}.`)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to adjust site role')
+      setPendingRoleChange(null)
     } finally {
       setUpdatingRole(false)
     }
@@ -448,9 +463,14 @@ function AdminUserDetailPage() {
                   size="small"
                   value={newGradeOrgId}
                   onChange={(e) => setNewGradeOrgId(e.target.value)}
+                  disabled={availableOrgsToGrade.length === 0}
                 >
-                  <Select.Option value="">Select organization...</Select.Option>
-                  {orgs.map((o) => (
+                  <Select.Option value="">
+                    {availableOrgsToGrade.length === 0
+                      ? 'All organizations already graded'
+                      : 'Select organization...'}
+                  </Select.Option>
+                  {availableOrgsToGrade.map((o) => (
                     <Select.Option key={o.id} value={o.id}>
                       {o.name} (@{o.slug})
                     </Select.Option>
@@ -460,6 +480,7 @@ function AdminUserDetailPage() {
                   size="small"
                   value={newGradeTier}
                   onChange={(e) => setNewGradeTier(e.target.value as ClassTier)}
+                  disabled={availableOrgsToGrade.length === 0}
                 >
                   <Select.Option value="G3">G3</Select.Option>
                   <Select.Option value="G2">G2</Select.Option>
@@ -470,10 +491,12 @@ function AdminUserDetailPage() {
                   variant="primary"
                   leadingVisual={PlusIcon}
                   disabled={!newGradeOrgId || savingOrgGrade}
-                  onClick={() => {
+                  onClick={async () => {
                     if (!newGradeOrgId) return
-                    void handleSaveOrgClass(newGradeOrgId, newGradeTier)
-                    setNewGradeOrgId('')
+                    const ok = await handleSaveOrgClass(newGradeOrgId, newGradeTier)
+                    if (ok) {
+                      setNewGradeOrgId('')
+                    }
                   }}
                 >
                   Assign Grade
@@ -490,22 +513,47 @@ function AdminUserDetailPage() {
             <div style={{ padding: '16px' }}>
               {profile.teams && profile.teams.length > 0 ? (
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  {profile.teams.map((t) => (
-                    <div
-                      key={t.organizationId}
-                      style={{
-                        padding: '8px 12px',
-                        borderRadius: '6px',
-                        border: '1px solid var(--borderColor-default, #d0d7de)',
-                        backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
-                      }}
-                    >
-                      <div style={{ fontWeight: 600, fontSize: '13px' }}>{t.name}</div>
-                      <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
-                        Role: <strong>{t.role}</strong>
-                      </div>
-                    </div>
-                  ))}
+                  {profile.teams.map((t) => {
+                    const isOrg = orgIdSet.has(t.organizationId)
+                    const cardStyle: React.CSSProperties = {
+                      padding: '8px 12px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--borderColor-default, #d0d7de)',
+                      backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
+                      textDecoration: 'none',
+                      color: 'inherit',
+                      display: 'block',
+                    }
+                    return isOrg ? (
+                      <Link
+                        key={t.organizationId}
+                        to="/admin/organizations/$orgId"
+                        params={{ orgId: t.organizationId }}
+                        style={cardStyle}
+                      >
+                        <div style={{ fontWeight: 600, fontSize: '13px', color: 'var(--fgColor-accent, #0969da)' }}>
+                          {t.name}
+                        </div>
+                        <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
+                          Organization · Role: <strong>{t.role}</strong>
+                        </div>
+                      </Link>
+                    ) : (
+                      <Link
+                        key={t.organizationId}
+                        to="/admin/teams/$teamId"
+                        params={{ teamId: t.organizationId }}
+                        style={cardStyle}
+                      >
+                        <div style={{ fontWeight: 600, fontSize: '13px', color: 'var(--fgColor-accent, #0969da)' }}>
+                          {t.name}
+                        </div>
+                        <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
+                          Team · Role: <strong>{t.role}</strong>
+                        </div>
+                      </Link>
+                    )
+                  })}
                 </div>
               ) : (
                 <p style={{ margin: 0, fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
@@ -528,14 +576,14 @@ function AdminUserDetailPage() {
                       type="button"
                       variant={profile.siteRole === 'SITE_ADMIN' ? 'primary' : 'default'}
                       disabled={updatingRole || profile.siteRole === 'SITE_ADMIN'}
-                      onClick={() => void adjustSiteRole('SITE_ADMIN')}
+                      onClick={() => setPendingRoleChange('SITE_ADMIN')}
                     >
                       Grant SITE_ADMIN
                     </Button>
                     <Button
                       type="button"
                       disabled={updatingRole || profile.siteRole === 'EVENT_ADMIN'}
-                      onClick={() => void adjustSiteRole('EVENT_ADMIN')}
+                      onClick={() => setPendingRoleChange('EVENT_ADMIN')}
                     >
                       Set EVENT_ADMIN
                     </Button>
@@ -543,7 +591,7 @@ function AdminUserDetailPage() {
                       type="button"
                       variant="danger"
                       disabled={updatingRole || profile.siteRole === 'USER'}
-                      onClick={() => void adjustSiteRole('USER')}
+                      onClick={() => setPendingRoleChange('USER')}
                     >
                       Revoke to USER
                     </Button>
@@ -578,6 +626,59 @@ function AdminUserDetailPage() {
           Profile was not found.
         </div>
       )}
+
+      {/* Confirm Global Site Role Change Dialog */}
+      {pendingRoleChange && profile && (
+        <Dialog
+          title={`Change Global Role to ${pendingRoleChange}?`}
+          onClose={() => {
+            if (!updatingRole) setPendingRoleChange(null)
+          }}
+          width="medium"
+          footerButtons={[
+            {
+              buttonType: 'default',
+              content: 'Cancel',
+              onClick: () => setPendingRoleChange(null),
+              disabled: updatingRole,
+            },
+            {
+              buttonType: pendingRoleChange === 'SITE_ADMIN' || pendingRoleChange === 'USER' ? 'danger' : 'primary',
+              content: updatingRole ? 'Updating...' : `Confirm ${pendingRoleChange}`,
+              onClick: () => void adjustSiteRole(pendingRoleChange),
+              disabled: updatingRole,
+            },
+          ]}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <Flash variant={pendingRoleChange === 'SITE_ADMIN' ? 'danger' : 'warning'} style={{ fontSize: '13px' }}>
+              {pendingRoleChange === 'SITE_ADMIN' ? (
+                <>
+                  <strong>Full Platform Access:</strong> Granting <strong>SITE_ADMIN</strong> gives{' '}
+                  <strong>{profile.vrchatUsername || profile.name}</strong> unrestricted control over
+                  all users, organizations, teams, site settings, and deletions.
+                </>
+              ) : pendingRoleChange === 'EVENT_ADMIN' ? (
+                <>
+                  Setting <strong>{profile.vrchatUsername || profile.name}</strong> to{' '}
+                  <strong>EVENT_ADMIN</strong> grants access to manage events, racecourses, and
+                  approvals in the Admin Console.
+                </>
+              ) : (
+                <>
+                  Revoking <strong>{profile.vrchatUsername || profile.name}</strong> to{' '}
+                  <strong>USER</strong> will immediately remove their Admin Console access.
+                </>
+              )}
+            </Flash>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
+              Current role: <strong>{profile.siteRole}</strong> → New role:{' '}
+              <strong>{pendingRoleChange}</strong>. Continue?
+            </p>
+          </div>
+        </Dialog>
+      )}
+
       <DiscordLinkWarningDialog
         open={discordWarningOpen}
         url={image.trim()}

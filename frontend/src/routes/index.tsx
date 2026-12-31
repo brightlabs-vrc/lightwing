@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   PixelBadge,
   PixelButton,
@@ -33,6 +33,24 @@ export const Route = createFileRoute('/')({
   }),
   component: HomePage,
 })
+
+function stripMarkdown(text?: string | null): string {
+  if (!text) return ''
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^[-*+]\s+/gm, '')
+    .replace(/^\d+\.\s+/gm, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 function getCurrentSeasonLabel(): string {
   const now = new Date()
@@ -102,12 +120,22 @@ export function HomePage() {
   const [newsPage, setNewsPage] = useState(1)
   const [lbSort, setLbSort] = useState<'rating' | 'points'>('rating')
 
-  const { data: eventsData, isLoading: loadingEvents } = useQuery({
+  const {
+    data: eventsData,
+    isLoading: loadingEvents,
+    isError: errorEvents,
+    refetch: refetchEvents,
+  } = useQuery({
     queryKey: ['home-public-events'],
     queryFn: () => listPublicEvents(100, 0),
   })
 
-  const { data: newslettersData, isLoading: loadingNewsletters } = useQuery({
+  const {
+    data: newslettersData,
+    isLoading: loadingNewsletters,
+    isError: errorNewsletters,
+    refetch: refetchNewsletters,
+  } = useQuery({
     queryKey: ['home-public-newsletters', newsPage],
     queryFn: () =>
       listPublicNewsletters({
@@ -116,9 +144,15 @@ export function HomePage() {
         Limit: NEWS_PAGE_SIZE,
         Offset: (newsPage - 1) * NEWS_PAGE_SIZE,
       }),
+    placeholderData: keepPreviousData,
   })
 
-  const { data: leaderboardData, isLoading: loadingLeaderboard } = useQuery({
+  const {
+    data: leaderboardData,
+    isLoading: loadingLeaderboard,
+    isError: errorLeaderboard,
+    refetch: refetchLeaderboard,
+  } = useQuery({
     queryKey: ['home-leaderboard', lbSort, currentYear],
     queryFn: () =>
       getLeaderboard({
@@ -127,6 +161,7 @@ export function HomePage() {
         Limit: 5,
         Offset: 0,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const visibleEvents = useMemo(
@@ -204,7 +239,11 @@ export function HomePage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Featured Event Hero Carousel */}
         <div
-          className="lg:col-span-7 xl:col-span-8 flex flex-col"
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="Featured events"
+          tabIndex={0}
+          className="lg:col-span-7 xl:col-span-8 flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-retro-primary rounded"
           onMouseEnter={() => setCarouselHovered(true)}
           onMouseLeave={() => setCarouselHovered(false)}
           onKeyDown={(e) => {
@@ -222,6 +261,24 @@ export function HomePage() {
             {loadingEvents ? (
               <div className="absolute inset-0 bg-retro-surface animate-pulse flex items-center justify-center">
                 <span className="font-pixel text-xs text-retro-muted">LOADING FEATURED EVENTS...</span>
+              </div>
+            ) : errorEvents ? (
+              <div className="relative z-10 p-6 sm:p-8 flex flex-col items-center justify-center h-full text-center gap-3 bg-retro-surface">
+                <PixelEmptyState
+                  title="Error Loading Featured Events"
+                  description="We could not load the current racing schedule right now."
+                  action={
+                    <PixelButton
+                      type="button"
+                      variant="solid"
+                      tone="purple"
+                      size="sm"
+                      onClick={() => void refetchEvents()}
+                    >
+                      RETRY
+                    </PixelButton>
+                  }
+                />
               </div>
             ) : activeSlide ? (
               <>
@@ -330,6 +387,25 @@ export function HomePage() {
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
+                            aria-label={carouselStopped ? 'Play featured events carousel' : 'Pause featured events carousel'}
+                            aria-pressed={carouselStopped}
+                            onClick={() => setCarouselStopped((prev) => !prev)}
+                            className="w-8 h-8 rounded bg-black/60 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                            title={carouselStopped ? 'Resume auto-advance' : 'Pause auto-advance'}
+                          >
+                            {carouselStopped ? (
+                              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                                <polygon points="2,1 11,6 2,11" />
+                              </svg>
+                            ) : (
+                              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                                <rect x="2" y="1" width="3" height="10" />
+                                <rect x="7" y="1" width="3" height="10" />
+                              </svg>
+                            )}
+                          </button>
+                          <button
+                            type="button"
                             aria-label="Previous featured event"
                             onClick={handlePrevSlide}
                             className="w-8 h-8 rounded bg-black/60 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
@@ -354,6 +430,11 @@ export function HomePage() {
                 <div className="relative z-10 p-5 sm:p-6 pt-12 grid">
                   {featured.map((slide, idx) => {
                     const isActive = idx === safeSlideIndex
+                    const slideShowsAuthorBadge = Boolean(
+                      slide.ownerLogo && (!slide.bannerUrl || failedBannerIds[slide.id]),
+                    )
+                    const showOwnerInEyebrow = Boolean(slide.ownerName && !slideShowsAuthorBadge)
+                    const cleanDesc = stripMarkdown(slide.description)
                     return (
                       <div
                         key={slide.id}
@@ -363,12 +444,11 @@ export function HomePage() {
                         }`}
                       >
                         <div className="min-w-0 max-w-xl">
-                          {slide.ownerName && (
+                          {(showOwnerInEyebrow || slide.scheduledAt) && (
                             <div className="font-pixel text-[11px] text-emerald-300 tracking-wider uppercase mb-1">
-                              {slide.ownerName}
-                              {slide.scheduledAt
-                                ? ` • ${formatLocalDateTime(slide.scheduledAt)}`
-                                : ''}
+                              {showOwnerInEyebrow ? slide.ownerName : ''}
+                              {showOwnerInEyebrow && slide.scheduledAt ? ' • ' : ''}
+                              {slide.scheduledAt ? formatLocalDateTime(slide.scheduledAt) : ''}
                             </div>
                           )}
                           {isActive ? (
@@ -380,9 +460,9 @@ export function HomePage() {
                               {slide.name}
                             </div>
                           )}
-                          {slide.description && (
+                          {cleanDesc && (
                             <p className="font-sans text-sm text-gray-200 mt-2 line-clamp-2 leading-relaxed">
-                              {slide.description}
+                              {cleanDesc}
                             </p>
                           )}
                         </div>
@@ -463,7 +543,9 @@ export function HomePage() {
                     </p>
                     <div className="flex items-center gap-3 flex-wrap mt-5">
                       <PixelButton asChild variant="solid" tone="green" size="md">
-                        <Link to="/events">CHECK PAST EVENTS</Link>
+                        <Link to="/events" search={{ tab: 'CONCLUDED' }}>
+                          CHECK PAST EVENTS
+                        </Link>
                       </PixelButton>
                     </div>
                   </div>
@@ -498,6 +580,19 @@ export function HomePage() {
 
                 {loadingEvents ? (
                   <PixelSkeletonInlineRows rows={3} />
+                ) : errorEvents ? (
+                  <div className="py-3 px-3 rounded bg-retro-bg/60 border border-retro-border text-xs font-sans text-retro-muted flex items-center justify-between gap-2">
+                    <span>Could not load events.</span>
+                    <PixelButton
+                      type="button"
+                      variant="ghost"
+                      tone="purple"
+                      size="sm"
+                      onClick={() => void refetchEvents()}
+                    >
+                      RETRY
+                    </PixelButton>
+                  </div>
                 ) : ongoingEvents.length === 0 ? (
                   <div className="py-2.5 px-3 rounded bg-retro-bg/60 border border-retro-border text-xs font-sans text-retro-muted">
                     No live events right now.
@@ -506,6 +601,7 @@ export function HomePage() {
                   <div className="divide-y divide-retro-border border-t border-retro-border">
                     {ongoingEvents.map((evt) => {
                       const classLabel = formatClassBadge(evt.classRestriction)
+                      const preview = stripMarkdown(evt.description) || evt.ownerName || 'Live competitive event'
                       return (
                         <Link
                           key={evt.id}
@@ -520,7 +616,7 @@ export function HomePage() {
                                 {evt.name}
                               </div>
                               <div className="font-sans text-xs text-retro-muted line-clamp-1">
-                                {evt.description || evt.ownerName || 'Live competitive event'}
+                                {preview}
                               </div>
                             </div>
                           </div>
@@ -552,12 +648,26 @@ export function HomePage() {
 
                 {loadingEvents ? (
                   <PixelSkeletonInlineRows rows={3} />
+                ) : errorEvents ? (
+                  <div className="py-3 px-3 rounded bg-retro-bg/60 border border-retro-border text-xs font-sans text-retro-muted flex items-center justify-between gap-2">
+                    <span>Could not load upcoming events.</span>
+                    <PixelButton
+                      type="button"
+                      variant="ghost"
+                      tone="purple"
+                      size="sm"
+                      onClick={() => void refetchEvents()}
+                    >
+                      RETRY
+                    </PixelButton>
+                  </div>
                 ) : upcomingEvents.length === 0 ? (
                   <div className="py-3 px-3 rounded bg-retro-bg/60 border border-retro-border text-xs font-sans text-retro-muted flex flex-col gap-2">
                     <span>No upcoming events scheduled yet.</span>
                     {ongoingEvents.length === 0 && (
                       <Link
                         to="/events"
+                        search={{ tab: 'CONCLUDED' }}
                         className="font-pixel text-[10px] text-retro-primary hover:underline"
                       >
                         BROWSE PAST EVENTS →
@@ -568,6 +678,9 @@ export function HomePage() {
                   <div className="divide-y divide-retro-border border-t border-retro-border">
                     {upcomingEvents.map((evt) => {
                       const classLabel = formatClassBadge(evt.classRestriction)
+                      const preview = evt.scheduledAt
+                        ? formatLocalDateTime(evt.scheduledAt)
+                        : stripMarkdown(evt.description) || evt.ownerName || 'Signups open soon'
                       return (
                         <Link
                           key={evt.id}
@@ -582,9 +695,7 @@ export function HomePage() {
                                 {evt.name}
                               </div>
                               <div className="font-sans text-xs text-retro-muted line-clamp-1">
-                                {evt.scheduledAt
-                                  ? formatLocalDateTime(evt.scheduledAt)
-                                  : evt.description || evt.ownerName || 'Signups open soon'}
+                                {preview}
                               </div>
                             </div>
                           </div>
@@ -630,6 +741,24 @@ export function HomePage() {
 
               {loadingNewsletters ? (
                 <PixelSkeletonInlineRows rows={5} />
+              ) : errorNewsletters ? (
+                <div className="py-6">
+                  <PixelEmptyState
+                    title="Error Loading Newsletters"
+                    description="Something went wrong while fetching community dispatches."
+                    action={
+                      <PixelButton
+                        type="button"
+                        variant="solid"
+                        tone="purple"
+                        size="sm"
+                        onClick={() => void refetchNewsletters()}
+                      >
+                        RETRY
+                      </PixelButton>
+                    }
+                  />
+                </div>
               ) : newsletters.length === 0 ? (
                 <div className="py-6">
                   <PixelEmptyState
@@ -750,6 +879,24 @@ export function HomePage() {
 
               {loadingLeaderboard ? (
                 <PixelSkeletonInlineRows rows={5} />
+              ) : errorLeaderboard ? (
+                <div className="py-6">
+                  <PixelEmptyState
+                    title="Error Loading Standings"
+                    description="Something went wrong while fetching the seasonal leaderboard."
+                    action={
+                      <PixelButton
+                        type="button"
+                        variant="solid"
+                        tone="gold"
+                        size="sm"
+                        onClick={() => void refetchLeaderboard()}
+                      >
+                        RETRY
+                      </PixelButton>
+                    }
+                  />
+                </div>
               ) : topRacers.length === 0 ? (
                 <div className="py-6">
                   <PixelEmptyState

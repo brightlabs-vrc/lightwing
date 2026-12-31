@@ -34,7 +34,7 @@ import { EventSummaryTab } from '../../../components/EventSummaryTab'
 import { EventMembersTab } from '../../../components/EventMembersTab'
 import { EventRacesTab } from '../../../components/EventRacesTab'
 import { DEFAULT_SCORING_TABLES } from '../../../lib/scoringDefaults'
-import { toLocalISOString } from '../../../lib/datetime'
+import { formatLocalDateTime, toLocalISOString } from '../../../lib/datetime'
 import type { ClassTier, EventStatus, EventTag } from '../../../types'
 
 export const Route = createFileRoute('/admin/events/$eventId')({
@@ -43,6 +43,10 @@ export const Route = createFileRoute('/admin/events/$eventId')({
   },
   component: AdminEventDetailPage,
 })
+
+function normalizeTrackType(value: string | undefined): 'Turf' | 'Dirt' {
+  return (value || '').toLowerCase() === 'dirt' ? 'Dirt' : 'Turf'
+}
 
 function AdminEventDetailPage() {
   const { eventId } = Route.useParams()
@@ -110,13 +114,23 @@ function AdminEventDetailPage() {
   const [showEditEventModal, setShowEditEventModal] = useState(false)
   const [showEditRaceModal, setShowEditRaceModal] = useState(false)
 
+  const [savingEvent, setSavingEvent] = useState(false)
+  const [savingRace, setSavingRace] = useState(false)
+  const [creatingRace, setCreatingRace] = useState(false)
+  const [eventEditError, setEventEditError] = useState<string | null>(null)
+  const [createRaceError, setCreateRaceError] = useState<string | null>(null)
+
+  const [deleteConfirmMode, setDeleteConfirmMode] = useState<'soft' | 'permanent' | null>(null)
+  const [deletingEvent, setDeletingEvent] = useState(false)
+  const [pendingStatusTransition, setPendingStatusTransition] = useState<EventStatus | null>(null)
+
   const hasStartedOrConcludedRaces = races.some((r) => r.startsAt !== null || r.endsAt !== null)
 
   // Race Edit Form States
   const [raceEditName, setRaceEditName] = useState('')
   const [raceEditLocation, setRaceEditLocation] = useState('')
   const [raceEditDistance, setRaceEditDistance] = useState(1200)
-  const [raceEditTrackType, setRaceEditTrackType] = useState('Turf')
+  const [raceEditTrackType, setRaceEditTrackType] = useState<'Turf' | 'Dirt'>('Turf')
   const [raceEditClassRestriction, setRaceEditClassRestriction] = useState<ClassTier | null>(null)
   const [raceEditGrade, setRaceEditGrade] = useState<string | null>(null)
   const [raceEditParticipantLimit, setRaceEditParticipantLimit] = useState<string>('')
@@ -143,7 +157,7 @@ function AdminEventDetailPage() {
       setRaceEditName(selectedRace.name)
       setRaceEditLocation(selectedRace.location)
       setRaceEditDistance(selectedRace.distanceMeters)
-      setRaceEditTrackType(selectedRace.trackType)
+      setRaceEditTrackType(normalizeTrackType(selectedRace.trackType))
       setRaceEditClassRestriction(selectedRace.classRestriction as ClassTier | null)
       setRaceEditGrade(selectedRace.grade)
       setRaceEditParticipantLimit(selectedRace.participantLimit !== null ? String(selectedRace.participantLimit) : '')
@@ -175,75 +189,85 @@ function AdminEventDetailPage() {
       } else {
         setEditCustomScoringTables(DEFAULT_SCORING_TABLES)
       }
+      setEventEditError(null)
     }
   }, [showEditEventModal, selectedEvent])
 
   const performSaveEventDetails = async () => {
+    setEventEditError(null)
     const limitNum = editParticipantLimit.trim() ? Number(editParticipantLimit) : null
     const maxConcurrentNum = editMaxConcurrentRaceParticipations.trim() ? Number(editMaxConcurrentRaceParticipations) : null
     const maxPrimaryNum = editMaxPrimaryRosterSize.trim() ? Number(editMaxPrimaryRosterSize) : null
     const maxBackupNum = editMaxBackupRosterSize.trim() ? Number(editMaxBackupRosterSize) : null
 
     if ((!editGranularParticipation || selectedEvent?.isTeamEvent) && limitNum !== null && (isNaN(limitNum) || !Number.isSafeInteger(limitNum) || limitNum <= 0)) {
-      window.alert(selectedEvent?.isTeamEvent ? 'Team limit must be a positive whole number.' : 'Participant limit must be a positive whole number.')
+      setEventEditError(selectedEvent?.isTeamEvent ? 'Team limit must be a positive whole number.' : 'Participant limit must be a positive whole number.')
       return
     }
     if (editGranularParticipation && maxConcurrentNum !== null && (isNaN(maxConcurrentNum) || !Number.isSafeInteger(maxConcurrentNum) || maxConcurrentNum <= 0)) {
-      window.alert('Max races per participant must be a positive whole number.')
+      setEventEditError('Max races per participant must be a positive whole number.')
       return
     }
     if (selectedEvent?.isTeamEvent && maxPrimaryNum !== null && (isNaN(maxPrimaryNum) || !Number.isSafeInteger(maxPrimaryNum) || maxPrimaryNum <= 0)) {
-      window.alert('Max primary roster size must be a positive whole number.')
+      setEventEditError('Max primary roster size must be a positive whole number.')
       return
     }
     if (selectedEvent?.isTeamEvent && maxBackupNum !== null && (isNaN(maxBackupNum) || !Number.isSafeInteger(maxBackupNum) || maxBackupNum < 0)) {
-      window.alert('Max backup roster size must be 0 or a positive whole number.')
+      setEventEditError('Max backup roster size must be 0 or a positive whole number.')
       return
     }
 
-    await handleUpdateEventDetails({
-      name: editName,
-      description: editDescription || null,
-      classRestriction: editClassRestriction || null,
-      scheduledAt: editScheduledAt ? new Date(editScheduledAt).toISOString() : null,
-      participantLimit: !editGranularParticipation || selectedEvent?.isTeamEvent ? limitNum : null,
-      maxConcurrentRaceParticipations: editGranularParticipation ? maxConcurrentNum : null,
-      maxPrimaryRosterSize: selectedEvent?.isTeamEvent ? maxPrimaryNum : null,
-      maxBackupRosterSize: selectedEvent?.isTeamEvent ? maxBackupNum : null,
-      scoringRulesMode: editScoringRulesMode,
-      customScoringTables:
-        editScoringRulesMode === 'CUSTOM'
-          ? editCustomScoringTables
-          : (editCustomScoringTables as any)?.autoDeferEnabled === false
-            ? { ...DEFAULT_SCORING_TABLES, autoDeferEnabled: false }
-            : null,
-    })
-    if (selectedEvent && editSignupsLocked !== selectedEvent.signupsLocked) {
-      await handleSetSignupsLocked(editSignupsLocked)
+    setSavingEvent(true)
+    try {
+      await handleUpdateEventDetails({
+        name: editName,
+        description: editDescription || null,
+        classRestriction: editClassRestriction || null,
+        scheduledAt: editScheduledAt ? new Date(editScheduledAt).toISOString() : null,
+        participantLimit: !editGranularParticipation || selectedEvent?.isTeamEvent ? limitNum : null,
+        maxConcurrentRaceParticipations: editGranularParticipation ? maxConcurrentNum : null,
+        maxPrimaryRosterSize: selectedEvent?.isTeamEvent ? maxPrimaryNum : null,
+        maxBackupRosterSize: selectedEvent?.isTeamEvent ? maxBackupNum : null,
+        scoringRulesMode: editScoringRulesMode,
+        customScoringTables:
+          editScoringRulesMode === 'CUSTOM'
+            ? editCustomScoringTables
+            : (editCustomScoringTables as any)?.autoDeferEnabled === false
+              ? { ...DEFAULT_SCORING_TABLES, autoDeferEnabled: false }
+              : null,
+      })
+      if (selectedEvent && editSignupsLocked !== selectedEvent.signupsLocked) {
+        await handleSetSignupsLocked(editSignupsLocked)
+      }
+      setShowEditEventModal(false)
+    } catch (cause) {
+      setEventEditError(cause instanceof Error ? cause.message : 'Failed to update event details.')
+    } finally {
+      setSavingEvent(false)
     }
-    setShowEditEventModal(false)
   }
 
   const onEditEventSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setEventEditError(null)
 
     if (selectedEvent && selectedEvent.scoringType === 1 && editScoringRulesMode === 'CUSTOM') {
       const grades = ['OP', 'GIII', 'GII', 'GI']
       for (const grade of grades) {
         const table = editCustomScoringTables[grade]
         if (!table) {
-          window.alert(`Custom table for grade ${grade} is missing.`)
+          setEventEditError(`Custom table for grade ${grade} is missing.`)
           return
         }
         for (let pos = 1; pos <= 10; pos++) {
           const val = table[pos]
           if (val === undefined || val === null || String(val).trim() === '') {
-            window.alert(`Custom table for grade ${grade} is missing value for position #${pos}.`)
+            setEventEditError(`Custom table for grade ${grade} is missing value for position #${pos}.`)
             return
           }
           const num = Number(val)
           if (!Number.isInteger(num) || num < 0) {
-            window.alert(`Custom table for grade ${grade}, position #${pos} must be a valid non-negative integer.`)
+            setEventEditError(`Custom table for grade ${grade}, position #${pos} must be a valid non-negative integer.`)
             return
           }
         }
@@ -269,6 +293,7 @@ function AdminEventDetailPage() {
 
   const performSaveRaceDetails = async () => {
     if (!selectedRace) return
+    setRaceEditError(null)
     const limitNum = raceEditParticipantLimit.trim() ? Number(raceEditParticipantLimit) : null
     if (limitNum !== null && (isNaN(limitNum) || !Number.isSafeInteger(limitNum) || limitNum <= 0)) {
       setRaceEditError('Race participant limit must be a positive whole number.')
@@ -280,17 +305,24 @@ function AdminEventDetailPage() {
       return
     }
 
-    await handleUpdateRace(selectedRace.id, {
-      name: raceEditName.trim(),
-      location: raceEditLocation.trim(),
-      distanceMeters: raceEditDistance,
-      trackType: raceEditTrackType.trim(),
-      classRestriction: raceEditClassRestriction,
-      grade: raceEditGrade,
-      participantLimit: limitNum,
-      maxMembersPerTeam: selectedEvent?.isTeamEvent ? maxPerTeamNum : null,
-    })
-    setShowEditRaceModal(false)
+    setSavingRace(true)
+    try {
+      await handleUpdateRace(selectedRace.id, {
+        name: raceEditName.trim(),
+        location: raceEditLocation.trim(),
+        distanceMeters: raceEditDistance,
+        trackType: raceEditTrackType,
+        classRestriction: raceEditClassRestriction,
+        grade: raceEditGrade,
+        participantLimit: limitNum,
+        maxMembersPerTeam: selectedEvent?.isTeamEvent ? maxPerTeamNum : null,
+      })
+      setShowEditRaceModal(false)
+    } catch (cause) {
+      setRaceEditError(cause instanceof Error ? cause.message : 'Failed to save race details.')
+    } finally {
+      setSavingRace(false)
+    }
   }
 
   const onEditRaceSubmit = async (e: React.FormEvent) => {
@@ -303,10 +335,6 @@ function AdminEventDetailPage() {
     }
     if (!raceEditLocation.trim()) {
       setRaceEditError('Location is required and cannot be empty.')
-      return
-    }
-    if (!raceEditTrackType.trim()) {
-      setRaceEditError('Track Type is required and cannot be empty.')
       return
     }
     if (!Number.isInteger(raceEditDistance) || raceEditDistance <= 0) {
@@ -327,14 +355,54 @@ function AdminEventDetailPage() {
 
   const onCreateRaceSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    await handleCreateRace(e)
-    setShowCreateRaceModal(false)
+    setCreateRaceError(null)
+    setCreatingRace(true)
+    try {
+      await handleCreateRace(e)
+      setShowCreateRaceModal(false)
+    } catch (cause) {
+      setCreateRaceError(cause instanceof Error ? cause.message : 'Failed to create race.')
+    } finally {
+      setCreatingRace(false)
+    }
   }
+
+  const handleStatusSelectChange = (nextStatus: EventStatus) => {
+    if (
+      selectedEvent?.status === 'ONGOING' &&
+      (nextStatus === 'CONCLUDED' || nextStatus === 'DRAFT')
+    ) {
+      setPendingStatusTransition(nextStatus)
+      return
+    }
+    void handleUpdateEventStatus({ status: nextStatus })
+  }
+
+  const handleConfirmDeleteAction = async () => {
+    if (!deleteConfirmMode) return
+    setDeletingEvent(true)
+    try {
+      await handleDeleteEvent(deleteConfirmMode === 'permanent')
+      setDeleteConfirmMode(null)
+    } finally {
+      setDeletingEvent(false)
+    }
+  }
+
+  const eventSubtitle = selectedEvent
+    ? [
+        selectedEvent.ownerName ? `Hosted by ${selectedEvent.ownerName}` : null,
+        selectedEvent.scheduledAt ? `Scheduled ${formatLocalDateTime(selectedEvent.scheduledAt)}` : 'Unscheduled',
+        selectedEvent.scoringTypeLabel || null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'Manage event lifecycle, competitors, race tracks, and standings.'
 
   return (
     <AdminLayout
       title={selectedEvent ? selectedEvent.name : 'Event & Race Operations'}
-      subtitle={selectedEvent ? `Event ID: ${selectedEvent.id}` : 'Manage event lifecycle, competitors, race tracks, and standings.'}
+      subtitle={eventSubtitle}
       breadcrumbs={[
         { label: 'Admin', to: '/admin' },
         { label: 'Events', to: '/admin/events' },
@@ -360,11 +428,7 @@ function AdminEventDetailPage() {
                   type="button"
                   variant="danger"
                   leadingVisual={TrashIcon}
-                  onClick={() => {
-                    if (window.confirm('Move this event to the Pending Deletion queue? It will be deleted in 7 days.')) {
-                      void handleDeleteEvent(false)
-                    }
-                  }}
+                  onClick={() => setDeleteConfirmMode('soft')}
                 >
                   Delete Event
                 </Button>
@@ -411,11 +475,7 @@ function AdminEventDetailPage() {
                   <Button
                     size="small"
                     variant="danger"
-                    onClick={() => {
-                      if (window.confirm('Permanently delete this event? This cannot be undone.')) {
-                        void handleDeleteEvent(true)
-                      }
-                    }}
+                    onClick={() => setDeleteConfirmMode('permanent')}
                   >
                     Delete Permanently
                   </Button>
@@ -489,7 +549,7 @@ function AdminEventDetailPage() {
                   size="small"
                   disabled={eventStatusSaving}
                   value={selectedEvent.status}
-                  onChange={(e) => void handleUpdateEventStatus({ status: e.target.value as EventStatus })}
+                  onChange={(e) => handleStatusSelectChange(e.target.value as EventStatus)}
                 >
                   {STATUS_OPTIONS.map((status) => (
                     <Select.Option key={status} value={status}>
@@ -626,8 +686,15 @@ function AdminEventDetailPage() {
 
       {/* CREATE RACE DIALOG */}
       {showCreateRaceModal && (
-        <Dialog title="Configure New Race Track" onClose={() => setShowCreateRaceModal(false)} width="large">
+        <Dialog
+          title="Configure New Race Track"
+          onClose={() => {
+            if (!creatingRace) setShowCreateRaceModal(false)
+          }}
+          width="large"
+        >
           <form onSubmit={onCreateRaceSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {createRaceError && <AlertBanner variant="error">{createRaceError}</AlertBanner>}
             <p style={{ margin: 0, fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
               New races are added to the end of the event schedule. You can reorder them later from the race list.
             </p>
@@ -640,6 +707,7 @@ function AdminEventDetailPage() {
                 placeholder="e.g. Kyoto Derby"
                 value={newRaceForm.name}
                 onChange={(e) => setNewRaceForm((c) => ({ ...c, name: e.target.value }))}
+                disabled={creatingRace}
               />
             </FormControl>
 
@@ -651,17 +719,21 @@ function AdminEventDetailPage() {
                   type="number"
                   value={String(newRaceForm.distanceMeters)}
                   onChange={(e) => setNewRaceForm((c) => ({ ...c, distanceMeters: Number(e.target.value) || 1200 }))}
+                  disabled={creatingRace}
                 />
               </FormControl>
 
               <FormControl>
                 <FormControl.Label>Track Type</FormControl.Label>
-                <TextInput
+                <Select
                   block
-                  placeholder="e.g. Turf, Dirt"
-                  value={newRaceForm.trackType}
+                  value={normalizeTrackType(newRaceForm.trackType)}
                   onChange={(e) => setNewRaceForm((c) => ({ ...c, trackType: e.target.value }))}
-                />
+                  disabled={creatingRace}
+                >
+                  <Select.Option value="Turf">Turf</Select.Option>
+                  <Select.Option value="Dirt">Dirt</Select.Option>
+                </Select>
               </FormControl>
 
               <FormControl required>
@@ -672,6 +744,7 @@ function AdminEventDetailPage() {
                   placeholder="e.g. Kyoto Racecourse"
                   value={newRaceForm.location}
                   onChange={(e) => setNewRaceForm((c) => ({ ...c, location: e.target.value }))}
+                  disabled={creatingRace}
                 />
               </FormControl>
             </div>
@@ -688,6 +761,7 @@ function AdminEventDetailPage() {
                       classRestriction: e.target.value ? (e.target.value as ClassTier) : null,
                     }))
                   }
+                  disabled={creatingRace}
                 >
                   <Select.Option value="">Any Tier Eligibility (None)</Select.Option>
                   {CLASS_TIER_OPTIONS.map((tier) => (
@@ -705,6 +779,7 @@ function AdminEventDetailPage() {
                     block
                     value={newRaceForm.grade || ''}
                     onChange={(e) => setNewRaceForm((c) => ({ ...c, grade: e.target.value }))}
+                    disabled={creatingRace}
                   >
                     <Select.Option value="">-- Choose Grade --</Select.Option>
                     <Select.Option value="OP">OP</Select.Option>
@@ -729,6 +804,7 @@ function AdminEventDetailPage() {
                     const val = e.target.value
                     setNewRaceForm((c) => ({ ...c, participantLimit: val ? Number(val) : null }))
                   }}
+                  disabled={creatingRace}
                 />
               </FormControl>
             )}
@@ -746,13 +822,18 @@ function AdminEventDetailPage() {
                     const val = e.target.value
                     setNewRaceForm((c) => ({ ...c, maxMembersPerTeam: val ? Number(val) : null }))
                   }}
+                  disabled={creatingRace}
                 />
               </FormControl>
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
-              <Button type="button" onClick={() => setShowCreateRaceModal(false)}>Cancel</Button>
-              <Button type="submit" variant="primary">Create Race Track</Button>
+              <Button type="button" onClick={() => setShowCreateRaceModal(false)} disabled={creatingRace}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={creatingRace}>
+                {creatingRace ? 'Creating...' : 'Create Race Track'}
+              </Button>
             </div>
           </form>
         </Dialog>
@@ -760,16 +841,24 @@ function AdminEventDetailPage() {
 
       {/* EDIT EVENT DETAILS DIALOG */}
       {showEditEventModal && (
-        <Dialog title="Edit Event Details" onClose={() => setShowEditEventModal(false)} width="large">
+        <Dialog
+          title="Edit Event Details"
+          onClose={() => {
+            if (!savingEvent) setShowEditEventModal(false)
+          }}
+          width="large"
+        >
           <form onSubmit={onEditEventSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {eventEditError && <AlertBanner variant="error">{eventEditError}</AlertBanner>}
+
             <FormControl required>
               <FormControl.Label>Event Name</FormControl.Label>
-              <TextInput block required value={editName} onChange={(e) => setEditName(e.target.value)} />
+              <TextInput block required value={editName} onChange={(e) => setEditName(e.target.value)} disabled={savingEvent} />
             </FormControl>
 
             <FormControl>
               <FormControl.Label>Description</FormControl.Label>
-              <Textarea block rows={3} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+              <Textarea block rows={3} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} disabled={savingEvent} />
             </FormControl>
 
             {selectedEvent && selectedEvent.scoringType === 1 && (
@@ -780,6 +869,7 @@ function AdminEventDetailPage() {
                     block
                     value={editScoringRulesMode}
                     onChange={(e) => setEditScoringRulesMode(e.target.value as 'STANDARD' | 'CUSTOM')}
+                    disabled={savingEvent}
                   >
                     <Select.Option value="STANDARD">Standard Default Tables</Select.Option>
                     <Select.Option value="CUSTOM">Custom Event Tables</Select.Option>
@@ -798,7 +888,7 @@ function AdminEventDetailPage() {
               <FormControl.Label>
                 Scheduled Date / Time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
               </FormControl.Label>
-              <TextInput block type="datetime-local" value={editScheduledAt} onChange={(e) => setEditScheduledAt(e.target.value)} />
+              <TextInput block type="datetime-local" value={editScheduledAt} onChange={(e) => setEditScheduledAt(e.target.value)} disabled={savingEvent} />
             </FormControl>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', alignItems: 'center' }}>
@@ -808,6 +898,7 @@ function AdminEventDetailPage() {
                   block
                   value={editClassRestriction || ''}
                   onChange={(e) => setEditClassRestriction(e.target.value ? (e.target.value as ClassTier) : null)}
+                  disabled={savingEvent}
                 >
                   <Select.Option value="">Any Tier Eligibility (None)</Select.Option>
                   <Select.Option value="G3">G3</Select.Option>
@@ -820,6 +911,7 @@ function AdminEventDetailPage() {
                 <Checkbox
                   checked={editSignupsLocked}
                   onChange={(e) => setEditSignupsLocked(e.target.checked)}
+                  disabled={savingEvent}
                 />
                 <FormControl.Label>Lock Event Signups</FormControl.Label>
               </FormControl>
@@ -835,6 +927,7 @@ function AdminEventDetailPage() {
                   placeholder={selectedEvent?.isTeamEvent ? 'Leave blank for unlimited teams' : 'Leave blank for unlimited'}
                   value={editParticipantLimit}
                   onChange={(e) => setEditParticipantLimit(e.target.value)}
+                  disabled={savingEvent}
                 />
               </FormControl>
             )}
@@ -849,6 +942,7 @@ function AdminEventDetailPage() {
                   placeholder="Leave blank for unlimited"
                   value={editMaxConcurrentRaceParticipations}
                   onChange={(e) => setEditMaxConcurrentRaceParticipations(e.target.value)}
+                  disabled={savingEvent}
                 />
               </FormControl>
             )}
@@ -864,6 +958,7 @@ function AdminEventDetailPage() {
                     placeholder="Leave blank for unlimited"
                     value={editMaxPrimaryRosterSize}
                     onChange={(e) => setEditMaxPrimaryRosterSize(e.target.value)}
+                    disabled={savingEvent}
                   />
                 </FormControl>
                 <FormControl>
@@ -875,14 +970,19 @@ function AdminEventDetailPage() {
                     placeholder="Leave blank for unlimited"
                     value={editMaxBackupRosterSize}
                     onChange={(e) => setEditMaxBackupRosterSize(e.target.value)}
+                    disabled={savingEvent}
                   />
                 </FormControl>
               </div>
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
-              <Button type="button" onClick={() => setShowEditEventModal(false)}>Cancel</Button>
-              <Button type="submit" variant="primary">Save Changes</Button>
+              <Button type="button" onClick={() => setShowEditEventModal(false)} disabled={savingEvent}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={savingEvent}>
+                {savingEvent ? 'Saving...' : 'Save Changes'}
+              </Button>
             </div>
           </form>
         </Dialog>
@@ -897,16 +997,19 @@ function AdminEventDetailPage() {
             </Flash>
             <p style={{ margin: 0, fontSize: '13px' }}>Are you sure you want to proceed and save these changes?</p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
-              <Button type="button" onClick={() => setShowConfirmModal(false)}>Cancel</Button>
+              <Button type="button" onClick={() => setShowConfirmModal(false)} disabled={savingEvent}>
+                Cancel
+              </Button>
               <Button
                 type="button"
                 variant="primary"
+                disabled={savingEvent}
                 onClick={async () => {
                   setShowConfirmModal(false)
                   await performSaveEventDetails()
                 }}
               >
-                Confirm &amp; Save
+                {savingEvent ? 'Saving...' : 'Confirm & Save'}
               </Button>
             </div>
           </div>
@@ -915,13 +1018,19 @@ function AdminEventDetailPage() {
 
       {/* EDIT RACE DIALOG */}
       {showEditRaceModal && selectedRace && (
-        <Dialog title="Edit Race Details" onClose={() => setShowEditRaceModal(false)} width="large">
+        <Dialog
+          title="Edit Race Details"
+          onClose={() => {
+            if (!savingRace) setShowEditRaceModal(false)
+          }}
+          width="large"
+        >
           <form onSubmit={onEditRaceSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {raceEditError && <AlertBanner variant="error">{raceEditError}</AlertBanner>}
 
             <FormControl required>
               <FormControl.Label>Race Name</FormControl.Label>
-              <TextInput block required value={raceEditName} onChange={(e) => setRaceEditName(e.target.value)} />
+              <TextInput block required value={raceEditName} onChange={(e) => setRaceEditName(e.target.value)} disabled={savingRace} />
             </FormControl>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
@@ -933,17 +1042,26 @@ function AdminEventDetailPage() {
                   type="number"
                   value={String(raceEditDistance)}
                   onChange={(e) => setRaceEditDistance(Number(e.target.value) || 0)}
+                  disabled={savingRace}
                 />
               </FormControl>
 
               <FormControl required>
                 <FormControl.Label>Track Type</FormControl.Label>
-                <TextInput block required value={raceEditTrackType} onChange={(e) => setRaceEditTrackType(e.target.value)} />
+                <Select
+                  block
+                  value={raceEditTrackType}
+                  onChange={(e) => setRaceEditTrackType(e.target.value as 'Turf' | 'Dirt')}
+                  disabled={savingRace}
+                >
+                  <Select.Option value="Turf">Turf</Select.Option>
+                  <Select.Option value="Dirt">Dirt</Select.Option>
+                </Select>
               </FormControl>
 
               <FormControl required>
                 <FormControl.Label>Location</FormControl.Label>
-                <TextInput block required value={raceEditLocation} onChange={(e) => setRaceEditLocation(e.target.value)} />
+                <TextInput block required value={raceEditLocation} onChange={(e) => setRaceEditLocation(e.target.value)} disabled={savingRace} />
               </FormControl>
             </div>
 
@@ -954,6 +1072,7 @@ function AdminEventDetailPage() {
                   block
                   value={raceEditClassRestriction || ''}
                   onChange={(e) => setRaceEditClassRestriction(e.target.value ? (e.target.value as ClassTier) : null)}
+                  disabled={savingRace}
                 >
                   <Select.Option value="">Any Tier Eligibility (None)</Select.Option>
                   {CLASS_TIER_OPTIONS.map((tier) => (
@@ -967,7 +1086,7 @@ function AdminEventDetailPage() {
               {selectedEvent && selectedEvent.scoringType === 1 && (
                 <FormControl>
                   <FormControl.Label>Race Grade</FormControl.Label>
-                  <Select block value={raceEditGrade || ''} onChange={(e) => setRaceEditGrade(e.target.value || null)}>
+                  <Select block value={raceEditGrade || ''} onChange={(e) => setRaceEditGrade(e.target.value || null)} disabled={savingRace}>
                     <Select.Option value="">-- Choose Grade --</Select.Option>
                     <Select.Option value="OP">OP</Select.Option>
                     <Select.Option value="GIII">GIII</Select.Option>
@@ -988,6 +1107,7 @@ function AdminEventDetailPage() {
                   placeholder="Leave blank for unlimited"
                   value={raceEditParticipantLimit}
                   onChange={(e) => setRaceEditParticipantLimit(e.target.value)}
+                  disabled={savingRace}
                 />
               </FormControl>
             )}
@@ -1002,13 +1122,18 @@ function AdminEventDetailPage() {
                   placeholder="e.g. 2 (leave blank for unlimited)"
                   value={raceEditMaxMembersPerTeam}
                   onChange={(e) => setRaceEditMaxMembersPerTeam(e.target.value)}
+                  disabled={savingRace}
                 />
               </FormControl>
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
-              <Button type="button" onClick={() => setShowEditRaceModal(false)}>Cancel</Button>
-              <Button type="submit" variant="primary">Save Changes</Button>
+              <Button type="button" onClick={() => setShowEditRaceModal(false)} disabled={savingRace}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={savingRace}>
+                {savingRace ? 'Saving...' : 'Save Changes'}
+              </Button>
             </div>
           </form>
         </Dialog>
@@ -1023,18 +1148,98 @@ function AdminEventDetailPage() {
             </Flash>
             <p style={{ margin: 0, fontSize: '13px' }}>Are you sure you want to update the race grade?</p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
-              <Button type="button" onClick={() => setShowRaceGradeConfirm(false)}>Cancel</Button>
+              <Button type="button" onClick={() => setShowRaceGradeConfirm(false)} disabled={savingRace}>
+                Cancel
+              </Button>
               <Button
                 type="button"
                 variant="primary"
+                disabled={savingRace}
                 onClick={async () => {
                   setShowRaceGradeConfirm(false)
                   await performSaveRaceDetails()
                 }}
               >
-                Confirm &amp; Save
+                {savingRace ? 'Saving...' : 'Confirm & Save'}
               </Button>
             </div>
+          </div>
+        </Dialog>
+      )}
+
+      {/* CONFIRM STATUS TRANSITION FROM ONGOING */}
+      {pendingStatusTransition && (
+        <Dialog
+          title={`Change Event Status to ${pendingStatusTransition}?`}
+          onClose={() => setPendingStatusTransition(null)}
+          width="medium"
+          footerButtons={[
+            {
+              buttonType: 'default',
+              content: 'Cancel',
+              onClick: () => setPendingStatusTransition(null),
+              disabled: eventStatusSaving,
+            },
+            {
+              buttonType: 'danger',
+              content: `Set to ${pendingStatusTransition}`,
+              onClick: () => {
+                const next = pendingStatusTransition
+                setPendingStatusTransition(null)
+                void handleUpdateEventStatus({ status: next })
+              },
+              disabled: eventStatusSaving,
+            },
+          ]}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <Flash variant="warning" style={{ fontSize: '13px' }}>
+              This event is currently <strong>ONGOING</strong>. Transitioning to{' '}
+              <strong>{pendingStatusTransition}</strong>{' '}
+              {pendingStatusTransition === 'CONCLUDED'
+                ? 'will finalize and lock competition standings.'
+                : 'will revert the live event back into setup mode.'}
+            </Flash>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
+              Are you sure you want to proceed?
+            </p>
+          </div>
+        </Dialog>
+      )}
+
+      {/* CONFIRM SOFT / PERMANENT DELETE EVENT DIALOG */}
+      {deleteConfirmMode && selectedEvent && (
+        <Dialog
+          title={deleteConfirmMode === 'permanent' ? 'Permanently Delete Event?' : 'Move Event to Pending Deletion?'}
+          onClose={() => {
+            if (!deletingEvent) setDeleteConfirmMode(null)
+          }}
+          width="medium"
+          footerButtons={[
+            {
+              buttonType: 'default',
+              content: 'Cancel',
+              onClick: () => setDeleteConfirmMode(null),
+              disabled: deletingEvent,
+            },
+            {
+              buttonType: 'danger',
+              content: deletingEvent
+                ? 'Deleting...'
+                : deleteConfirmMode === 'permanent'
+                  ? 'Delete Permanently'
+                  : 'Move to Pending Deletion',
+              onClick: () => void handleConfirmDeleteAction(),
+              disabled: deletingEvent,
+            },
+          ]}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <Flash variant="danger" style={{ fontSize: '13px' }}>
+              {deleteConfirmMode === 'permanent'
+                ? `This will permanently purge "${selectedEvent.name}" along with all races, entries, and standings. This action cannot be undone.`
+                : `"${selectedEvent.name}" will be soft-deleted and scheduled for permanent removal in 7 days. You can restore it anytime before then.`}
+            </Flash>
           </div>
         </Dialog>
       )}

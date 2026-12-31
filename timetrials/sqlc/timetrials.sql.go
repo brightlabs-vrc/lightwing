@@ -453,16 +453,27 @@ JOIN "racecourse" rc ON rc."id" = s."racecourseId"
 JOIN "user" u ON u."id" = s."userId"
 LEFT JOIN "user" rv ON rv."id" = s."reviewedBy"
 WHERE ($3::text = '' OR s."status" = $3::text)
+  AND ($4::text = '' OR s."racecourseId" = $4::text)
+  AND (
+    $5::text = ''
+    OR u."name" ILIKE '%' || $5::text || '%'
+    OR COALESCE(u."vrchatUsername", '') ILIKE '%' || $5::text || '%'
+    OR COALESCE(u."slug", '') ILIKE '%' || $5::text || '%'
+    OR rc."name" ILIKE '%' || $5::text || '%'
+  )
 ORDER BY
+    CASE WHEN $4::text != '' AND s."status" = 'APPROVED' THEN s."timeMs" END ASC,
     CASE WHEN s."status" = 'PENDING' THEN s."createdAt" END ASC,
     s."updatedAt" DESC
 LIMIT $1 OFFSET $2
 `
 
 type ListAdminSubmissionQueueParams struct {
-	Limit  int32
-	Offset int32
-	Status string
+	Limit        int32
+	Offset       int32
+	Status       string
+	RacecourseID string
+	Search       string
 }
 
 type ListAdminSubmissionQueueRow struct {
@@ -496,7 +507,7 @@ type ListAdminSubmissionQueueRow struct {
 }
 
 func (q *Queries) ListAdminSubmissionQueue(ctx context.Context, arg ListAdminSubmissionQueueParams) ([]ListAdminSubmissionQueueRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAdminSubmissionQueue, arg.Limit, arg.Offset, arg.Status)
+	rows, err := q.db.QueryContext(ctx, listAdminSubmissionQueue, arg.Limit, arg.Offset, arg.Status, arg.RacecourseID, arg.Search)
 	if err != nil {
 		return nil, err
 	}

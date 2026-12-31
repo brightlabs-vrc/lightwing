@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, CounterLabel, Dialog, FormControl, Label, Select, TextInput } from '@primer/react'
+import { Button, CounterLabel, Dialog, Flash, FormControl, Label, Select, TextInput } from '@primer/react'
 import { ArrowLeftIcon, ArrowSwitchIcon, BookIcon, PencilIcon, PersonAddIcon, SearchIcon, TrashIcon } from '@primer/octicons-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { requireAdminPanel } from '../../../lib/auth-guard'
@@ -47,7 +47,12 @@ function AdminTeamDetailPage() {
   const [totalMembers, setTotalMembers] = useState(0)
   const [memberPage, setMemberPage] = useState(1)
   const [memberPageSize, setMemberPageSize] = useState(10)
-  const [memberSearch, setMemberSearch] = useState('')
+  const [memberSearchInput, setMemberSearchInput] = useState('')
+  const [debouncedMemberSearch, setDebouncedMemberSearch] = useState('')
+  const [updatingRoleUserId, setUpdatingRoleUserId] = useState<string | null>(null)
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<{ userId: string; name: string } | null>(null)
+  const [removingMember, setRemovingMember] = useState(false)
+  const [convertDialogOpen, setConvertDialogOpen] = useState(false)
 
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false)
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false)
@@ -78,6 +83,13 @@ function AdminTeamDetailPage() {
     return token ? `Bearer ${token}` : null
   }, [session?.session.token])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedMemberSearch(memberSearchInput.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [memberSearchInput])
+
   async function loadTeamData() {
     setLoading(true)
     setError(null)
@@ -101,7 +113,7 @@ function AdminTeamDetailPage() {
   async function fetchRoster() {
     try {
       const offset = (memberPage - 1) * memberPageSize
-      const response = await listAdminTeamMembers(teamId, memberSearch, memberPageSize, offset)
+      const response = await listAdminTeamMembers(teamId, debouncedMemberSearch, memberPageSize, offset)
       setMembers(response.members)
       setTotalMembers(response.total)
     } catch (cause) {
@@ -115,7 +127,7 @@ function AdminTeamDetailPage() {
 
   useEffect(() => {
     void fetchRoster()
-  }, [teamId, memberPage, memberPageSize, memberSearch])
+  }, [teamId, memberPage, memberPageSize, debouncedMemberSearch])
 
   async function handleUpdateStats(evt: React.FormEvent) {
     evt.preventDefault()
@@ -196,23 +208,27 @@ function AdminTeamDetailPage() {
     }
   }
 
-  async function handleRemoveMember(memberUserId: string) {
-    if (!authHeader) return
-    if (!confirm('Are you sure you want to remove this member from the team?')) return
+  async function handleConfirmRemoveMember() {
+    if (!authHeader || !removeMemberTarget) return
+    setRemovingMember(true)
     setError(null)
     setSuccess(null)
     try {
-      const updated = await removeAdminTeamMember(teamId, memberUserId, authHeader)
+      const updated = await removeAdminTeamMember(teamId, removeMemberTarget.userId, authHeader)
       setTeam(updated)
-      setSuccess('Member removed from team successfully.')
+      setSuccess(`Removed ${removeMemberTarget.name} from team roster.`)
+      setRemoveMemberTarget(null)
       void fetchRoster()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to remove member')
+    } finally {
+      setRemovingMember(false)
     }
   }
 
   async function handleChangeRole(memberUserId: string, newRole: string) {
     if (!authHeader) return
+    setUpdatingRoleUserId(memberUserId)
     setError(null)
     setSuccess(null)
     try {
@@ -222,21 +238,24 @@ function AdminTeamDetailPage() {
       void fetchRoster()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to change member role')
+    } finally {
+      setUpdatingRoleUserId(null)
     }
   }
 
-  async function handleConvertToOrg() {
+  async function handleConfirmConvertToOrg() {
     if (!authHeader || !team) return
-    if (!confirm('Are you sure you want to promote/convert this team into an organization?')) return
     setConvertingOrg(true)
     setError(null)
     setSuccess(null)
     try {
       const updatedOrg = await convertAdminTeamToOrg(teamId, authHeader)
+      setConvertDialogOpen(false)
       setSuccess('Team converted to organization successfully.')
       void navigate({ to: '/admin/organizations/$orgId', params: { orgId: updatedOrg.id } })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to convert team to organization')
+      setConvertDialogOpen(false)
     } finally {
       setConvertingOrg(false)
     }
@@ -280,7 +299,7 @@ function AdminTeamDetailPage() {
                 type="button"
                 leadingVisual={ArrowSwitchIcon}
                 disabled={convertingOrg}
-                onClick={() => void handleConvertToOrg()}
+                onClick={() => setConvertDialogOpen(true)}
               >
                 {convertingOrg ? 'Converting...' : 'Convert to Org'}
               </Button>
@@ -329,26 +348,42 @@ function AdminTeamDetailPage() {
               </div>
             </div>
             <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
-                <div>
-                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Slug</div>
-                  <div style={{ fontSize: '14px', fontWeight: 600 }}>@{team.slug}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Season Rank</div>
-                  <div style={{ fontSize: '16px', fontWeight: 600 }}>{team.stats.seasonRank ?? '—'}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Points Avg</div>
-                  <div style={{ fontSize: '16px', fontWeight: 600 }}>{team.stats.pointsAverage ?? '—'}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Ranking Avg</div>
-                  <div style={{ fontSize: '16px', fontWeight: 600 }}>{team.stats.rankingAverage ?? '—'}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Pts / Event</div>
-                  <div style={{ fontSize: '16px', fontWeight: 600 }}>{team.stats.averagePointsPerEvent ?? '—'}</div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+                {team.logo && (
+                  <img
+                    src={team.logo}
+                    alt={`${team.name} logo`}
+                    style={{
+                      width: '64px',
+                      height: '64px',
+                      borderRadius: '8px',
+                      objectFit: 'cover',
+                      border: '1px solid var(--borderColor-default, #d0d7de)',
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+                <div style={{ flex: '1 1 260px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
+                  <div>
+                    <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Slug</div>
+                    <div style={{ fontSize: '14px', fontWeight: 600 }}>@{team.slug}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Season Rank</div>
+                    <div style={{ fontSize: '16px', fontWeight: 600 }}>{team.stats.seasonRank ?? '—'}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Points Avg</div>
+                    <div style={{ fontSize: '16px', fontWeight: 600 }}>{team.stats.pointsAverage ?? '—'}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Ranking Avg</div>
+                    <div style={{ fontSize: '16px', fontWeight: 600 }}>{team.stats.rankingAverage ?? '—'}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: 'var(--fgColor-muted, #636c76)' }}>Pts / Event</div>
+                    <div style={{ fontSize: '16px', fontWeight: 600 }}>{team.stats.averagePointsPerEvent ?? '—'}</div>
+                  </div>
                 </div>
               </div>
 
@@ -404,9 +439,9 @@ function AdminTeamDetailPage() {
                   block
                   leadingVisual={SearchIcon}
                   placeholder="Search roster..."
-                  value={memberSearch}
+                  value={memberSearchInput}
                   onChange={(e) => {
-                    setMemberSearch(e.target.value)
+                    setMemberSearchInput(e.target.value)
                     setMemberPage(1)
                   }}
                 />
@@ -426,50 +461,55 @@ function AdminTeamDetailPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {members.map((member) => (
-                        <tr key={member.userId}>
-                          <td>
-                            <div style={{ fontWeight: 600 }}>
-                              <UserLink userId={member.userId} name={member.name} />
-                            </div>
-                            {member.slug && (
-                              <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
-                                @{member.slug}
+                      {members.map((member) => {
+                        const isRoleBusy = updatingRoleUserId === member.userId
+                        return (
+                          <tr key={member.userId} style={{ opacity: isRoleBusy ? 0.65 : 1 }}>
+                            <td>
+                              <div style={{ fontWeight: 600 }}>
+                                <UserLink admin userId={member.userId} name={member.name} slug={member.slug} />
                               </div>
-                            )}
-                          </td>
-                          <td>
-                            <Label variant={member.role === 'administrator' ? 'accent' : 'secondary'} size="small">
-                              {member.role}
-                            </Label>
-                          </td>
-                          <td>
-                            <Select
-                              size="small"
-                              block
-                              value={member.role}
-                              onChange={(e) => void handleChangeRole(member.userId, e.target.value)}
-                            >
-                              {roleOptions.map((opt) => (
-                                <Select.Option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </Select.Option>
-                              ))}
-                            </Select>
-                          </td>
-                          <td style={{ textAlign: 'right' }}>
-                            <Button
-                              type="button"
-                              size="small"
-                              variant="danger"
-                              leadingVisual={TrashIcon}
-                              onClick={() => void handleRemoveMember(member.userId)}
-                            >
-                              Remove
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
+                              {member.slug && (
+                                <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
+                                  @{member.slug}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <Label variant={member.role === 'administrator' ? 'accent' : 'secondary'} size="small">
+                                {member.role}
+                              </Label>
+                            </td>
+                            <td>
+                              <Select
+                                size="small"
+                                block
+                                disabled={isRoleBusy}
+                                value={member.role}
+                                onChange={(e) => void handleChangeRole(member.userId, e.target.value)}
+                              >
+                                {roleOptions.map((opt) => (
+                                  <Select.Option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </Select.Option>
+                                ))}
+                              </Select>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <Button
+                                type="button"
+                                size="small"
+                                variant="danger"
+                                leadingVisual={TrashIcon}
+                                disabled={isRoleBusy}
+                                onClick={() => setRemoveMemberTarget({ userId: member.userId, name: member.name })}
+                              >
+                                Remove
+                              </Button>
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -478,7 +518,10 @@ function AdminTeamDetailPage() {
                   pageSize={memberPageSize}
                   total={totalMembers}
                   onPageChange={setMemberPage}
-                  onPageSizeChange={setMemberPageSize}
+                  onPageSizeChange={(next) => {
+                    setMemberPageSize(next)
+                    setMemberPage(1)
+                  }}
                 />
               </>
             ) : (
@@ -578,13 +621,76 @@ function AdminTeamDetailPage() {
             <FormControl>
               <FormControl.Label>Logo URL</FormControl.Label>
               <TextInput block value={teamLogo} onChange={(e) => setTeamLogo(e.target.value)} />
-              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setTeamLogo(url)} onError={setError} />
+              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setTeamLogo(url)} onError={setTeamError} />
             </FormControl>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>
               <Button type="button" onClick={() => setIsTeamModalOpen(false)} disabled={updatingTeam}>Cancel</Button>
               <Button type="submit" variant="primary" disabled={updatingTeam}>{updatingTeam ? 'Saving...' : 'Save Parameters'}</Button>
             </div>
           </form>
+        </Dialog>
+      )}
+
+      {removeMemberTarget && (
+        <Dialog
+          title="Remove Team Member?"
+          onClose={() => {
+            if (!removingMember) setRemoveMemberTarget(null)
+          }}
+          width="small"
+          footerButtons={[
+            {
+              buttonType: 'default',
+              content: 'Cancel',
+              onClick: () => setRemoveMemberTarget(null),
+              disabled: removingMember,
+            },
+            {
+              buttonType: 'danger',
+              content: removingMember ? 'Removing...' : 'Remove Member',
+              onClick: () => void handleConfirmRemoveMember(),
+              disabled: removingMember,
+            },
+          ]}
+        >
+          <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.5 }}>
+            Are you sure you want to remove <strong>{removeMemberTarget.name}</strong> from this
+            team&apos;s roster?
+          </p>
+        </Dialog>
+      )}
+
+      {convertDialogOpen && team && (
+        <Dialog
+          title={`Convert "${team.name}" to Organization?`}
+          onClose={() => {
+            if (!convertingOrg) setConvertDialogOpen(false)
+          }}
+          width="medium"
+          footerButtons={[
+            {
+              buttonType: 'default',
+              content: 'Cancel',
+              onClick: () => setConvertDialogOpen(false),
+              disabled: convertingOrg,
+            },
+            {
+              buttonType: 'danger',
+              content: convertingOrg ? 'Converting...' : 'Confirm Conversion',
+              onClick: () => void handleConfirmConvertToOrg(),
+              disabled: convertingOrg,
+            },
+          ]}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <Flash variant="warning" style={{ fontSize: '13px' }}>
+              <strong>Irreversible Promotion:</strong> Converting <strong>{team.name}</strong> into an
+              organization migrates its roster into organization staff and removes its competitive team record.
+            </Flash>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
+              Are you sure you want to proceed?
+            </p>
+          </div>
         </Dialog>
       )}
     </AdminLayout>

@@ -10,9 +10,8 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   PixelContainer,
-  PixelStack,
   PixelButton,
-  PixelBadge,
+  PixelEmptyState,
   PxlKitSurfaceProvider,
   PxlKitToastProvider,
 } from '@pxlkit/ui-kit'
@@ -31,6 +30,42 @@ const TanStackRouterDevtools =
         })),
       )
 
+function RootNotFound() {
+  return (
+    <PixelContainer maxWidth="md" padding="md" className="py-10">
+      <PixelEmptyState
+        title="Page Not Found"
+        description="The page you're looking for doesn't exist or may have been moved."
+        action={
+          <PixelButton asChild variant="solid" tone="purple" size="sm">
+            <Link to="/">GO HOME</Link>
+          </PixelButton>
+        }
+      />
+    </PixelContainer>
+  )
+}
+
+function RootError({ error }: { error: unknown }) {
+  const message =
+    error instanceof Error && error.message
+      ? error.message
+      : 'An unexpected error occurred while rendering this page.'
+  return (
+    <PixelContainer maxWidth="md" padding="md" className="py-10">
+      <PixelEmptyState
+        title="Something Went Wrong"
+        description={message}
+        action={
+          <PixelButton asChild variant="solid" tone="purple" size="sm">
+            <Link to="/">GO HOME</Link>
+          </PixelButton>
+        }
+      />
+    </PixelContainer>
+  )
+}
+
 export const Route = createRootRoute({
   ssr: 'data-only',
   head: () => ({
@@ -48,6 +83,8 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   component: RootLayout,
+  notFoundComponent: RootNotFound,
+  errorComponent: RootError,
 })
 
 function RootDocument({ children }: { children: React.ReactNode }) {
@@ -144,9 +181,31 @@ function RootLayout() {
     { to: '/newsletters' as const, label: 'NEWS', icon: 'hn-newspaper-solid' },
   ]
 
+  const footerLinks = [
+    { to: '/events' as const, label: 'Events' },
+    { to: '/leaderboard' as const, label: 'Leaderboard' },
+    { to: '/teams' as const, label: 'Teams' },
+    { to: '/newsletters' as const, label: 'News' },
+  ]
+
   return (
     <>
       <div className="min-h-screen bg-retro-bg text-retro-text font-sans selection:bg-retro-secondary selection:text-retro-text flex flex-col overflow-x-hidden">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:bg-retro-primary focus:text-white focus:font-pixel focus:text-xs focus:rounded focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
+
+        {isTransitioning && (
+          <div
+            role="progressbar"
+            aria-label="Navigating to page"
+            className="fixed top-0 left-0 right-0 h-0.5 bg-retro-primary animate-pulse motion-reduce:animate-none z-50"
+          />
+        )}
+
         <header className="border-b-2 border-retro-border-strong bg-retro-surface sticky top-0 z-40">
           <PixelContainer maxWidth="full" padding="none" className="site-header-container px-3 sm:px-4">
             {/* Top Bar: Brand + Desktop Nav/Search + Account */}
@@ -155,8 +214,8 @@ function RootLayout() {
                 <PixelButton asChild variant="ghost" tone="neutral" size="sm" className="site-brand px-1.5">
                   <Link to="/" aria-label="UmaKeiba Home">
                     <div className="flex items-center gap-2">
-                      <img src="/favicon.png" alt="Lightwing" className="w-7 h-7 shrink-0" />
-                      <span className="font-pixel text-xs font-bold text-retro-text tracking-wide sm:hidden">
+                      <img src="/favicon.png" alt="UmaKeiba" className="w-7 h-7 shrink-0" />
+                      <span className="font-pixel text-xs font-bold text-retro-text tracking-wide">
                         UMAKEIBA
                       </span>
                     </div>
@@ -177,7 +236,11 @@ function RootLayout() {
                         tone={active ? 'purple' : 'neutral'}
                         size="sm"
                       >
-                        <Link to={item.to} className="inline-flex items-center gap-1.5">
+                        <Link
+                          to={item.to}
+                          aria-current={active ? 'page' : undefined}
+                          className="inline-flex items-center gap-1.5"
+                        >
                           <i className={`hn ${item.icon} text-xs`} aria-hidden="true" />
                           <span>{item.label}</span>
                         </Link>
@@ -191,7 +254,11 @@ function RootLayout() {
                 </div>
 
                 {loading ? (
-                  <PixelBadge tone="neutral">LOADING...</PixelBadge>
+                  <div
+                    role="status"
+                    aria-label="Loading account"
+                    className="w-24 h-8 animate-pulse motion-reduce:animate-none bg-retro-bg rounded"
+                  />
                 ) : null}
 
                 {!loading && session ? (
@@ -224,6 +291,7 @@ function RootLayout() {
                     <Link
                       key={item.to}
                       to={item.to}
+                      aria-current={active ? 'page' : undefined}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[10px] font-pixel font-bold whitespace-nowrap shrink-0 transition-colors ${
                         active
                           ? 'bg-retro-primary text-white border-retro-primary'
@@ -240,18 +308,23 @@ function RootLayout() {
           </PixelContainer>
         </header>
 
-        <main className="w-full px-3 sm:px-6 py-4 sm:py-8 flex-1">
-          {isTransitioning ? (
-            <PixelContainer maxWidth="full" padding="md">
-              <PixelSkeletonDetail />
-            </PixelContainer>
-          ) : (
-            <Outlet />
-          )}
+        <main id="main-content" className="w-full px-3 sm:px-6 py-4 sm:py-8 flex-1">
+          <Outlet />
         </main>
 
-        <footer className="w-full px-4 sm:px-6 pb-10 text-center font-pixel text-xs text-retro-muted border-t-2 border-retro-border pt-6">
-          UmaKeiba is powered with {'<3'} by Bright Labs
+        <footer className="w-full px-4 sm:px-6 pb-10 text-center font-pixel text-xs text-retro-muted border-t-2 border-retro-border pt-6 space-y-3">
+          <nav aria-label="Footer navigation" className="flex items-center justify-center flex-wrap gap-4">
+            {footerLinks.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="hover:text-retro-primary transition-colors"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+          <div>UmaKeiba is powered with {'<3'} by Bright Labs</div>
         </footer>
       </div>
       <Suspense>

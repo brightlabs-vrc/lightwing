@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Flash } from '@primer/react'
-import { AlertIcon, CheckCircleIcon, InfoIcon } from '@primer/octicons-react'
+import { AlertIcon, CheckCircleIcon, InfoIcon, XIcon } from '@primer/octicons-react'
 
 type AlertVariant = 'error' | 'success' | 'warning' | 'info'
 
@@ -8,6 +8,7 @@ interface AlertBannerProps {
   variant: AlertVariant
   children: ReactNode
   action?: ReactNode
+  onDismiss?: () => void
 }
 
 const PRIMER_VARIANT: Record<AlertVariant, 'danger' | 'success' | 'warning' | 'default'> = {
@@ -17,7 +18,7 @@ const PRIMER_VARIANT: Record<AlertVariant, 'danger' | 'success' | 'warning' | 'd
   info: 'default',
 }
 
-export function AlertBanner({ variant, children, action }: AlertBannerProps) {
+export function AlertBanner({ variant, children, action, onDismiss }: AlertBannerProps) {
   const Icon =
     variant === 'error'
       ? AlertIcon
@@ -29,6 +30,7 @@ export function AlertBanner({ variant, children, action }: AlertBannerProps) {
 
   return (
     <Flash
+      role={variant === 'error' ? 'alert' : 'status'}
       variant={PRIMER_VARIANT[variant]}
       style={{
         marginBottom: '16px',
@@ -47,7 +49,31 @@ export function AlertBanner({ variant, children, action }: AlertBannerProps) {
           {children}
         </div>
       </div>
-      {action && <div style={{ flexShrink: 0 }}>{action}</div>}
+      {(action || onDismiss) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+          {action}
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Dismiss alert"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                padding: '4px',
+                cursor: 'pointer',
+                color: 'inherit',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: '4px',
+              }}
+            >
+              <XIcon size={16} />
+            </button>
+          )}
+        </div>
+      )}
     </Flash>
   )
 }

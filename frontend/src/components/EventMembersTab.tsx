@@ -45,21 +45,38 @@ export function EventMembersTab({
   const [selectedTeamObj, setSelectedTeamObj] = useState<teammanager.TeamListItem | null>(null)
   const [teamMembers, setTeamMembers] = useState<Array<{ userId: string; name: string; slug?: string | null; role: string }>>([])
   const [loadingTeamMembers, setLoadingTeamMembers] = useState(false)
+  const [teamMembersError, setTeamMembersError] = useState<string | null>(null)
   const [rosterAssignments, setRosterAssignments] = useState<Record<string, 'NONE' | 'PRIMARY' | 'BACKUP'>>({})
   const [savingTeamRoster, setSavingTeamRoster] = useState(false)
+
+  // Per-row loading states & participant search filter
+  const [removingTeamId, setRemovingTeamId] = useState<string | null>(null)
+  const [subbingUserId, setSubbingUserId] = useState<string | null>(null)
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
+  const [participantSearch, setParticipantSearch] = useState('')
 
   // Per-backup swap target state: backupUserId -> outgoingPrimaryUserId (empty = direct promote)
   const [swapTargets, setSwapTargets] = useState<Record<string, string>>({})
   const [replaceUpcoming, setReplaceUpcoming] = useState(true)
 
+  const closeRosterBuilder = () => {
+    setSelectedTeamId('')
+    setSelectedTeamObj(null)
+    setTeamMembers([])
+    setTeamMembersError(null)
+    setRosterAssignments({})
+  }
+
   useEffect(() => {
     if (!isTeamEvent || !selectedTeamId) {
       setTeamMembers([])
+      setTeamMembersError(null)
       setRosterAssignments({})
       return
     }
     let active = true
     setLoadingTeamMembers(true)
+    setTeamMembersError(null)
     listAdminTeamMembers(selectedTeamId, '', 100, 0)
       .then((res) => {
         if (!active) return
@@ -77,8 +94,13 @@ export function EventMembersTab({
         }
         setRosterAssignments(nextMap)
       })
-      .catch(() => {
-        if (active) setTeamMembers([])
+      .catch((err: unknown) => {
+        if (active) {
+          setTeamMembers([])
+          setTeamMembersError(
+            err instanceof Error && err.message ? err.message : 'Failed to load team members.',
+          )
+        }
       })
       .finally(() => {
         if (active) setLoadingTeamMembers(false)
@@ -98,19 +120,18 @@ export function EventMembersTab({
 
     const maxPrimary = selectedEvent.maxPrimaryRosterSize
     const maxBackup = selectedEvent.maxBackupRosterSize
+    const exceedsPrimaryLimit = maxPrimary !== null && primarySelected.length > maxPrimary
+    const exceedsBackupLimit = maxBackup !== null && backupSelected.length > maxBackup
     const teams = selectedEvent.teams ?? []
 
     const onSaveTeamRoster = async (e: React.FormEvent) => {
       e.preventDefault()
-      if (!selectedTeamId || !handleUpsertEventTeamRoster) return
+      if (!selectedTeamId || !handleUpsertEventTeamRoster || exceedsPrimaryLimit || exceedsBackupLimit) return
       setSavingTeamRoster(true)
       try {
         const ok = await handleUpsertEventTeamRoster(selectedTeamId, primarySelected, backupSelected)
         if (ok) {
-          setSelectedTeamId('')
-          setSelectedTeamObj(null)
-          setTeamMembers([])
-          setRosterAssignments({})
+          closeRosterBuilder()
         }
       } finally {
         setSavingTeamRoster(false)
@@ -157,14 +178,28 @@ export function EventMembersTab({
                 />
               </div>
               {selectedTeamId && (
-                <Button
-                  type="submit"
-                  variant="primary"
-                  leadingVisual={PersonAddIcon}
-                  disabled={savingTeamRoster || primarySelected.length === 0}
-                >
-                  {savingTeamRoster ? 'Saving Roster...' : 'Save Team Roster'}
-                </Button>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <Button
+                    type="button"
+                    disabled={savingTeamRoster}
+                    onClick={closeRosterBuilder}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    leadingVisual={PersonAddIcon}
+                    disabled={
+                      savingTeamRoster ||
+                      primarySelected.length === 0 ||
+                      exceedsPrimaryLimit ||
+                      exceedsBackupLimit
+                    }
+                  >
+                    {savingTeamRoster ? 'Saving Roster...' : 'Save Team Roster'}
+                  </Button>
+                </div>
               )}
             </div>
 
@@ -175,10 +210,10 @@ export function EventMembersTab({
                     Assign Roster for {selectedTeamObj?.name ?? selectedTeamId}
                   </span>
                   <div style={{ display: 'flex', gap: '8px' }}>
-                    <Label variant={maxPrimary !== null && primarySelected.length > maxPrimary ? 'danger' : 'accent'}>
+                    <Label variant={exceedsPrimaryLimit ? 'danger' : 'accent'}>
                       Primary: {primarySelected.length}{maxPrimary !== null ? ` / ${maxPrimary}` : ''}
                     </Label>
-                    <Label variant={maxBackup !== null && backupSelected.length > maxBackup ? 'danger' : 'secondary'}>
+                    <Label variant={exceedsBackupLimit ? 'danger' : 'secondary'}>
                       Backup: {backupSelected.length}{maxBackup !== null ? ` / ${maxBackup}` : ''}
                     </Label>
                   </div>
@@ -188,6 +223,12 @@ export function EventMembersTab({
                   <p style={{ margin: 0, fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
                     Loading team members...
                   </p>
+                ) : teamMembersError ? (
+                  <Flash variant="danger">
+                    <div style={{ fontSize: '12px' }}>
+                      Unable to load team members: {teamMembersError}
+                    </div>
+                  </Flash>
                 ) : teamMembers.length === 0 ? (
                   <p style={{ margin: 0, fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
                     This team has no members yet.
@@ -323,9 +364,17 @@ export function EventMembersTab({
                             size="small"
                             variant="danger"
                             leadingVisual={TrashIcon}
-                            onClick={() => void handleRemoveEventTeam(team.teamId)}
+                            disabled={removingTeamId === team.teamId}
+                            onClick={async () => {
+                              setRemovingTeamId(team.teamId)
+                              try {
+                                await handleRemoveEventTeam(team.teamId)
+                              } finally {
+                                setRemovingTeamId(null)
+                              }
+                            }}
                           >
-                            Remove Team
+                            {removingTeamId === team.teamId ? 'Removing...' : 'Remove Team'}
                           </Button>
                         )}
                       </div>
@@ -378,6 +427,7 @@ export function EventMembersTab({
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                             {backup.map((m) => {
                               const chosenOutgoing = swapTargets[m.userId] ?? (primaryFull && primary[0] ? primary[0].userId : '')
+                              const isSubbing = subbingUserId === m.userId
                               return (
                                 <div
                                   key={m.userId}
@@ -402,6 +452,7 @@ export function EventMembersTab({
                                       <select
                                         aria-label={`Swap target for ${m.name}`}
                                         value={chosenOutgoing}
+                                        disabled={isSubbing}
                                         onChange={(e) =>
                                           setSwapTargets((prev) => ({ ...prev, [m.userId]: e.target.value }))
                                         }
@@ -423,16 +474,22 @@ export function EventMembersTab({
                                       <Button
                                         size="small"
                                         leadingVisual={ArrowSwitchIcon}
-                                        onClick={() =>
-                                          void handleSubstituteTeamMember(
-                                            team.teamId,
-                                            m.userId,
-                                            chosenOutgoing || null,
-                                            replaceUpcoming,
-                                          )
-                                        }
+                                        disabled={isSubbing}
+                                        onClick={async () => {
+                                          setSubbingUserId(m.userId)
+                                          try {
+                                            await handleSubstituteTeamMember(
+                                              team.teamId,
+                                              m.userId,
+                                              chosenOutgoing || null,
+                                              replaceUpcoming,
+                                            )
+                                          } finally {
+                                            setSubbingUserId(null)
+                                          }
+                                        }}
                                       >
-                                        Sub In
+                                        {isSubbing ? 'Subbing...' : 'Sub In'}
                                       </Button>
                                     </div>
                                   )}
@@ -452,6 +509,16 @@ export function EventMembersTab({
       </div>
     )
   }
+
+  const normalizedParticipantSearch = participantSearch.trim().toLowerCase()
+  const filteredMembers = selectedEvent.members.filter((m) => {
+    if (!normalizedParticipantSearch) return true
+    return (
+      m.name.toLowerCase().includes(normalizedParticipantSearch) ||
+      m.userId.toLowerCase().includes(normalizedParticipantSearch) ||
+      (m.classTier || '').toLowerCase().includes(normalizedParticipantSearch)
+    )
+  })
 
   return (
     <div style={{ paddingTop: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -497,15 +564,70 @@ export function EventMembersTab({
       )}
 
       <div className="primer-box">
-        <div className="primer-box-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div
+          className="primer-box-header"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+          }}
+        >
           <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>
-            Registered Participants ({selectedEvent.members.length})
+            Registered Participants ({filteredMembers.length}
+            {normalizedParticipantSearch ? ` of ${selectedEvent.members.length}` : ''})
           </h3>
+          {selectedEvent.members.length > 0 && (
+            <div style={{ position: 'relative', minWidth: '220px', maxWidth: '300px', flex: '0 1 260px' }}>
+              <input
+                type="text"
+                aria-label="Filter registered participants"
+                placeholder="Filter by name, ID, or tier..."
+                value={participantSearch}
+                onChange={(e) => setParticipantSearch(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '4px 26px 4px 10px',
+                  fontSize: '12px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--borderColor-default, #d0d7de)',
+                  backgroundColor: 'var(--bgColor-default, #ffffff)',
+                  color: 'var(--fgColor-default, #1f2328)',
+                }}
+              />
+              {participantSearch && (
+                <button
+                  type="button"
+                  aria-label="Clear participant filter"
+                  onClick={() => setParticipantSearch('')}
+                  style={{
+                    position: 'absolute',
+                    right: '6px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--fgColor-muted, #636c76)',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                    padding: '0 2px',
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {selectedEvent.members.length === 0 ? (
           <p style={{ margin: 0, padding: '24px 16px', textAlign: 'center', fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
             No participants are currently registered for this competition.
+          </p>
+        ) : filteredMembers.length === 0 ? (
+          <p style={{ margin: 0, padding: '24px 16px', textAlign: 'center', fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
+            No registered participants match &quot;{participantSearch}&quot;.
           </p>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -516,16 +638,17 @@ export function EventMembersTab({
                   <th scope="col" style={{ width: '22%' }}>User ID</th>
                   <th scope="col" style={{ width: '110px' }}>Skill Tier</th>
                   {isGranular && <th scope="col">Registered Races</th>}
-                  <th scope="col" style={{ width: '100px', textAlign: 'right' }}>Actions</th>
+                  <th scope="col" style={{ width: '110px', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {selectedEvent.members.map((member) => {
+                {filteredMembers.map((member) => {
                   const registeredRaces = isGranular
                     ? (selectedEvent.raceEvents ?? []).filter((r) =>
                         (r.members ?? []).some((rm) => rm.userId === member.userId),
                       )
                     : []
+                  const isRemoving = removingMemberId === member.userId
 
                   return (
                     <tr key={member.userId}>
@@ -565,9 +688,17 @@ export function EventMembersTab({
                           size="small"
                           variant="danger"
                           leadingVisual={TrashIcon}
-                          onClick={() => void handleRemoveMember(member.userId)}
+                          disabled={isRemoving}
+                          onClick={async () => {
+                            setRemovingMemberId(member.userId)
+                            try {
+                              await Promise.resolve(handleRemoveMember(member.userId))
+                            } finally {
+                              setRemovingMemberId(null)
+                            }
+                          }}
                         >
-                          Remove
+                          {isRemoving ? 'Removing...' : 'Remove'}
                         </Button>
                       </td>
                     </tr>

@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
-  PixelContainer,
-  PixelStack,
-  PixelCard,
+  PixelAlert,
   PixelBadge,
-  PixelSectionHeader,
   PixelButton,
+  PixelCard,
+  PixelContainer,
+  PixelModal,
+  PixelSectionHeader,
+  PixelStack,
 } from '@pxlkit/ui-kit'
 import type { teammanager } from '../lib/client'
 import { getTeamStats, listPublicNewsletters } from '../lib/public-api'
@@ -22,6 +24,34 @@ interface TeamProfileViewProps {
   team: teammanager.Team
 }
 
+function formatStaffRole(role: string): string {
+  const normalized = (role || '').trim().toLowerCase()
+  switch (normalized) {
+    case 'administrator':
+    case 'organizationadministrator':
+    case 'organization_administrator':
+    case 'org_admin':
+    case 'orgadmin':
+    case 'admin':
+      return 'Administrator'
+    case 'event_admin':
+    case 'eventadmin':
+    case 'event_administrator':
+      return 'Event Admin'
+    case 'owner':
+      return 'Owner'
+    case 'moderator':
+    case 'mod':
+      return 'Moderator'
+    case 'captain':
+      return 'Captain'
+    default:
+      return role
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+}
+
 export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
   const { session } = useAuth()
   const currentUserId = session?.user?.id
@@ -32,28 +62,37 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
     (!team.primaryOrganizationId || team.primaryOrganizationId === team.id)
   const canHaveNewsletters = isOrg || team.status === 'APPROVED'
 
+  const teamExt = team as teammanager.Team & {
+    discordInvite?: string | null
+    vrchatGroupId?: string | null
+  }
+
   const currentYear = new Date().getUTCFullYear()
   const initialStatsYear = team.stats?.year ?? currentYear
   const [selectedStatsYear, setSelectedStatsYear] = useState<number>(initialStatsYear)
   const [displayStats, setDisplayStats] = useState<teammanager.TeamStats>(team.stats)
   const [loadingStats, setLoadingStats] = useState(false)
+  const [statsError, setStatsError] = useState<string | null>(null)
+  const [allMembersOpen, setAllMembersOpen] = useState(false)
 
   useEffect(() => {
     setDisplayStats(team.stats)
     setSelectedStatsYear(team.stats?.year ?? currentYear)
+    setStatsError(null)
   }, [team.id, team.stats, currentYear])
 
   const handleStatsYearChange = async (nextYear: number) => {
     setSelectedStatsYear(nextYear)
     setLoadingStats(true)
+    setStatsError(null)
     try {
       const fresh = await getTeamStats(team.id, {
         year: nextYear === 0 ? 0 : nextYear,
         allTime: nextYear === 0,
       })
       setDisplayStats(fresh)
-    } catch {
-      // keep existing stats on error
+    } catch (err) {
+      setStatsError(err instanceof Error ? err.message : 'Failed to load stats for selected season.')
     } finally {
       setLoadingStats(false)
     }
@@ -124,6 +163,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
   const affiliatedTeams = team.teams || []
   const allMembers = team.members || []
   const memberCount = allMembers.length
+  const overflowMemberCount = Math.max(0, memberCount - 36)
   const isStaffRole = (role: string) => {
     const normalized = (role || '').trim().toLowerCase()
     return normalized !== '' && normalized !== 'member'
@@ -164,6 +204,27 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                     {memberCount} {memberCount === 1 ? 'MEMBER' : 'MEMBERS'}
                   </span>
                 </div>
+                {isOrg && (teamExt.discordInvite || teamExt.vrchatGroupId) && (
+                  <div className="flex items-center gap-2 flex-wrap mt-2">
+                    {teamExt.discordInvite && (
+                      <a
+                        href={
+                          teamExt.discordInvite.startsWith('http')
+                            ? teamExt.discordInvite
+                            : `https://discord.gg/${teamExt.discordInvite}`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex"
+                      >
+                        <PixelBadge tone="purple">DISCORD ↗</PixelBadge>
+                      </a>
+                    )}
+                    {teamExt.vrchatGroupId && (
+                      <PixelBadge tone="cyan">VRC GROUP: {teamExt.vrchatGroupId}</PixelBadge>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -213,6 +274,15 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                       />
                     </Link>
                   ))}
+                  {overflowMemberCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAllMembersOpen(true)}
+                      className="h-10 px-2.5 rounded-full border-2 border-retro-border bg-retro-bg text-retro-cyan hover:border-retro-primary font-pixel text-[10px] font-bold flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      +{overflowMemberCount} more
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="font-sans text-xs text-retro-muted py-2 mt-2">
@@ -272,7 +342,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                               : 'neutral'
                         }
                       >
-                        {m.role}
+                        {formatStaffRole(m.role)}
                       </PixelBadge>
                     </div>
                   ))
@@ -333,95 +403,103 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                   </select>
                 </div>
 
-                {/* Official Team Competition Record */}
-                <div className="mt-3">
-                  <div className="font-pixel text-[10px] text-retro-cyan uppercase tracking-wider mb-2">
-                    TEAM COMPETITION RECORD
+                {statsError && (
+                  <div className="mt-3">
+                    <PixelAlert tone="pink" message={statsError} />
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <PixelCard className="bg-retro-bg text-center py-3.5 border border-retro-border">
-                      <div className="font-pixel text-[10px] text-retro-muted mb-1">
-                        SEASON RANK
-                      </div>
-                      <div className="font-pixel text-2xl text-retro-gold font-bold">
-                        {displayStats?.seasonRank != null && displayStats.seasonRank > 0
-                          ? `#${displayStats.seasonRank}`
-                          : '—'}
-                      </div>
-                    </PixelCard>
+                )}
 
-                    <PixelCard className="bg-retro-bg text-center py-3.5 border border-retro-border">
-                      <div className="font-pixel text-[10px] text-retro-muted mb-1">
-                        TEAM POINTS
-                      </div>
-                      <div className="font-mono text-2xl text-retro-green font-bold">
-                        {(displayStats?.teamEventsParticipated ?? 0) > 0
-                          ? displayStats.teamTotalPoints.toLocaleString()
-                          : '—'}
-                      </div>
-                    </PixelCard>
+                <div className={loadingStats ? 'opacity-60 animate-pulse transition-opacity' : 'transition-opacity'}>
+                  {/* Official Team Competition Record */}
+                  <div className="mt-3">
+                    <div className="font-pixel text-[10px] text-retro-cyan uppercase tracking-wider mb-2">
+                      TEAM COMPETITION RECORD
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <PixelCard className="bg-retro-bg text-center py-3.5 border border-retro-border">
+                        <div className="font-pixel text-[10px] text-retro-muted mb-1">
+                          SEASON RANK
+                        </div>
+                        <div className="font-pixel text-2xl text-retro-gold font-bold">
+                          {displayStats?.seasonRank != null && displayStats.seasonRank > 0
+                            ? `#${displayStats.seasonRank}`
+                            : '—'}
+                        </div>
+                      </PixelCard>
 
-                    <PixelCard className="bg-retro-bg text-center py-3.5 border border-retro-border">
-                      <div className="font-pixel text-[10px] text-retro-muted mb-1">
-                        TEAM EVENTS
-                      </div>
-                      <div className="font-mono text-2xl text-retro-text font-bold">
-                        {displayStats?.teamEventsParticipated ?? 0}
-                      </div>
-                    </PixelCard>
+                      <PixelCard className="bg-retro-bg text-center py-3.5 border border-retro-border">
+                        <div className="font-pixel text-[10px] text-retro-muted mb-1">
+                          TEAM POINTS
+                        </div>
+                        <div className="font-mono text-2xl text-retro-green font-bold">
+                          {(displayStats?.teamEventsParticipated ?? 0) > 0
+                            ? displayStats.teamTotalPoints.toLocaleString()
+                            : '—'}
+                        </div>
+                      </PixelCard>
 
-                    <PixelCard className="bg-retro-bg text-center py-3.5 border border-retro-border">
-                      <div className="font-pixel text-[10px] text-retro-muted mb-1">
-                        AVG TEAM PLACE
-                      </div>
-                      <div className="font-mono text-2xl text-retro-text font-bold">
-                        {displayStats?.teamEventRankAverage != null && displayStats.teamEventRankAverage > 0
-                          ? `#${displayStats.teamEventRankAverage.toFixed(1)}`
-                          : '—'}
-                      </div>
-                    </PixelCard>
+                      <PixelCard className="bg-retro-bg text-center py-3.5 border border-retro-border">
+                        <div className="font-pixel text-[10px] text-retro-muted mb-1">
+                          TEAM EVENTS
+                        </div>
+                        <div className="font-mono text-2xl text-retro-text font-bold">
+                          {displayStats?.teamEventsParticipated ?? 0}
+                        </div>
+                      </PixelCard>
+
+                      <PixelCard className="bg-retro-bg text-center py-3.5 border border-retro-border">
+                        <div className="font-pixel text-[10px] text-retro-muted mb-1">
+                          AVG TEAM PLACE
+                        </div>
+                        <div className="font-mono text-2xl text-retro-text font-bold">
+                          {displayStats?.teamEventRankAverage != null && displayStats.teamEventRankAverage > 0
+                            ? `#${displayStats.teamEventRankAverage.toFixed(1)}`
+                            : '—'}
+                        </div>
+                      </PixelCard>
+                    </div>
                   </div>
-                </div>
 
-                {/* Member Roster Averages */}
-                <div className="mt-4 pt-3 border-t border-retro-border">
-                  <div className="font-pixel text-[10px] text-retro-muted uppercase tracking-wider mb-2">
-                    MEMBER ROSTER AVERAGES
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <PixelCard className="bg-retro-bg text-center py-3 border border-retro-border">
-                      <div className="font-pixel text-[10px] text-retro-muted mb-1">
-                        RANKING AVERAGE
-                      </div>
-                      <div className="font-mono text-xl text-retro-text font-bold">
-                        {displayStats?.rankingAverage != null && displayStats.rankingAverage > 0
-                          ? displayStats.rankingAverage.toFixed(1)
-                          : '—'}
-                      </div>
-                    </PixelCard>
+                  {/* Member Roster Averages */}
+                  <div className="mt-4 pt-3 border-t border-retro-border">
+                    <div className="font-pixel text-[10px] text-retro-muted uppercase tracking-wider mb-2">
+                      MEMBER ROSTER AVERAGES
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <PixelCard className="bg-retro-bg text-center py-3 border border-retro-border">
+                        <div className="font-pixel text-[10px] text-retro-muted mb-1">
+                          RANKING AVERAGE
+                        </div>
+                        <div className="font-mono text-xl text-retro-text font-bold">
+                          {displayStats?.rankingAverage != null && displayStats.rankingAverage > 0
+                            ? displayStats.rankingAverage.toFixed(1)
+                            : '—'}
+                        </div>
+                      </PixelCard>
 
-                    <PixelCard className="bg-retro-bg text-center py-3 border border-retro-border">
-                      <div className="font-pixel text-[10px] text-retro-muted mb-1">
-                        AVG PTS / EVENT
-                      </div>
-                      <div className="font-mono text-xl text-retro-text font-bold">
-                        {displayStats?.averagePointsPerEvent != null &&
-                        displayStats.averagePointsPerEvent > 0
-                          ? displayStats.averagePointsPerEvent.toFixed(1)
-                          : '—'}
-                      </div>
-                    </PixelCard>
+                      <PixelCard className="bg-retro-bg text-center py-3 border border-retro-border">
+                        <div className="font-pixel text-[10px] text-retro-muted mb-1">
+                          AVG PTS / EVENT
+                        </div>
+                        <div className="font-mono text-xl text-retro-text font-bold">
+                          {displayStats?.averagePointsPerEvent != null &&
+                          displayStats.averagePointsPerEvent > 0
+                            ? displayStats.averagePointsPerEvent.toFixed(1)
+                            : '—'}
+                        </div>
+                      </PixelCard>
 
-                    <PixelCard className="bg-retro-bg text-center py-3 border border-retro-border">
-                      <div className="font-pixel text-[10px] text-retro-muted mb-1">
-                        POINTS AVERAGE
-                      </div>
-                      <div className="font-mono text-xl text-retro-green font-bold">
-                        {displayStats?.pointsAverage != null && displayStats.pointsAverage > 0
-                          ? displayStats.pointsAverage.toFixed(1)
-                          : '—'}
-                      </div>
-                    </PixelCard>
+                      <PixelCard className="bg-retro-bg text-center py-3 border border-retro-border">
+                        <div className="font-pixel text-[10px] text-retro-muted mb-1">
+                          POINTS AVERAGE
+                        </div>
+                        <div className="font-mono text-xl text-retro-green font-bold">
+                          {displayStats?.pointsAverage != null && displayStats.pointsAverage > 0
+                            ? displayStats.pointsAverage.toFixed(1)
+                            : '—'}
+                        </div>
+                      </PixelCard>
+                    </div>
                   </div>
                 </div>
               </PixelCard>
@@ -457,8 +535,8 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                         <PixelStack gap={1} className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <Link
-                              to="/$user"
-                              params={{ user: org.slug || org.id }}
+                              to="/t/$team"
+                              params={{ team: org.slug || org.id }}
                               className="font-pixel text-xs text-retro-text hover:text-retro-primary font-bold truncate"
                               title={org.name}
                             >
@@ -509,8 +587,8 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                         <PixelStack gap={1} className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <Link
-                              to="/$user"
-                              params={{ user: t.slug || t.id }}
+                              to="/t/$team"
+                              params={{ team: t.slug || t.id }}
                               className="font-pixel text-xs text-retro-text hover:text-retro-primary font-bold truncate"
                               title={t.name}
                             >
@@ -559,47 +637,45 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                 ) : orgNewsletters.length > 0 ? (
                   <div className="mt-3 flex flex-col gap-3">
                     {orgNewsletters.map((nl) => (
-                        <Link
-                          key={nl.id}
-                          to="/newsletters/$newsletterId"
-                          params={{ newsletterId: nl.id }}
-                          className="block p-3 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
-                        >
-                          <div className="flex items-start gap-3">
-                            {nl.thumbnailUrl && (
-                              <img
-                                src={nl.thumbnailUrl}
-                                alt={nl.title}
-                                className="w-20 h-14 rounded border border-retro-border object-cover bg-retro-bg shrink-0"
-                                onError={(e) => {
-                                  e.currentTarget.style.display = 'none'
-                                }}
-                              />
+                      <Link
+                        key={nl.id}
+                        to="/newsletters/$newsletterId"
+                        params={{ newsletterId: nl.id }}
+                        className="block p-3 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
+                      >
+                        <div className="flex items-start gap-3">
+                          {nl.thumbnailUrl && (
+                            <img
+                              src={nl.thumbnailUrl}
+                              alt={nl.title}
+                              className="w-20 h-14 rounded border border-retro-border object-cover bg-retro-bg shrink-0"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none'
+                              }}
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="font-pixel text-xs text-retro-text font-bold truncate">
+                              {nl.title}
+                            </div>
+                            {nl.summary && (
+                              <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2">
+                                {nl.summary}
+                              </p>
                             )}
-                            <div className="min-w-0 flex-1">
-                              <div className="font-pixel text-xs text-retro-text font-bold truncate">
-                                {nl.title}
-                              </div>
-                              {nl.summary && (
-                                <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2">
-                                  {nl.summary}
-                                </p>
-                              )}
-                              <div className="font-sans text-[11px] text-retro-muted mt-1.5 flex items-center gap-1.5 flex-wrap">
-                                <span>
-                                  By {nl.authorName}
-                                </span>
-                                {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
-                                <span>
-                                  •{' '}
-                                  {nl.publishedAt
-                                    ? formatLocalDateTime(nl.publishedAt)
-                                    : formatLocalDateTime(nl.createdAt)}
-                                </span>
-                              </div>
+                            <div className="font-sans text-[11px] text-retro-muted mt-1.5 flex items-center gap-1.5 flex-wrap">
+                              <span>By {nl.authorName}</span>
+                              {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                              <span>
+                                •{' '}
+                                {nl.publishedAt
+                                  ? formatLocalDateTime(nl.publishedAt)
+                                  : formatLocalDateTime(nl.createdAt)}
+                              </span>
                             </div>
                           </div>
-                        </Link>
+                        </div>
+                      </Link>
                     ))}
                   </div>
                 ) : (
@@ -612,6 +688,48 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
           </div>
         </div>
       </div>
+
+      {/* All Members Modal when roster > 36 */}
+      <PixelModal
+        open={allMembersOpen}
+        onClose={() => setAllMembersOpen(false)}
+        title={`ALL MEMBERS (${memberCount})`}
+      >
+        <div className="max-h-[60vh] overflow-y-auto flex flex-col gap-2 pr-1">
+          {allMembers.map((m) => (
+            <div
+              key={m.userId}
+              className="flex items-center justify-between gap-2 p-2 rounded bg-retro-bg/70 border border-retro-border"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={m.image || '/fallback_avatar.jpg'}
+                  alt={m.name}
+                  onError={(e) => {
+                    e.currentTarget.src = '/fallback_avatar.jpg'
+                  }}
+                  className="w-8 h-8 rounded-full object-cover border border-retro-border bg-retro-bg shrink-0"
+                />
+                <div className="min-w-0">
+                  <UserLink
+                    userId={m.userId}
+                    name={m.name}
+                    slug={m.slug}
+                    siteRole={m.siteRole}
+                    className="font-bold text-xs text-retro-text hover:text-retro-primary truncate"
+                  />
+                  <div className="text-[11px] text-retro-muted font-sans truncate">
+                    @{m.slug || m.userId}
+                  </div>
+                </div>
+              </div>
+              {isStaffRole(m.role) && (
+                <PixelBadge tone="purple">{formatStaffRole(m.role)}</PixelBadge>
+              )}
+            </div>
+          ))}
+        </div>
+      </PixelModal>
     </PixelContainer>
   )
 }

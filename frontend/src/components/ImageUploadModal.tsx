@@ -34,8 +34,14 @@ export const ImageUploadModal: React.FC<ImageUploadModalProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
-  const [uploading, setUploading] = useState(false)
+  const [status, setStatus] = useState<'idle' | 'encoding' | 'uploading'>('idle')
   const [error, setError] = useState<string | null>(null)
+
+  const isBusy = status !== 'idle'
+  const dimensionsHint =
+    preset.maxWidth && preset.maxHeight
+      ? `PNG, JPEG, or WebP (max ${preset.maxWidth}×${preset.maxHeight}px)`
+      : 'PNG, JPEG, or WebP'
 
   useEffect(() => {
     if (!selectedFile) {
@@ -54,7 +60,7 @@ export const ImageUploadModal: React.FC<ImageUploadModalProps> = ({
       setSelectedFile(null)
       setError(null)
       setDragging(false)
-      setUploading(false)
+      setStatus('idle')
     }
   }, [open])
 
@@ -71,15 +77,18 @@ export const ImageUploadModal: React.FC<ImageUploadModalProps> = ({
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setDragging(false)
-    handleFile(e.dataTransfer.files?.[0])
+    if (!isBusy) {
+      handleFile(e.dataTransfer.files?.[0])
+    }
   }
 
   const handleUpload = async () => {
     if (!selectedFile) return
-    setUploading(true)
+    setStatus('encoding')
     setError(null)
     try {
       const encoded = await encodeFileToLosslessWebP(selectedFile, preset)
+      setStatus('uploading')
       const result = await uploadImage({
         purpose,
         contentType: 'image/webp',
@@ -90,14 +99,14 @@ export const ImageUploadModal: React.FC<ImageUploadModalProps> = ({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed. Please try again.')
     } finally {
-      setUploading(false)
+      setStatus('idle')
     }
   }
 
   return (
     <PixelModal
       open={open}
-      onClose={uploading ? () => {} : onClose}
+      onClose={isBusy ? () => {} : onClose}
       title={PURPOSE_TITLES[purpose]}
     >
       <PixelStack gap={4}>
@@ -106,18 +115,22 @@ export const ImageUploadModal: React.FC<ImageUploadModalProps> = ({
         <div
           role="button"
           tabIndex={0}
-          onClick={() => !uploading && fileInputRef.current?.click()}
+          aria-label={`Drop or select a ${purpose} image to upload`}
+          onClick={() => !isBusy && fileInputRef.current?.click()}
           onKeyDown={(e) => {
-            if (!uploading && (e.key === 'Enter' || e.key === ' ')) {
+            if (!isBusy && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault()
               fileInputRef.current?.click()
             }
           }}
           onDragOver={(e) => {
             e.preventDefault()
-            if (!uploading) setDragging(true)
+            if (!isBusy) setDragging(true)
           }}
-          onDragLeave={() => setDragging(false)}
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node)) return
+            setDragging(false)
+          }}
           onDrop={handleDrop}
           className={`flex flex-col items-center justify-center gap-3 p-6 rounded border-2 border-dashed cursor-pointer transition-colors ${
             dragging
@@ -155,7 +168,7 @@ export const ImageUploadModal: React.FC<ImageUploadModalProps> = ({
           )}
 
           <span className="font-sans text-xs text-retro-muted">
-            {selectedFile ? selectedFile.name : 'PNG, JPEG, or WebP'}
+            {selectedFile ? selectedFile.name : dimensionsHint}
           </span>
         </div>
 
@@ -165,7 +178,7 @@ export const ImageUploadModal: React.FC<ImageUploadModalProps> = ({
             variant="ghost"
             tone="neutral"
             size="sm"
-            disabled={uploading}
+            disabled={isBusy}
             onClick={onClose}
           >
             CANCEL
@@ -175,11 +188,15 @@ export const ImageUploadModal: React.FC<ImageUploadModalProps> = ({
             variant="solid"
             tone="purple"
             size="sm"
-            loading={uploading}
-            disabled={!selectedFile || uploading}
+            loading={isBusy}
+            disabled={!selectedFile || isBusy}
             onClick={() => void handleUpload()}
           >
-            {uploading ? 'UPLOADING...' : 'UPLOAD'}
+            {status === 'encoding'
+              ? 'OPTIMIZING...'
+              : status === 'uploading'
+                ? 'UPLOADING...'
+                : 'UPLOAD'}
           </PixelButton>
         </div>
       </PixelStack>

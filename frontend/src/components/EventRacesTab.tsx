@@ -111,7 +111,7 @@ export function EventRacesTab({
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,320px)_minmax(0,1fr)] gap-5 items-start">
           <RaceListPanel
             races={races}
             selectedRaceId={selectedRaceId}
@@ -122,8 +122,9 @@ export function EventRacesTab({
             handleReorderRaces={handleReorderRaces}
             hasStartedOrConcludedRaces={hasStartedOrConcludedRaces}
             setShowCreateRaceModal={setShowCreateRaceModal}
+            isPointsEvent={selectedEvent.scoringType === 1}
           />
-          <div style={{ flex: '2 1 500px', minWidth: 0 }}>
+          <div style={{ minWidth: 0 }}>
             <RaceDetailPane
               selectedEvent={selectedEvent}
               selectedRace={selectedRace}

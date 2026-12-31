@@ -134,6 +134,11 @@ function EventDetailPage() {
     type: 'website',
   })
 
+  // Section tabs & confirmation states
+  const [activeSection, setActiveSection] = useState<'OVERVIEW' | 'STANDINGS' | 'RACES'>('OVERVIEW')
+  const [confirmWithdrawEvent, setConfirmWithdrawEvent] = useState(false)
+  const [confirmWithdrawTeam, setConfirmWithdrawTeam] = useState(false)
+
   // Team Admin self-service roster modal state
   const [showTeamModal, setShowTeamModal] = useState(false)
   const [selectedTeamId, setSelectedTeamId] = useState('')
@@ -163,6 +168,7 @@ function EventDetailPage() {
     let cancelled = false
     setLoadingTeamDetail(true)
     setTeamRosterError(null)
+    setConfirmWithdrawTeam(false)
     void getPublicTeamProfile(selectedTeamId)
       .then((detail) => {
         if (cancelled) return
@@ -194,6 +200,10 @@ function EventDetailPage() {
     mutationFn: (id: string) => joinEvent(id, `Bearer ${session?.session.token ?? ''}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['public-event', eventId] })
+      toast({ tone: 'green', title: 'Signed up for event!' })
+    },
+    onError: (err: any) => {
+      toast({ tone: 'red', title: err?.message || 'Could not sign up for this event.' })
     },
   })
 
@@ -201,6 +211,11 @@ function EventDetailPage() {
     mutationFn: (id: string) => leaveEvent(id, `Bearer ${session?.session.token ?? ''}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['public-event', eventId] })
+      setConfirmWithdrawEvent(false)
+      toast({ tone: 'neutral', title: 'Withdrawn from event.' })
+    },
+    onError: (err: any) => {
+      toast({ tone: 'red', title: err?.message || 'Could not withdraw from this event.' })
     },
   })
 
@@ -230,6 +245,7 @@ function EventDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['public-event', eventId] })
       queryClient.invalidateQueries({ queryKey: ['public-event-races', eventId] })
+      setConfirmWithdrawTeam(false)
       toast({ tone: 'neutral', title: 'Team withdrawn from event.' })
       setShowTeamModal(false)
     },
@@ -274,7 +290,21 @@ function EventDetailPage() {
     )
   }
 
-  if (!event) return null
+  if (!event) {
+    return (
+      <PixelContainer maxWidth="md" padding="md">
+        <PixelEmptyState
+          title="Event Not Found"
+          description="This event may have been removed or the link may be invalid."
+          action={
+            <PixelButton asChild variant="solid" tone="purple" size="sm">
+              <Link to="/events">BACK TO EVENTS</Link>
+            </PixelButton>
+          }
+        />
+      </PixelContainer>
+    )
+  }
 
   const isMember = session && event.members.some((m) => m.userId === session.user.id)
   const isConcluded = event.status === 'CONCLUDED'
@@ -611,23 +641,51 @@ function EventDetailPage() {
                   </PixelButton>
                 ) : (
                   <PixelStack gap={2}>
-                    <PixelButton
-                      variant="solid"
-                      tone={isMember ? 'red' : 'green'}
-                      className="pxl-btn-flat"
-                      disabled={isConcluded || event.status === 'DRAFT' || event.status === 'PENDING_DELETION' || event.signupsLocked || joinMutation.isPending || leaveMutation.isPending || (!isMember && event.participantLimit !== null && event.members.length >= event.participantLimit)}
-                      loading={joinMutation.isPending || leaveMutation.isPending}
-                      onClick={() => {
-                        if (isConcluded) return
-                        if (isMember) {
-                          leaveMutation.mutate(eventId)
-                        } else {
-                          joinMutation.mutate(eventId)
-                        }
-                      }}
-                    >
-                      {isMember ? 'WITHDRAW FROM EVENT' : (event.participantLimit !== null && event.members.length >= event.participantLimit) ? 'EVENT FULL' : 'SIGN UP FOR EVENT'}
-                    </PixelButton>
+                    {isMember && confirmWithdrawEvent ? (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-sans text-xs text-retro-text">
+                          Withdraw from this event?
+                        </span>
+                        <PixelButton
+                          variant="solid"
+                          tone="red"
+                          size="sm"
+                          className="pxl-btn-flat"
+                          loading={leaveMutation.isPending}
+                          disabled={leaveMutation.isPending}
+                          onClick={() => leaveMutation.mutate(eventId)}
+                        >
+                          CONFIRM WITHDRAW
+                        </PixelButton>
+                        <PixelButton
+                          variant="ghost"
+                          tone="neutral"
+                          size="sm"
+                          disabled={leaveMutation.isPending}
+                          onClick={() => setConfirmWithdrawEvent(false)}
+                        >
+                          CANCEL
+                        </PixelButton>
+                      </div>
+                    ) : (
+                      <PixelButton
+                        variant="solid"
+                        tone={isMember ? 'red' : 'green'}
+                        className="pxl-btn-flat"
+                        disabled={isConcluded || event.status === 'DRAFT' || event.status === 'PENDING_DELETION' || event.signupsLocked || joinMutation.isPending || leaveMutation.isPending || (!isMember && event.participantLimit !== null && event.members.length >= event.participantLimit)}
+                        loading={joinMutation.isPending || leaveMutation.isPending}
+                        onClick={() => {
+                          if (isConcluded) return
+                          if (isMember) {
+                            setConfirmWithdrawEvent(true)
+                          } else {
+                            joinMutation.mutate(eventId)
+                          }
+                        }}
+                      >
+                        {isMember ? 'WITHDRAW FROM EVENT' : (event.participantLimit !== null && event.members.length >= event.participantLimit) ? 'EVENT FULL' : 'SIGN UP FOR EVENT'}
+                      </PixelButton>
+                    )}
                     {event.signupsLocked && (
                       <div className="text-retro-muted font-pixel text-xs mt-2">
                         SIGNUPS ARE LOCKED FOR THIS EVENT
@@ -641,7 +699,49 @@ function EventDetailPage() {
         </PixelStack>
       </PixelCard>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+      {/* Sticky Section Tabs */}
+      <div
+        role="tablist"
+        aria-label="Event sections"
+        className="sticky top-0 z-20 bg-retro-bg/95 backdrop-blur-xs py-3 mb-6 border-b-2 border-retro-border flex items-center gap-2 flex-wrap"
+      >
+        <PixelButton
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'OVERVIEW'}
+          variant={activeSection === 'OVERVIEW' ? 'solid' : 'ghost'}
+          tone={activeSection === 'OVERVIEW' ? 'purple' : 'neutral'}
+          size="sm"
+          onClick={() => setActiveSection('OVERVIEW')}
+        >
+          OVERVIEW
+        </PixelButton>
+        <PixelButton
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'STANDINGS'}
+          variant={activeSection === 'STANDINGS' ? 'solid' : 'ghost'}
+          tone={activeSection === 'STANDINGS' ? 'purple' : 'neutral'}
+          size="sm"
+          onClick={() => setActiveSection('STANDINGS')}
+        >
+          STANDINGS
+        </PixelButton>
+        <PixelButton
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'RACES'}
+          variant={activeSection === 'RACES' ? 'solid' : 'ghost'}
+          tone={activeSection === 'RACES' ? 'purple' : 'neutral'}
+          size="sm"
+          onClick={() => setActiveSection('RACES')}
+        >
+          RACES ({event.raceEvents?.length ?? 0})
+        </PixelButton>
+      </div>
+
+      {activeSection === 'OVERVIEW' && (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Left Column: Participants or Registered Teams Panel */}
         <div>
           {event.isTeamEvent ? (
@@ -864,7 +964,7 @@ function EventDetailPage() {
                         {schedule.title || 'UNTITLED'}
                       </div>
                       <div className="text-xs text-retro-muted font-sans">
-                        {new Date(schedule.startsAt).toLocaleString()}
+                        <time dateTime={schedule.startsAt}>{formatLocalDateTime(schedule.startsAt)}</time>
                         {schedule.location && (
                           <span className="block mt-1 font-pixel text-[11px] text-retro-text bg-retro-surface px-2 py-0.5 border border-retro-border pxl-corner-sm inline-flex items-center gap-1">
                             <i className="hn hn-location-pin-solid text-xs text-retro-primary" aria-hidden="true" />
@@ -880,93 +980,113 @@ function EventDetailPage() {
           )}
         </div>
       </div>
-
-      {/* Team Standings */}
-      {event.isTeamEvent && event.scoringType === 1 && (
-        <div className="mt-8">
-          <PixelStack direction="row" gap={3} align="center" wrap className="mb-4">
-            <h2 className="font-pixel text-sm tracking-wider text-retro-gold">
-              TEAM STANDINGS
-            </h2>
-            {event.status === 'OFFICIAL' || event.status === 'CONCLUDED' ? (
-              <PixelBadge tone="green">FINAL</PixelBadge>
-            ) : (
-              <PixelBadge tone="gold">PROVISIONAL</PixelBadge>
-            )}
-          </PixelStack>
-          <div className="public-table">
-            <PixelTable
-              columns={teamStandingsColumns}
-              data={event.teamPointsOverview ?? []}
-              emptyState={
-                <span className="font-pixel text-xs text-retro-muted">NO TEAM RESULTS RECORDED</span>
-              }
-            />
-          </div>
-        </div>
       )}
 
-      {/* Standings (Points) */}
-      {event.pointsOverview && (
-        <div className="mt-8">
-          <PixelStack direction="row" gap={3} align="center" wrap className="mb-4">
-            <h2 className="font-pixel text-sm tracking-wider text-retro-text">
-              {event.isTeamEvent ? 'INDIVIDUAL STANDINGS' : 'STANDINGS (POINTS)'}
-            </h2>
-            {event.status === 'OFFICIAL' || event.status === 'CONCLUDED' ? (
-              <PixelBadge tone="green">FINAL</PixelBadge>
-            ) : (
-              <PixelBadge tone="gold">PROVISIONAL</PixelBadge>
-            )}
-          </PixelStack>
-          <div className="public-table">
-            <PixelTable
-              columns={pointsColumns}
-              data={event.pointsOverview}
-              emptyState={
-                <span className="font-pixel text-xs text-retro-muted">NO RESULTS RECORDED</span>
-              }
-            />
-          </div>
-        </div>
-      )}
+      {/* STANDINGS TAB */}
+      {activeSection === 'STANDINGS' && (
+        <div className="space-y-8">
+          {/* Team Standings */}
+          {event.isTeamEvent && event.scoringType === 1 && (
+            <div>
+              <PixelStack direction="row" gap={3} align="center" wrap className="mb-4">
+                <h2 className="font-pixel text-sm tracking-wider text-retro-gold">
+                  TEAM STANDINGS
+                </h2>
+                {event.status === 'CONCLUDED' ? (
+                  <PixelBadge tone="green">FINAL</PixelBadge>
+                ) : (
+                  <PixelBadge tone="gold">PROVISIONAL</PixelBadge>
+                )}
+              </PixelStack>
+              <div className="public-table">
+                <PixelTable
+                  columns={teamStandingsColumns}
+                  data={event.teamPointsOverview ?? []}
+                  emptyState={
+                    <span className="font-pixel text-xs text-retro-muted">NO TEAM RESULTS RECORDED</span>
+                  }
+                />
+              </div>
+            </div>
+          )}
 
-      {/* Standings (Ladder) */}
-      {event.ladderOverview && (
-        <div className="mt-8">
-          <PixelStack direction="row" gap={3} align="center" wrap className="mb-4">
-            <h2 className="font-pixel text-sm tracking-wider text-retro-text">
-              STANDINGS (LADDER)
-            </h2>
-            {event.status === 'OFFICIAL' || event.status === 'CONCLUDED' ? (
-              <PixelBadge tone="green">FINAL</PixelBadge>
-            ) : (
-              <PixelBadge tone="gold">PROVISIONAL</PixelBadge>
+          {/* Standings (Points) */}
+          {event.pointsOverview && (
+            <div>
+              <PixelStack direction="row" gap={3} align="center" wrap className="mb-4">
+                <h2 className="font-pixel text-sm tracking-wider text-retro-text">
+                  {event.isTeamEvent ? 'INDIVIDUAL STANDINGS' : 'STANDINGS (POINTS)'}
+                </h2>
+                {event.status === 'CONCLUDED' ? (
+                  <PixelBadge tone="green">FINAL</PixelBadge>
+                ) : (
+                  <PixelBadge tone="gold">PROVISIONAL</PixelBadge>
+                )}
+              </PixelStack>
+              <div className="public-table">
+                <PixelTable
+                  columns={pointsColumns}
+                  data={event.pointsOverview}
+                  emptyState={
+                    <span className="font-pixel text-xs text-retro-muted">NO RESULTS RECORDED</span>
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Standings (Ladder) */}
+          {event.ladderOverview && (
+            <div>
+              <PixelStack direction="row" gap={3} align="center" wrap className="mb-4">
+                <h2 className="font-pixel text-sm tracking-wider text-retro-text">
+                  STANDINGS (LADDER)
+                </h2>
+                {event.status === 'CONCLUDED' ? (
+                  <PixelBadge tone="green">FINAL</PixelBadge>
+                ) : (
+                  <PixelBadge tone="gold">PROVISIONAL</PixelBadge>
+                )}
+              </PixelStack>
+              <div className="public-table">
+                <PixelTable
+                  columns={ladderColumns}
+                  data={event.ladderOverview}
+                  emptyState={
+                    <span className="font-pixel text-xs text-retro-muted">NO LADDER RECORDS</span>
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          {!(event.isTeamEvent && event.scoringType === 1) &&
+            !event.pointsOverview &&
+            !event.ladderOverview && (
+              <PixelEmptyState
+                title="No Standings Yet"
+                description="Standings will appear here once race results are recorded."
+              />
             )}
-          </PixelStack>
-          <div className="public-table">
-            <PixelTable
-              columns={ladderColumns}
-              data={event.ladderOverview}
-              emptyState={
-                <span className="font-pixel text-xs text-retro-muted">NO LADDER RECORDS</span>
-              }
-            />
-          </div>
         </div>
       )}
 
       {/* RACES SECTION */}
-      <div className="mt-8">
-        <PixelSectionHeader title="RACES" size="sm" spacing="tight" />
-        <EventRacesList event={event} />
-      </div>
+      {activeSection === 'RACES' && (
+        <div>
+          <PixelSectionHeader title="RACES" size="sm" spacing="tight" />
+          <EventRacesList event={event} />
+        </div>
+      )}
 
       {/* Team Admin Self-Service Roster Modal */}
       {showTeamModal && (
         <PixelModal
           open={showTeamModal}
-          onClose={() => setShowTeamModal(false)}
+          onClose={() => {
+            setConfirmWithdrawTeam(false)
+            setShowTeamModal(false)
+          }}
           title="MANAGE TEAM ROSTER"
         >
           <div className="space-y-4">
@@ -1012,17 +1132,39 @@ function EventDetailPage() {
                   />
                 )}
 
+                {primaryUserIds.length === 0 && (
+                  <PixelAlert
+                    tone="cyan"
+                    message="Select at least 1 Primary roster member to save your team registration."
+                  />
+                )}
+
                 <div className="max-h-64 overflow-y-auto space-y-2 border-2 border-retro-border p-2 bg-retro-bg">
                   {(selectedTeamDetail.members ?? []).map((m) => {
                     const isPrimary = primaryUserIds.includes(m.userId)
                     const isBackup = backupUserIds.includes(m.userId)
+                    const memberClassTier =
+                      (m as { classTier?: string | null }).classTier ??
+                      event.members.find((em) => em.userId === m.userId)?.classTier ??
+                      null
+                    const classTierLabel =
+                      memberClassTier && memberClassTier !== 'PRE_OP' && memberClassTier !== 'OP'
+                        ? CLASS_TIER_LABELS[memberClassTier] ?? memberClassTier
+                        : memberClassTier
+                          ? 'OPEN'
+                          : null
                     return (
                       <div
                         key={m.userId}
                         className="flex items-center justify-between gap-2 p-2 border border-retro-border bg-retro-surface"
                       >
                         <div className="min-w-0">
-                          <div className="text-sm font-medium text-retro-text truncate">{m.name}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-medium text-retro-text truncate">{m.name}</span>
+                            {classTierLabel && (
+                              <PixelBadge tone="neutral">{classTierLabel}</PixelBadge>
+                            )}
+                          </div>
                           <div className="text-xs text-retro-muted truncate">{m.role}</div>
                         </div>
                         <div className="flex gap-1 flex-shrink-0">
@@ -1050,27 +1192,60 @@ function EventDetailPage() {
                   })}
                 </div>
 
-                <div className="flex justify-between items-center gap-2 pt-2 border-t-2 border-retro-border">
+                <div className="flex justify-between items-center gap-2 pt-2 border-t-2 border-retro-border flex-wrap">
                   {selectedTeamAlreadyRegistered ? (
-                    <PixelButton
-                      type="button"
-                      variant="ghost"
-                      tone="red"
-                      size="sm"
-                      loading={withdrawTeamMutation.isPending}
-                      onClick={() => {
-                        if (window.confirm('Withdraw this team and its roster from the event?')) {
-                          withdrawTeamMutation.mutate(selectedTeamId)
-                        }
-                      }}
-                    >
-                      WITHDRAW TEAM
-                    </PixelButton>
+                    confirmWithdrawTeam ? (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-sans text-xs text-retro-text">
+                          Withdraw team &amp; roster?
+                        </span>
+                        <PixelButton
+                          type="button"
+                          variant="solid"
+                          tone="red"
+                          size="sm"
+                          loading={withdrawTeamMutation.isPending}
+                          disabled={withdrawTeamMutation.isPending}
+                          onClick={() => withdrawTeamMutation.mutate(selectedTeamId)}
+                        >
+                          CONFIRM
+                        </PixelButton>
+                        <PixelButton
+                          type="button"
+                          variant="ghost"
+                          tone="neutral"
+                          size="sm"
+                          disabled={withdrawTeamMutation.isPending}
+                          onClick={() => setConfirmWithdrawTeam(false)}
+                        >
+                          KEEP TEAM
+                        </PixelButton>
+                      </div>
+                    ) : (
+                      <PixelButton
+                        type="button"
+                        variant="ghost"
+                        tone="red"
+                        size="sm"
+                        loading={withdrawTeamMutation.isPending}
+                        onClick={() => setConfirmWithdrawTeam(true)}
+                      >
+                        WITHDRAW TEAM
+                      </PixelButton>
+                    )
                   ) : (
                     <span />
                   )}
                   <div className="flex gap-2">
-                    <PixelButton type="button" variant="ghost" tone="neutral" onClick={() => setShowTeamModal(false)}>
+                    <PixelButton
+                      type="button"
+                      variant="ghost"
+                      tone="neutral"
+                      onClick={() => {
+                        setConfirmWithdrawTeam(false)
+                        setShowTeamModal(false)
+                      }}
+                    >
                       CANCEL
                     </PixelButton>
                     <PixelButton
@@ -1299,6 +1474,9 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
 
   const [lineupRaceId, setLineupRaceId] = useState<string | null>(null)
   const [lineupTeamId, setLineupTeamId] = useState<string>('')
+  const [pendingRaceId, setPendingRaceId] = useState<string | null>(null)
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null)
+  const [expandedRaceIds, setExpandedRaceIds] = useState<Record<string, boolean>>({})
 
   const adminTeamIds = new Set(
     (session?.user.teams ?? [])
@@ -1313,6 +1491,9 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
   const addTeamRaceMemberMutation = useMutation({
     mutationFn: ({ raceId, userId }: { raceId: string; userId: string }) =>
       addRaceEventMember(event.id, raceId, userId, `Bearer ${session?.session.token ?? ''}`),
+    onMutate: ({ userId }) => {
+      setPendingUserId(userId)
+    },
     onSuccess: (_, { raceId }) => {
       queryClient.invalidateQueries({ queryKey: ['public-event', event.id] })
       queryClient.invalidateQueries({ queryKey: ['public-event-races', event.id] })
@@ -1321,11 +1502,17 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
     onError: (err: any) => {
       toast({ tone: 'red', title: err?.message || 'Could not add racer to race lineup.' })
     },
+    onSettled: () => {
+      setPendingUserId(null)
+    },
   })
 
   const removeTeamRaceMemberMutation = useMutation({
     mutationFn: ({ raceId, userId }: { raceId: string; userId: string }) =>
       removeRaceEventMember(event.id, raceId, userId, `Bearer ${session?.session.token ?? ''}`),
+    onMutate: ({ userId }) => {
+      setPendingUserId(userId)
+    },
     onSuccess: (_, { raceId }) => {
       queryClient.invalidateQueries({ queryKey: ['public-event', event.id] })
       queryClient.invalidateQueries({ queryKey: ['public-event-races', event.id] })
@@ -1334,15 +1521,22 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
     onError: (err: any) => {
       toast({ tone: 'red', title: err?.message || 'Could not remove racer from race lineup.' })
     },
+    onSettled: () => {
+      setPendingUserId(null)
+    },
   })
 
   const joinRaceMutation = useMutation({
     mutationFn: ({ raceId }: { raceId: string }) =>
       joinRaceEvent(event.id, raceId, `Bearer ${session?.session.token ?? ''}`),
+    onMutate: ({ raceId }) => {
+      setPendingRaceId(raceId)
+    },
     onSuccess: (_, { raceId }) => {
       queryClient.invalidateQueries({ queryKey: ['public-event', event.id] })
       queryClient.invalidateQueries({ queryKey: ['public-event-races', event.id] })
       queryClient.invalidateQueries({ queryKey: ['public-race-results', event.id, raceId] })
+      toast({ tone: 'green', title: 'Signed up for race!' })
     },
     onError: (err: any) => {
       const msg = err?.message || err?.toString() || 'Unknown error'
@@ -1351,15 +1545,22 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
         title: `Could not sign up for this race: ${msg}`,
       })
     },
+    onSettled: () => {
+      setPendingRaceId(null)
+    },
   })
 
   const leaveRaceMutation = useMutation({
     mutationFn: ({ raceId }: { raceId: string }) =>
       leaveRaceEvent(event.id, raceId, `Bearer ${session?.session.token ?? ''}`),
+    onMutate: ({ raceId }) => {
+      setPendingRaceId(raceId)
+    },
     onSuccess: (_, { raceId }) => {
       queryClient.invalidateQueries({ queryKey: ['public-event', event.id] })
       queryClient.invalidateQueries({ queryKey: ['public-event-races', event.id] })
       queryClient.invalidateQueries({ queryKey: ['public-race-results', event.id, raceId] })
+      toast({ tone: 'neutral', title: 'Withdrawn from race.' })
     },
     onError: (err: any) => {
       const msg = err?.message || err?.toString() || 'Unknown error'
@@ -1367,6 +1568,9 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
         tone: 'red',
         title: `Could not withdraw from this race: ${msg}`,
       })
+    },
+    onSettled: () => {
+      setPendingRaceId(null)
     },
   })
 
@@ -1412,10 +1616,19 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
     !event.signupsLocked &&
     (event.status === 'PENDING' || event.status === 'ONGOING')
 
+  let startedShown = 0
+
   return (
-    <PixelStack gap={6} className="mt-4">
+    <PixelStack gap={4} className="mt-4">
       {races.map((race) => {
         const isRaceMember = session && (race.members ?? []).some((rm) => rm.userId === session.user.id)
+        const isRacePending = pendingRaceId === race.id
+        const isOngoing = Boolean(race.startsAt && !race.endsAt)
+        const isConcludedRace = Boolean(race.endsAt)
+        const isStarted = isOngoing || isConcludedRace
+        const defaultExpanded = isOngoing || (isStarted && startedShown < 2)
+        if (isStarted) startedShown += 1
+        const isExpanded = expandedRaceIds[race.id] ?? defaultExpanded
 
         return (
           <PixelCard key={race.id}>
@@ -1423,9 +1636,14 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
               {/* Race Header Info */}
               <PixelStack direction="row" gap={4} align="start" justify="between" wrap>
                 <PixelStack gap={2}>
-                  <h3 className="text-lg font-pixel tracking-wide text-retro-text">
-                    #{race.sequence}. {race.name}
-                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-lg font-pixel tracking-wide text-retro-text">
+                      #{race.sequence}. {race.name}
+                    </h3>
+                    <PixelBadge tone={isOngoing ? 'green' : isConcludedRace ? 'pink' : 'cyan'}>
+                      {isOngoing ? 'LIVE' : isConcludedRace ? 'CONCLUDED' : 'UPCOMING'}
+                    </PixelBadge>
+                  </div>
                   <div className="text-xs text-retro-muted font-sans flex flex-wrap gap-x-4 gap-y-1">
                     <span>TRACK: <strong>{race.trackType}</strong> ({race.distanceMeters}m)</span>
                     <span>LOCATION: <strong>{race.location}</strong></span>
@@ -1480,7 +1698,8 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
                           tone={isRaceMember ? 'red' : 'green'}
                           size="sm"
                           className="pxl-btn-flat font-pixel text-[10px]"
-                          disabled={event.status === 'CONCLUDED' || event.signupsLocked || joinRaceMutation.isPending || leaveRaceMutation.isPending || (!isRaceMember && race.participantLimit !== null && (race.members ?? []).length >= race.participantLimit)}
+                          loading={isRacePending}
+                          disabled={event.status === 'CONCLUDED' || event.signupsLocked || isRacePending || (!isRaceMember && race.participantLimit !== null && (race.members ?? []).length >= race.participantLimit)}
                           onClick={() => {
                             if (isRaceMember) {
                               leaveRaceMutation.mutate({ raceId: race.id })
@@ -1503,7 +1722,8 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
                         tone={isRaceMember ? 'red' : 'green'}
                         size="sm"
                         className="pxl-btn-flat font-pixel text-[10px]"
-                        disabled={event.status === 'CONCLUDED' || event.signupsLocked || joinRaceMutation.isPending || leaveRaceMutation.isPending}
+                        loading={isRacePending}
+                        disabled={event.status === 'CONCLUDED' || event.signupsLocked || isRacePending}
                         onClick={() => {
                           if (isRaceMember) {
                             leaveRaceMutation.mutate({ raceId: race.id })
@@ -1516,23 +1736,37 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
                       </PixelButton>
                     )
                   )}
+                  <PixelButton
+                    type="button"
+                    variant="ghost"
+                    tone="neutral"
+                    size="sm"
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedRaceIds((prev) => ({ ...prev, [race.id]: !isExpanded }))
+                    }
+                  >
+                    {isExpanded ? 'HIDE STANDINGS ▴' : 'SHOW STANDINGS ▾'}
+                  </PixelButton>
                 </PixelStack>
               </PixelStack>
 
-            {/* Standings Table */}
-            <div className="mt-2">
-              <div className="font-pixel text-[11px] text-retro-text mb-2">RACE STANDINGS</div>
-              <RaceStandingsTable
-                eventId={event.id}
-                raceId={race.id}
-                members={event.members}
-                raceGrade={race.grade}
-                scoringRulesMode={event.scoringRulesMode}
-                customScoringTables={event.customScoringTables}
-              />
-            </div>
-          </PixelStack>
-        </PixelCard>
+              {/* Standings Table (only mounted & queried when expanded) */}
+              {isExpanded && (
+                <div className="pt-3 border-t border-retro-border">
+                  <div className="font-pixel text-[11px] text-retro-text mb-2">RACE STANDINGS</div>
+                  <RaceStandingsTable
+                    eventId={event.id}
+                    raceId={race.id}
+                    members={event.members}
+                    raceGrade={race.grade}
+                    scoringRulesMode={event.scoringRulesMode}
+                    customScoringTables={event.customScoringTables}
+                  />
+                </div>
+              )}
+            </PixelStack>
+          </PixelCard>
         )
       })}
 
@@ -1587,7 +1821,7 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
                     <div className="space-y-2">
                       {primaryMembers.map((member) => {
                         const inRace = raceMemberIds.has(member.userId)
-                        const busy = addTeamRaceMemberMutation.isPending || removeTeamRaceMemberMutation.isPending
+                        const isMemberPending = pendingUserId === member.userId
                         return (
                           <div
                             key={member.userId}
@@ -1606,7 +1840,8 @@ function EventRacesList({ event }: { event: eventmanager.EventDetail }) {
                               tone={inRace ? 'red' : 'green'}
                               size="sm"
                               className="pxl-btn-flat font-pixel text-[10px]"
-                              disabled={busy || (!inRace && (teamCapReached || raceCapReached))}
+                              loading={isMemberPending}
+                              disabled={isMemberPending || (!inRace && (teamCapReached || raceCapReached))}
                               onClick={() => {
                                 if (inRace) {
                                   removeTeamRaceMemberMutation.mutate({ raceId: lineupRace.id, userId: member.userId })

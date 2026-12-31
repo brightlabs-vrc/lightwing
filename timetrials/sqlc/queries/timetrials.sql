@@ -244,7 +244,16 @@ JOIN "racecourse" rc ON rc."id" = s."racecourseId"
 JOIN "user" u ON u."id" = s."userId"
 LEFT JOIN "user" rv ON rv."id" = s."reviewedBy"
 WHERE (sqlc.arg(status)::text = '' OR s."status" = sqlc.arg(status)::text)
+  AND (sqlc.arg(racecourse_id)::text = '' OR s."racecourseId" = sqlc.arg(racecourse_id)::text)
+  AND (
+    sqlc.arg(search)::text = ''
+    OR u."name" ILIKE '%' || sqlc.arg(search)::text || '%'
+    OR COALESCE(u."vrchatUsername", '') ILIKE '%' || sqlc.arg(search)::text || '%'
+    OR COALESCE(u."slug", '') ILIKE '%' || sqlc.arg(search)::text || '%'
+    OR rc."name" ILIKE '%' || sqlc.arg(search)::text || '%'
+  )
 ORDER BY
+    CASE WHEN sqlc.arg(racecourse_id)::text != '' AND s."status" = 'APPROVED' THEN s."timeMs" END ASC,
     CASE WHEN s."status" = 'PENDING' THEN s."createdAt" END ASC,
     s."updatedAt" DESC
 LIMIT $1 OFFSET $2;

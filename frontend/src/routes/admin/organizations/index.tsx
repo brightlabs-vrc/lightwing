@@ -1,6 +1,6 @@
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, CounterLabel, Dialog, FormControl, IconButton, Label, Select, TextInput } from '@primer/react'
+import { Button, CounterLabel, Dialog, Flash, FormControl, IconButton, Label, Select, TextInput } from '@primer/react'
 import { ArrowSwitchIcon, PlusIcon, SearchIcon, TrashIcon } from '@primer/octicons-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { requireSiteAdmin } from '../../../lib/auth-guard'
@@ -33,7 +33,8 @@ function AdminOrganizationsPage() {
   const [totalOrgs, setTotalOrgs] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -59,12 +60,19 @@ function AdminOrganizationsPage() {
     return token ? `Bearer ${token}` : null
   }, [session?.session.token])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+
   async function fetchOrganizations() {
     setLoading(true)
     setError(null)
     try {
       const offset = (page - 1) * pageSize
-      const response = await listAdminOrganizations(search, pageSize, offset)
+      const response = await listAdminOrganizations(debouncedSearch, pageSize, offset)
       setOrgs(response.organizations || [])
       setTotalOrgs(response.total || 0)
     } catch (cause) {
@@ -85,7 +93,7 @@ function AdminOrganizationsPage() {
 
   useEffect(() => {
     void fetchOrganizations()
-  }, [page, pageSize, search])
+  }, [page, pageSize, debouncedSearch])
 
   async function handleCreateOrg(evt: React.FormEvent) {
     evt.preventDefault()
@@ -215,9 +223,9 @@ function AdminOrganizationsPage() {
               block
               leadingVisual={SearchIcon}
               placeholder="Search organizations by name or slug..."
-              value={search}
+              value={searchInput}
               onChange={(e) => {
-                setSearch(e.target.value)
+                setSearchInput(e.target.value)
                 setPage(1)
               }}
             />
@@ -288,7 +296,10 @@ function AdminOrganizationsPage() {
               pageSize={pageSize}
               total={totalOrgs}
               onPageChange={setPage}
-              onPageSizeChange={setPageSize}
+              onPageSizeChange={(next) => {
+                setPageSize(next)
+                setPage(1)
+              }}
             />
           </>
         ) : (
@@ -323,7 +334,11 @@ function AdminOrganizationsPage() {
                 onChange={(e) => setOrgLogo(e.target.value)}
                 placeholder="https://example.com/logo.png"
               />
-              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setOrgLogo(url)} />
+              <AdminWebPUploadButton
+                purpose="logo"
+                onUploaded={(url) => setOrgLogo(url)}
+                onError={setCreateError}
+              />
             </FormControl>
 
             <FormControl>
@@ -362,6 +377,10 @@ function AdminOrganizationsPage() {
         <Dialog title="Convert Team to Organization" onClose={() => setIsConvertModalOpen(false)} width="medium">
           <form onSubmit={(e) => void handleConvertTeam(e)} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {convertError && <AlertBanner variant="error">{convertError}</AlertBanner>}
+
+            <Flash variant="warning" style={{ fontSize: '13px' }}>
+              <strong>Irreversible Promotion:</strong> Converting a team into an organization migrates its roster into organization staff and removes its competitive team record.
+            </Flash>
 
             <FormControl required>
               <FormControl.Label>Select Team to Convert</FormControl.Label>

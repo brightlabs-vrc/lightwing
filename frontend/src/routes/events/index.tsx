@@ -1,7 +1,6 @@
-import { useAuth } from '../../hooks/useAuth'
 import { usePageHead } from '../../hooks/usePageHead'
 import { buildSeoMeta } from '../../lib/seo'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { listPublicEvents } from '../../lib/public-api'
@@ -14,13 +13,37 @@ import {
   PixelBadge,
   PixelSectionHeader,
   PixelButton,
-  PixelSpinner,
   PixelEmptyState,
 } from '@pxlkit/ui-kit'
-import type { eventmanager } from '../../lib/client'
 import { PixelSkeletonList } from '../../components/LoadingSkeleton'
 import { EventBanner } from '../../components/EventBanner'
 import type { EventStatus, EventTag } from '../../types'
+
+type EventsTab = 'ACTIVE' | 'CONCLUDED' | 'ALL'
+
+interface EventsSearch {
+  tab?: EventsTab
+  q?: string
+  page?: number
+}
+
+function stripMarkdown(text?: string | null): string {
+  if (!text) return ''
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^[-*+]\s+/gm, '')
+    .replace(/^\d+\.\s+/gm, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 const CLASS_TIER_LABELS: Record<string, string> = {
   PRE_OP: 'PRE-OP',
@@ -63,6 +86,21 @@ const TAG_TONE: Record<EventTag, 'purple' | 'cyan'> = {
 
 export const Route = createFileRoute('/events/')({
   ssr: 'data-only',
+  validateSearch: (search: Record<string, unknown>): EventsSearch => {
+    const rawTab = typeof search.tab === 'string' ? search.tab.toUpperCase() : ''
+    const tab: EventsTab | undefined =
+      rawTab === 'ACTIVE' || rawTab === 'CONCLUDED' || rawTab === 'ALL'
+        ? rawTab
+        : undefined
+    const q = typeof search.q === 'string' && search.q.length > 0 ? search.q : undefined
+    const parsedPage = Number(search.page)
+    const page = Number.isInteger(parsedPage) && parsedPage >= 2 ? parsedPage : undefined
+    return {
+      ...(tab ? { tab } : {}),
+      ...(q ? { q } : {}),
+      ...(page ? { page } : {}),
+    }
+  },
   head: () => ({
     meta: buildSeoMeta({
       title: 'Competitive Events',
@@ -78,28 +116,53 @@ function EventsPage() {
     description: 'Explore competitive racing events on UmaKeiba.',
   })
 
-  const queryClient = useQueryClient()
-  const { session } = useAuth()
-  const [page, setPage] = useState(1)
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
   const [pageSize, setPageSize] = useState(10)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [activeTab, setActiveTab] = useState<'ACTIVE' | 'CONCLUDED' | 'ALL'>('ACTIVE')
 
-  const { data, isLoading, error } = useQuery({
+  const activeTab: EventsTab = search.tab ?? 'ACTIVE'
+  const searchQuery = search.q ?? ''
+  const page = search.page ?? 1
+
+  const updateSearch = (patch: Partial<EventsSearch>) => {
+    void navigate({
+      search: (prev) => {
+        const merged: EventsSearch = { ...prev, ...patch }
+        const next: EventsSearch = {}
+        if (merged.tab && merged.tab !== 'ACTIVE') {
+          next.tab = merged.tab
+        } else if (patch.tab === 'ACTIVE') {
+          // Omit default tab from URL
+        } else if (merged.tab) {
+          next.tab = merged.tab
+        }
+        if (merged.q && merged.q.length > 0) {
+          next.q = merged.q
+        }
+        if (merged.page && merged.page > 1) {
+          next.page = merged.page
+        }
+        return next
+      },
+      replace: true,
+    })
+  }
+
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['public-events'],
     queryFn: () => listPublicEvents(100, 0),
   })
 
   if (isLoading) {
     return (
-      <PixelContainer maxWidth="full" padding="md">
+      <PixelContainer maxWidth="full" padding="md" className="max-w-7xl mx-auto">
         <PixelSectionHeader
           title="COMPETITIVE EVENTS"
           titleTone="purple"
           size="lg"
         />
         <div className="mt-6">
-          <PixelSkeletonList count={3} />
+          <PixelSkeletonList count={4} />
         </div>
       </PixelContainer>
     )
@@ -110,13 +173,29 @@ function EventsPage() {
         <PixelEmptyState
           title="Error loading events"
           description="Something went wrong while fetching the event list."
+          action={
+            <PixelButton
+              type="button"
+              variant="solid"
+              tone="purple"
+              size="sm"
+              onClick={() => void refetch()}
+            >
+              RETRY
+            </PixelButton>
+          }
         />
       </PixelContainer>
     )
   }
 
   // Exclude DRAFT and PENDING_DELETION
-  const allEvents = data?.events.filter((event) => event.status !== 'DRAFT' && event.status !== 'PENDING_DELETION') || []
+  const allEvents =
+    data?.events.filter((event) => event.status !== 'DRAFT' && event.status !== 'PENDING_DELETION') || []
+
+  const activeCount = allEvents.filter((e) => e.status === 'ONGOING' || e.status === 'PENDING').length
+  const concludedCount = allEvents.filter((e) => e.status === 'CONCLUDED').length
+  const allCount = allEvents.length
 
   // Apply tab filter
   const tabFiltered = allEvents.filter((e) => {
@@ -141,10 +220,12 @@ function EventsPage() {
 
   // Paginate
   const totalCount = filteredEvents.length
-  const paginatedEvents = filteredEvents.slice((page - 1) * pageSize, page * pageSize)
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const paginatedEvents = filteredEvents.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   return (
-    <PixelContainer maxWidth="full" padding="md">
+    <PixelContainer maxWidth="full" padding="md" className="max-w-7xl mx-auto">
       <PixelSectionHeader
         title="COMPETITIVE EVENTS"
         titleTone="purple"
@@ -154,55 +235,57 @@ function EventsPage() {
         }
       />
 
-      {/* Centered Search Box */}
-      <div className="flex justify-center mt-6 mb-4">
-        <input
-          type="text"
-          placeholder="Search events by name, description, or organizer..."
-          value={searchQuery}
-          onChange={(e) => {
-            setSearchQuery(e.target.value)
-            setPage(1)
-          }}
-          className="w-full max-w-md px-4 py-2 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary text-center shadow-sm"
-        />
-      </div>
+      {/* Search & Filter Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-6 mb-6">
+        <div className="relative w-full sm:max-w-md">
+          <input
+            type="text"
+            aria-label="Search events"
+            placeholder="Search events by name, description, or organizer..."
+            value={searchQuery}
+            onChange={(e) => {
+              updateSearch({ q: e.target.value, page: 1 })
+            }}
+            className="w-full pl-3.5 pr-9 py-2 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary text-left shadow-sm"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => updateSearch({ q: '', page: 1 })}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-retro-muted hover:text-retro-text text-sm leading-none px-1 cursor-pointer"
+            >
+              ✕
+            </button>
+          )}
+        </div>
 
-      {/* Tab Filter Controls */}
-      <div className="flex flex-wrap justify-center items-center gap-2 mb-6">
-        <PixelButton
-          variant={activeTab === 'ACTIVE' ? 'solid' : 'ghost'}
-          tone={activeTab === 'ACTIVE' ? 'purple' : 'neutral'}
-          size="sm"
-          onClick={() => {
-            setActiveTab('ACTIVE')
-            setPage(1)
-          }}
-        >
-          ACTIVE EVENTS
-        </PixelButton>
-        <PixelButton
-          variant={activeTab === 'CONCLUDED' ? 'solid' : 'ghost'}
-          tone={activeTab === 'CONCLUDED' ? 'purple' : 'neutral'}
-          size="sm"
-          onClick={() => {
-            setActiveTab('CONCLUDED')
-            setPage(1)
-          }}
-        >
-          CONCLUDED EVENTS
-        </PixelButton>
-        <PixelButton
-          variant={activeTab === 'ALL' ? 'solid' : 'ghost'}
-          tone={activeTab === 'ALL' ? 'purple' : 'neutral'}
-          size="sm"
-          onClick={() => {
-            setActiveTab('ALL')
-            setPage(1)
-          }}
-        >
-          SHOW ALL
-        </PixelButton>
+        <div className="flex flex-wrap items-center gap-2">
+          <PixelButton
+            variant={activeTab === 'ACTIVE' ? 'solid' : 'ghost'}
+            tone={activeTab === 'ACTIVE' ? 'purple' : 'neutral'}
+            size="sm"
+            onClick={() => updateSearch({ tab: 'ACTIVE', page: 1 })}
+          >
+            ACTIVE ({activeCount})
+          </PixelButton>
+          <PixelButton
+            variant={activeTab === 'CONCLUDED' ? 'solid' : 'ghost'}
+            tone={activeTab === 'CONCLUDED' ? 'purple' : 'neutral'}
+            size="sm"
+            onClick={() => updateSearch({ tab: 'CONCLUDED', page: 1 })}
+          >
+            CONCLUDED ({concludedCount})
+          </PixelButton>
+          <PixelButton
+            variant={activeTab === 'ALL' ? 'solid' : 'ghost'}
+            tone={activeTab === 'ALL' ? 'purple' : 'neutral'}
+            size="sm"
+            onClick={() => updateSearch({ tab: 'ALL', page: 1 })}
+          >
+            ALL ({allCount})
+          </PixelButton>
+        </div>
       </div>
 
       <PixelStack gap={6}>
@@ -213,84 +296,100 @@ function EventsPage() {
           />
         ) : (
           <>
-            {paginatedEvents.map((event) => {
-              return (
-                <Link
-                  key={event.id}
-                  to="/events/$eventId"
-                  params={{ eventId: event.id }}
-                  className="block"
-                >
-                  <PixelCard className="hover:border-retro-primary transition-all duration-150 overflow-hidden">
-                    <div className="-mx-4 -mt-4 mb-4 h-36 border-b-2 border-retro-border bg-retro-bg overflow-hidden">
-                      <EventBanner
-                        id={event.id}
-                        name={event.name}
-                        bannerUrl={event.bannerUrl}
-                        classRestriction={event.classRestriction}
-                        tag={event.tag}
-                        ownerName={event.ownerName}
-                        ownerLogo={event.ownerLogo}
-                        variant="card"
-                      />
-                    </div>
-                    <PixelStack gap={4}>
-                      <PixelStack direction="row" gap={4} align="start" justify="between" wrap>
-                        <PixelStack gap={2}>
-                          <h2 className="text-xl font-pixel tracking-wide text-retro-text">
-                            {event.name}
-                          </h2>
-                          {event.ownerName && (
-                            <div className="font-pixel text-[11px] text-retro-primary">
-                              ORGANIZER: {event.ownerName.toUpperCase()}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {paginatedEvents.map((event) => {
+                const cleanDescription = stripMarkdown(event.description)
+                return (
+                  <Link
+                    key={event.id}
+                    to="/events/$eventId"
+                    params={{ eventId: event.id }}
+                    className="block h-full"
+                  >
+                    <PixelCard className="h-full flex flex-col hover:border-retro-primary transition-all duration-150 overflow-hidden">
+                      <div className="-mx-4 -mt-4 mb-4 h-36 border-b-2 border-retro-border bg-retro-bg overflow-hidden shrink-0">
+                        <EventBanner
+                          id={event.id}
+                          name={event.name}
+                          bannerUrl={event.bannerUrl}
+                          classRestriction={event.classRestriction}
+                          tag={event.tag}
+                          ownerName={event.ownerName}
+                          ownerLogo={event.ownerLogo}
+                          variant="card"
+                        />
+                      </div>
+                      <PixelStack gap={4} className="flex-1 justify-between">
+                        <PixelStack gap={3}>
+                          <div className="flex items-start justify-between gap-3 flex-wrap">
+                            <h2 className="text-lg font-pixel tracking-wide text-retro-text leading-snug">
+                              {event.name}
+                            </h2>
+                            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                              <PixelBadge tone={TAG_TONE[(event.tag as EventTag) || 'COMMUNITY']}>
+                                {(TAG_LABELS[(event.tag as EventTag) || 'COMMUNITY']).toUpperCase()}
+                              </PixelBadge>
+                              <PixelBadge tone={STATUS_TONE[event.status as EventStatus] || 'neutral'}>
+                                {(STATUS_LABELS[event.status as EventStatus] || event.status).toUpperCase()}
+                              </PixelBadge>
                             </div>
-                          )}
-                          {event.scheduledAt && (
-                            <div className="font-pixel text-[11px] text-retro-gold">
-                              SCHEDULED: {formatLocalDateTime(event.scheduledAt)}
-                            </div>
-                          )}
-                          {event.description && (
-                            <p className="text-base text-retro-muted max-w-2xl font-sans leading-relaxed">
-                              {event.description}
+                          </div>
+
+                          <div className="space-y-1">
+                            {event.ownerName && (
+                              <div className="font-pixel text-[11px] text-retro-primary">
+                                ORGANIZER: {event.ownerName.toUpperCase()}
+                              </div>
+                            )}
+                            {event.scheduledAt && (
+                              <div className="font-pixel text-[11px] text-retro-gold">
+                                SCHEDULED: {formatLocalDateTime(event.scheduledAt)}
+                              </div>
+                            )}
+                          </div>
+
+                          {cleanDescription && (
+                            <p className="text-sm text-retro-muted font-sans leading-relaxed line-clamp-2">
+                              {cleanDescription}
                             </p>
                           )}
                         </PixelStack>
-                        <PixelStack direction="row" gap={2}>
-                          <PixelBadge tone={TAG_TONE[(event.tag as EventTag) || 'COMMUNITY']}>
-                            {(TAG_LABELS[(event.tag as EventTag) || 'COMMUNITY']).toUpperCase()}
+
+                        <PixelStack direction="row" gap={2} wrap>
+                          {event.isTeamEvent && (
+                            <PixelBadge tone="purple">TEAM EVENT</PixelBadge>
+                          )}
+                          {event.signupsLocked && (
+                            <PixelBadge tone="pink">SIGNUPS LOCKED</PixelBadge>
+                          )}
+                          <PixelBadge tone="neutral">
+                            SCORING: {SCORING_LABELS[event.scoringType]?.toUpperCase() || 'UNKNOWN'}
                           </PixelBadge>
-                          <PixelBadge tone={STATUS_TONE[event.status as EventStatus] || 'neutral'}>
-                            {(STATUS_LABELS[event.status as EventStatus] || event.status).toUpperCase()}
+                          <PixelBadge tone="neutral">
+                            CLASS:{' '}
+                            {event.classRestriction && event.classRestriction !== 'PRE_OP' && event.classRestriction !== 'OP'
+                              ? CLASS_TIER_LABELS[event.classRestriction as any]
+                              : 'OPEN'}
                           </PixelBadge>
+                          <PixelBadge tone="neutral">RACES: {event.raceCount}</PixelBadge>
+                          <PixelBadge tone="neutral">MEMBERS: {event.memberCount}</PixelBadge>
                         </PixelStack>
                       </PixelStack>
-
-                      <PixelStack direction="row" gap={4} wrap>
-                        <PixelBadge tone="neutral">
-                          SCORING: {SCORING_LABELS[event.scoringType]?.toUpperCase() || 'UNKNOWN'}
-                        </PixelBadge>
-                        <PixelBadge tone="neutral">
-                          CLASS:{' '}
-                          {event.classRestriction && event.classRestriction !== 'PRE_OP' && event.classRestriction !== 'OP'
-                            ? CLASS_TIER_LABELS[event.classRestriction as any]
-                            : 'OPEN'}
-                        </PixelBadge>
-                        <PixelBadge tone="neutral">RACES: {event.raceCount}</PixelBadge>
-                        <PixelBadge tone="neutral">MEMBERS: {event.memberCount}</PixelBadge>
-                      </PixelStack>
-                    </PixelStack>
-                  </PixelCard>
-                </Link>
-              )
-            })}
+                    </PixelCard>
+                  </Link>
+                )
+              })}
+            </div>
 
             <Pagination
-              page={page}
+              page={safePage}
               pageSize={pageSize}
               total={totalCount}
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
+              onPageChange={(nextPage) => updateSearch({ page: nextPage })}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize)
+                updateSearch({ page: 1 })
+              }}
               variant="pixel"
             />
           </>

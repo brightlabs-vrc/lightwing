@@ -24,7 +24,8 @@ function AdminUsersPage() {
   const navigate = useNavigate()
   const { session } = useAuth()
   const isSiteAdmin = session?.user.siteRole === 'SITE_ADMIN'
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<string>('ALL')
   const [users, setUsers] = useState<auth.UserProfile[]>([])
   const [totalUsers, setTotalUsers] = useState(0)
@@ -40,13 +41,20 @@ function AdminUsersPage() {
     return token ? `Bearer ${token}` : null
   }, [session?.session.token])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+
   async function fetchUsers() {
     if (!authHeader) return
     setLoading(true)
     setError(null)
     try {
       const offset = (page - 1) * pageSize
-      const response = await listAdminUsers(authHeader, search, pageSize, offset)
+      const response = await listAdminUsers(authHeader, debouncedSearch, pageSize, offset)
       setUsers(response.users)
       setTotalUsers(response.total)
     } catch (cause) {
@@ -58,7 +66,7 @@ function AdminUsersPage() {
 
   useEffect(() => {
     void fetchUsers()
-  }, [authHeader, search, page, pageSize])
+  }, [authHeader, debouncedSearch, page, pageSize])
 
   const visibleUsers = useMemo(() => {
     if (roleFilter === 'ALL') return users
@@ -104,9 +112,9 @@ function AdminUsersPage() {
               <TextInput
                 id="user-search-input"
                 leadingVisual={SearchIcon}
-                value={search}
+                value={searchInput}
                 onChange={(evt) => {
-                  setSearch(evt.target.value)
+                  setSearchInput(evt.target.value)
                   setPage(1)
                 }}
                 placeholder="Search name, VRChat, or @handle..."
@@ -147,6 +155,8 @@ function AdminUsersPage() {
                 <tbody>
                   {visibleUsers.map((user) => {
                     const isSelf = user.id === session?.user.id
+                    const displayedTeams = user.teams.slice(0, 2)
+                    const extraTeamsCount = user.teams.length - displayedTeams.length
                     return (
                       <tr key={user.id}>
                         <td>
@@ -159,7 +169,13 @@ function AdminUsersPage() {
                             <div style={{ minWidth: 0 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 <span style={{ fontWeight: 600 }}>
-                                  <UserLink userId={user.id} name={user.vrchatUsername || user.name} />
+                                  <UserLink
+                                    admin
+                                    userId={user.id}
+                                    name={user.vrchatUsername || user.name}
+                                    slug={user.slug}
+                                    siteRole={user.siteRole}
+                                  />
                                 </span>
                                 {isSelf && (
                                   <Label variant="accent" size="small">You</Label>
@@ -193,12 +209,17 @@ function AdminUsersPage() {
                         </td>
                         <td>
                           {user.teams.length > 0 ? (
-                            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', maxHeight: '56px', overflowY: 'auto' }}>
-                              {user.teams.map((t) => (
+                            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+                              {displayedTeams.map((t) => (
                                 <Label key={t.organizationId} variant="secondary" size="small">
                                   {t.name} ({t.role})
                                 </Label>
                               ))}
+                              {extraTeamsCount > 0 && (
+                                <Label variant="accent" size="small">
+                                  +{extraTeamsCount} more
+                                </Label>
+                              )}
                             </div>
                           ) : (
                             <span style={{ color: 'var(--fgColor-muted, #636c76)', fontSize: '12px' }}>None</span>
@@ -237,7 +258,10 @@ function AdminUsersPage() {
               pageSize={pageSize}
               total={totalUsers}
               onPageChange={setPage}
-              onPageSizeChange={setPageSize}
+              onPageSizeChange={(next) => {
+                setPageSize(next)
+                setPage(1)
+              }}
             />
           </>
         ) : (

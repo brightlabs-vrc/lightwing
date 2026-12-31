@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   PixelAlert,
@@ -23,6 +23,7 @@ import { useAuth } from '../hooks/useAuth'
 import { formatLocalDateTime } from '../lib/datetime'
 import { MarkdownEditor } from './MarkdownEditor'
 import { NewsletterArticleView } from './NewsletterArticleView'
+import { LosslessWebPUploadButton } from './LosslessWebPUploadButton'
 import { StaffIcon } from './StaffBadge'
 
 interface OrgNewslettersTabProps {
@@ -40,6 +41,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
   const [newsletters, setNewsletters] = useState<teammanager.Newsletter[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PUBLISHED' | 'DRAFT'>('ALL')
 
   // Composer state
   const [isComposing, setIsComposing] = useState(false)
@@ -47,14 +49,16 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
   const [title, setTitle] = useState('')
   const [thumbnailUrl, setThumbnailUrl] = useState('')
   const [summary, setSummary] = useState('')
-  const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED'>('DRAFT')
   const [content, setContent] = useState('')
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
 
-  // Delete confirmation modal
+  // Delete & unpublish confirmation modals
   const [deleteTarget, setDeleteTarget] = useState<teammanager.Newsletter | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [unpublishTarget, setUnpublishTarget] = useState<teammanager.Newsletter | null>(null)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
 
   const loadNewsletters = useCallback(async () => {
     setLoading(true)
@@ -73,12 +77,25 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
     void loadNewsletters()
   }, [loadNewsletters])
 
+  const isDirty = useMemo(() => {
+    if (!isComposing) return false
+    const origTitle = editingNewsletter?.title ?? ''
+    const origThumb = editingNewsletter?.thumbnailUrl ?? ''
+    const origSummary = editingNewsletter?.summary ?? ''
+    const origContent = editingNewsletter?.content ?? ''
+    return (
+      title !== origTitle ||
+      thumbnailUrl !== origThumb ||
+      summary !== origSummary ||
+      content !== origContent
+    )
+  }, [isComposing, editingNewsletter, title, thumbnailUrl, summary, content])
+
   const openNewComposer = () => {
     setEditingNewsletter(null)
     setTitle('')
     setThumbnailUrl('')
     setSummary('')
-    setStatus('DRAFT')
     setContent('')
     setFormError(null)
     setIsComposing(true)
@@ -89,19 +106,27 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
     setTitle(nl.title)
     setThumbnailUrl(nl.thumbnailUrl ?? '')
     setSummary(nl.summary ?? '')
-    setStatus(nl.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT')
     setContent(nl.content)
     setFormError(null)
     setIsComposing(true)
   }
 
-  const closeComposer = () => {
+  const closeComposerImmediate = () => {
+    setDiscardConfirmOpen(false)
     setIsComposing(false)
     setEditingNewsletter(null)
     setFormError(null)
   }
 
-  const handleSave = async (e: React.FormEvent, overrideStatus?: 'DRAFT' | 'PUBLISHED') => {
+  const requestCloseComposer = () => {
+    if (isDirty) {
+      setDiscardConfirmOpen(true)
+      return
+    }
+    closeComposerImmediate()
+  }
+
+  const handleSave = async (e: React.FormEvent, targetStatus: 'DRAFT' | 'PUBLISHED') => {
     e.preventDefault()
     const trimmedTitle = title.trim()
     if (!trimmedTitle) {
@@ -109,7 +134,6 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
       return
     }
 
-    const finalStatus = overrideStatus ?? status
     setSaving(true)
     setFormError(null)
     try {
@@ -122,11 +146,11 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
           thumbnailUrl: thumbnailUrl.trim(),
           clearThumbnail: !thumbnailUrl.trim(),
           content,
-          status: finalStatus,
+          status: targetStatus,
         })
         toast({
           tone: 'green',
-          title: finalStatus === 'PUBLISHED' ? 'Newsletter published!' : 'Newsletter draft saved.',
+          title: targetStatus === 'PUBLISHED' ? 'Newsletter published!' : 'Newsletter draft saved.',
         })
       } else {
         await createNewsletter({
@@ -135,14 +159,14 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
           summary: summary.trim(),
           thumbnailUrl: thumbnailUrl.trim(),
           content,
-          status: finalStatus,
+          status: targetStatus,
         })
         toast({
           tone: 'green',
-          title: finalStatus === 'PUBLISHED' ? 'Newsletter published!' : 'Newsletter draft created.',
+          title: targetStatus === 'PUBLISHED' ? 'Newsletter published!' : 'Newsletter draft created.',
         })
       }
-      closeComposer()
+      closeComposerImmediate()
       await loadNewsletters()
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Failed to save newsletter')
@@ -151,8 +175,8 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
     }
   }
 
-  const handleQuickToggleStatus = async (nl: teammanager.Newsletter) => {
-    const nextStatus = nl.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'
+  const performToggleStatus = async (nl: teammanager.Newsletter, nextStatus: 'DRAFT' | 'PUBLISHED') => {
+    setTogglingId(nl.id)
     try {
       await updateNewsletter({
         id: nl.id,
@@ -168,12 +192,15 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
         tone: 'green',
         title: nextStatus === 'PUBLISHED' ? 'Newsletter published!' : 'Newsletter unpublished to draft.',
       })
+      setUnpublishTarget(null)
       await loadNewsletters()
     } catch (cause) {
       toast({
         tone: 'red',
         title: cause instanceof Error ? cause.message : 'Failed to update newsletter status',
       })
+    } finally {
+      setTogglingId(null)
     }
   }
 
@@ -195,9 +222,27 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
     }
   }
 
+  const counts = useMemo(() => {
+    let published = 0
+    let draft = 0
+    for (const nl of newsletters) {
+      if (nl.status === 'PUBLISHED') published += 1
+      else draft += 1
+    }
+    return { all: newsletters.length, published, draft }
+  }, [newsletters])
+
+  const filteredNewsletters = useMemo(() => {
+    if (statusFilter === 'ALL') return newsletters
+    return newsletters.filter((nl) =>
+      statusFilter === 'PUBLISHED' ? nl.status === 'PUBLISHED' : nl.status !== 'PUBLISHED',
+    )
+  }, [newsletters, statusFilter])
+
   if (isComposing) {
     const authorName = session?.user?.name || 'Organization Staff'
     const authorImage = session?.user?.image || null
+    const previewStatus = editingNewsletter?.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT'
 
     return (
       <PixelStack gap={6}>
@@ -208,7 +253,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
               titleTone="purple"
               size="sm"
             />
-            <PixelButton variant="ghost" tone="neutral" size="sm" onClick={closeComposer}>
+            <PixelButton type="button" variant="ghost" tone="neutral" size="sm" onClick={requestCloseComposer}>
               ← BACK TO NEWSLETTERS
             </PixelButton>
           </PixelStack>
@@ -216,7 +261,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
 
         {formError && <PixelAlert tone="red" message={formError} />}
 
-        <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-6">
+        <form onSubmit={(e) => void handleSave(e, previewStatus)} className="flex flex-col gap-6">
           {/* Dedicated Form for Title & Thumbnail URL */}
           <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
             <PixelStack gap={4}>
@@ -233,13 +278,20 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                     required
                   />
 
-                  <PixelInput
-                    label="THUMBNAIL URL"
-                    type="url"
-                    value={thumbnailUrl}
-                    onChange={(e) => setThumbnailUrl(e.target.value)}
-                    placeholder="https://example.com/banner.png"
-                  />
+                  <div className="space-y-2">
+                    <PixelInput
+                      label="THUMBNAIL URL"
+                      type="url"
+                      value={thumbnailUrl}
+                      onChange={(e) => setThumbnailUrl(e.target.value)}
+                      placeholder="https://example.com/banner.png"
+                    />
+                    <LosslessWebPUploadButton
+                      purpose="banner"
+                      label="UPLOAD THUMBNAIL"
+                      onUploaded={(url) => setThumbnailUrl(url)}
+                    />
+                  </div>
 
                   <PixelInput
                     label="SUMMARY / EXCERPT (OPTIONAL)"
@@ -248,32 +300,6 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                     placeholder="A short teaser shown on newsletter cards and link previews..."
                     maxLength={320}
                   />
-
-                  <div className="flex flex-col gap-1.5">
-                    <label className="font-pixel text-[11px] text-retro-muted uppercase tracking-wider">
-                      PUBLISH STATUS
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <PixelButton
-                        type="button"
-                        size="sm"
-                        variant={status === 'DRAFT' ? 'solid' : 'outline'}
-                        tone={status === 'DRAFT' ? 'gold' : 'neutral'}
-                        onClick={() => setStatus('DRAFT')}
-                      >
-                        DRAFT
-                      </PixelButton>
-                      <PixelButton
-                        type="button"
-                        size="sm"
-                        variant={status === 'PUBLISHED' ? 'solid' : 'outline'}
-                        tone={status === 'PUBLISHED' ? 'green' : 'neutral'}
-                        onClick={() => setStatus('PUBLISHED')}
-                      >
-                        PUBLISHED
-                      </PixelButton>
-                    </div>
-                  </div>
                 </div>
 
                 {/* Live Thumbnail Preview Box */}
@@ -293,7 +319,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                       />
                     ) : (
                       <span className="font-sans text-xs text-retro-muted italic px-4 text-center">
-                        Enter a Thumbnail URL to preview the cover image.
+                        Enter a Thumbnail URL or upload an image to preview the cover.
                       </span>
                     )}
                   </div>
@@ -323,7 +349,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                     summary={summary}
                     thumbnailUrl={thumbnailUrl}
                     content={markdownBody}
-                    status={status}
+                    status={previewStatus}
                     ownerType={
                       (organization.isOrganization ?? (!organization.primaryOrganizationId || organization.primaryOrganizationId === organization.id))
                         ? 'ORGANIZATION'
@@ -336,7 +362,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                     authorId={editingNewsletter?.authorId}
                     authorName={editingNewsletter?.authorName || authorName}
                     authorImage={editingNewsletter?.authorImage || authorImage}
-                    publishedAt={editingNewsletter?.publishedAt || (status === 'PUBLISHED' ? new Date().toISOString() : null)}
+                    publishedAt={editingNewsletter?.publishedAt || null}
                     editedAt={editingNewsletter?.editedAt}
                     editedByUserId={editingNewsletter?.editedByUserId}
                     editedByName={editingNewsletter?.editedByName}
@@ -351,7 +377,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                   variant="ghost"
                   tone="neutral"
                   size="sm"
-                  onClick={closeComposer}
+                  onClick={requestCloseComposer}
                   disabled={saving}
                 >
                   CANCEL
@@ -380,6 +406,38 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
             </PixelStack>
           </PixelCard>
         </form>
+
+        <PixelModal
+          open={discardConfirmOpen}
+          onClose={() => setDiscardConfirmOpen(false)}
+          title="DISCARD UNSAVED CHANGES?"
+        >
+          <PixelStack gap={4}>
+            <p className="font-sans text-sm text-retro-text">
+              You have unsaved changes in this newsletter. Leaving now will discard your edits.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-retro-border">
+              <PixelButton
+                type="button"
+                variant="ghost"
+                tone="neutral"
+                size="sm"
+                onClick={() => setDiscardConfirmOpen(false)}
+              >
+                KEEP EDITING
+              </PixelButton>
+              <PixelButton
+                type="button"
+                variant="solid"
+                tone="red"
+                size="sm"
+                onClick={closeComposerImmediate}
+              >
+                DISCARD CHANGES
+              </PixelButton>
+            </div>
+          </PixelStack>
+        </PixelModal>
       </PixelStack>
     )
   }
@@ -406,6 +464,29 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
             + NEW NEWSLETTER
           </PixelButton>
         </PixelStack>
+
+        {newsletters.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-4 pt-3 border-t border-retro-border">
+            {(
+              [
+                { key: 'ALL', label: `ALL (${counts.all})`, tone: 'purple' as const },
+                { key: 'PUBLISHED', label: `PUBLISHED (${counts.published})`, tone: 'green' as const },
+                { key: 'DRAFT', label: `DRAFT (${counts.draft})`, tone: 'gold' as const },
+              ] as const
+            ).map((chip) => (
+              <PixelButton
+                key={chip.key}
+                type="button"
+                variant={statusFilter === chip.key ? 'solid' : 'ghost'}
+                tone={statusFilter === chip.key ? chip.tone : 'neutral'}
+                size="sm"
+                onClick={() => setStatusFilter(chip.key)}
+              >
+                {chip.label}
+              </PixelButton>
+            ))}
+          </div>
+        )}
       </PixelCard>
 
       {error && <PixelAlert tone="red" message={error} />}
@@ -426,97 +507,167 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
             </PixelButton>
           </PixelStack>
         </PixelCard>
+      ) : filteredNewsletters.length === 0 ? (
+        <PixelCard className="bg-retro-surface border-2 border-retro-border text-center py-8">
+          <PixelStack gap={3} align="center">
+            <div className="font-pixel text-xs text-retro-muted">
+              NO {statusFilter} NEWSLETTERS FOUND.
+            </div>
+            <PixelButton
+              type="button"
+              variant="outline"
+              tone="cyan"
+              size="sm"
+              onClick={() => setStatusFilter('ALL')}
+            >
+              SHOW ALL
+            </PixelButton>
+          </PixelStack>
+        </PixelCard>
       ) : (
         <div className="grid grid-cols-1 gap-4">
-          {newsletters.map((nl) => (
-            <PixelCard
-              key={nl.id}
-              className="bg-retro-surface border-2 border-retro-border hover:border-retro-primary transition-colors"
-            >
-              <div className="flex flex-col sm:flex-row gap-4 justify-between items-start">
-                <div className="flex gap-4 min-w-0 flex-1">
-                  {nl.thumbnailUrl && (
-                    <img
-                      src={nl.thumbnailUrl}
-                      alt={nl.title}
-                      className="w-24 h-16 rounded border border-retro-border object-cover bg-retro-bg shrink-0 hidden sm:block"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none'
-                      }}
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <PixelBadge tone={nl.status === 'PUBLISHED' ? 'green' : 'gold'}>
-                        {nl.status}
-                      </PixelBadge>
-                      {nl.editedAt && (
-                        <PixelBadge tone="gold">EDITED</PixelBadge>
-                      )}
-                      <span className="font-sans text-xs text-retro-muted">
-                        {nl.publishedAt
-                          ? `Published ${formatLocalDateTime(nl.publishedAt)}`
-                          : `Updated ${formatLocalDateTime(nl.updatedAt)}`}
-                      </span>
-                      {nl.editedAt && (
-                        <span className="font-sans text-xs text-retro-muted">
-                          • Edited {formatLocalDateTime(nl.editedAt)}
-                          {nl.editedByName ? ` by ${nl.editedByName}` : ''}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="font-pixel text-sm text-retro-text font-bold truncate">
-                      {nl.title}
-                    </h3>
-                    {nl.summary && (
-                      <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2">
-                        {nl.summary}
-                      </p>
+          {filteredNewsletters.map((nl) => {
+            const isToggling = togglingId === nl.id
+            return (
+              <PixelCard
+                key={nl.id}
+                className="bg-retro-surface border-2 border-retro-border hover:border-retro-primary transition-colors"
+              >
+                <div className="flex flex-col sm:flex-row gap-4 justify-between items-start">
+                  <div className="flex gap-4 min-w-0 flex-1">
+                    {nl.thumbnailUrl && (
+                      <img
+                        src={nl.thumbnailUrl}
+                        alt={nl.title}
+                        className="w-24 h-16 rounded border border-retro-border object-cover bg-retro-bg shrink-0 hidden sm:block"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none'
+                        }}
+                      />
                     )}
-                    <div className="font-sans text-[11px] text-retro-muted mt-1 flex items-center gap-1.5 flex-wrap">
-                      <span>By {nl.authorName}</span>
-                      {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <PixelBadge tone={nl.status === 'PUBLISHED' ? 'green' : 'gold'}>
+                          {nl.status}
+                        </PixelBadge>
+                        {nl.editedAt && (
+                          <PixelBadge tone="gold">EDITED</PixelBadge>
+                        )}
+                        <span className="font-sans text-xs text-retro-muted">
+                          {nl.publishedAt
+                            ? `Published ${formatLocalDateTime(nl.publishedAt)}`
+                            : `Updated ${formatLocalDateTime(nl.updatedAt)}`}
+                        </span>
+                        {nl.editedAt && (
+                          <span className="font-sans text-xs text-retro-muted">
+                            • Edited {formatLocalDateTime(nl.editedAt)}
+                            {nl.editedByName ? ` by ${nl.editedByName}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-pixel text-sm text-retro-text font-bold truncate">
+                        {nl.title}
+                      </h3>
+                      {nl.summary && (
+                        <p className="font-sans text-xs text-retro-muted mt-1 line-clamp-2">
+                          {nl.summary}
+                        </p>
+                      )}
+                      <div className="font-sans text-[11px] text-retro-muted mt-1 flex items-center gap-1.5 flex-wrap">
+                        <span>By {nl.authorName}</span>
+                        {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {nl.status === 'PUBLISHED' && (
-                    <PixelButton asChild variant="ghost" tone="cyan" size="sm">
-                      <Link to="/newsletters/$newsletterId" params={{ newsletterId: nl.id }}>
-                        VIEW
-                      </Link>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {nl.status === 'PUBLISHED' && (
+                      <PixelButton asChild variant="ghost" tone="cyan" size="sm">
+                        <Link to="/newsletters/$newsletterId" params={{ newsletterId: nl.id }}>
+                          VIEW
+                        </Link>
+                      </PixelButton>
+                    )}
+                    <PixelButton
+                      type="button"
+                      variant="outline"
+                      tone="neutral"
+                      size="sm"
+                      onClick={() => openEditComposer(nl)}
+                    >
+                      EDIT
                     </PixelButton>
-                  )}
-                  <PixelButton
-                    variant="outline"
-                    tone="neutral"
-                    size="sm"
-                    onClick={() => openEditComposer(nl)}
-                  >
-                    EDIT
-                  </PixelButton>
-                  <PixelButton
-                    variant="soft"
-                    tone={nl.status === 'PUBLISHED' ? 'gold' : 'green'}
-                    size="sm"
-                    onClick={() => void handleQuickToggleStatus(nl)}
-                  >
-                    {nl.status === 'PUBLISHED' ? 'UNPUBLISH' : 'PUBLISH'}
-                  </PixelButton>
-                  <PixelButton
-                    variant="ghost"
-                    tone="red"
-                    size="sm"
-                    onClick={() => setDeleteTarget(nl)}
-                  >
-                    DELETE
-                  </PixelButton>
+                    <PixelButton
+                      type="button"
+                      variant="soft"
+                      tone={nl.status === 'PUBLISHED' ? 'gold' : 'green'}
+                      size="sm"
+                      loading={isToggling}
+                      disabled={isToggling}
+                      onClick={() => {
+                        if (nl.status === 'PUBLISHED') {
+                          setUnpublishTarget(nl)
+                        } else {
+                          void performToggleStatus(nl, 'PUBLISHED')
+                        }
+                      }}
+                    >
+                      {nl.status === 'PUBLISHED' ? 'UNPUBLISH' : 'PUBLISH'}
+                    </PixelButton>
+                    <PixelButton
+                      type="button"
+                      variant="ghost"
+                      tone="red"
+                      size="sm"
+                      onClick={() => setDeleteTarget(nl)}
+                    >
+                      DELETE
+                    </PixelButton>
+                  </div>
                 </div>
-              </div>
-            </PixelCard>
-          ))}
+              </PixelCard>
+            )
+          })}
         </div>
+      )}
+
+      {unpublishTarget && (
+        <PixelModal
+          open={Boolean(unpublishTarget)}
+          onClose={() => {
+            if (!togglingId) setUnpublishTarget(null)
+          }}
+          title="UNPUBLISH NEWSLETTER"
+        >
+          <PixelStack gap={4}>
+            <p className="font-sans text-sm text-retro-text">
+              Move <strong className="text-retro-primary">{unpublishTarget.title}</strong> back to draft? It will no longer appear on the public newsletters feed until republished.
+            </p>
+            <div className="flex justify-end gap-2">
+              <PixelButton
+                type="button"
+                variant="ghost"
+                tone="neutral"
+                size="sm"
+                onClick={() => setUnpublishTarget(null)}
+                disabled={Boolean(togglingId)}
+              >
+                CANCEL
+              </PixelButton>
+              <PixelButton
+                type="button"
+                variant="solid"
+                tone="gold"
+                size="sm"
+                loading={togglingId === unpublishTarget.id}
+                disabled={Boolean(togglingId)}
+                onClick={() => void performToggleStatus(unpublishTarget, 'DRAFT')}
+              >
+                UNPUBLISH
+              </PixelButton>
+            </div>
+          </PixelStack>
+        </PixelModal>
       )}
 
       {deleteTarget && (
@@ -532,6 +683,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
             </p>
             <div className="flex justify-end gap-2">
               <PixelButton
+                type="button"
                 variant="ghost"
                 tone="neutral"
                 size="sm"
@@ -541,6 +693,7 @@ export const OrgNewslettersTab: React.FC<OrgNewslettersTabProps> = ({
                 CANCEL
               </PixelButton>
               <PixelButton
+                type="button"
                 variant="solid"
                 tone="red"
                 size="sm"

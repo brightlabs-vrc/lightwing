@@ -71,9 +71,11 @@ type ListMySubmissionsResponse struct {
 }
 
 type ListAdminQueueRequest struct {
-	Status string `query:"status"` // "PENDING" (default), "APPROVED", "REJECTED", or "ALL"
-	Limit  int    `query:"limit"`
-	Offset int    `query:"offset"`
+	Status       string `query:"status"` // "PENDING" (default), "APPROVED", "REJECTED", or "ALL"
+	RacecourseID string `query:"racecourseId"`
+	Search       string `query:"search"`
+	Limit        int    `query:"limit"`
+	Offset       int    `query:"offset"`
 }
 
 type ListAdminQueueResponse struct {
@@ -341,6 +343,8 @@ func listAdminQueue(ctx context.Context, actor *auth.Actor, p *ListAdminQueueReq
 		return nil, err
 	}
 	status := "PENDING"
+	racecourseID := ""
+	search := ""
 	limit := 50
 	offset := 0
 	if p != nil {
@@ -353,6 +357,8 @@ func listAdminQueue(ctx context.Context, actor *auth.Actor, p *ListAdminQueueReq
 				return nil, &errs.Error{Code: errs.InvalidArgument, Message: "invalid status filter"}
 			}
 		}
+		racecourseID = strings.TrimSpace(p.RacecourseID)
+		search = strings.TrimSpace(p.Search)
 		if p.Limit > 0 && p.Limit <= 100 {
 			limit = p.Limit
 		}
@@ -362,9 +368,11 @@ func listAdminQueue(ctx context.Context, actor *auth.Actor, p *ListAdminQueueReq
 	}
 
 	rows, err := q().ListAdminSubmissionQueue(ctx, sqlc.ListAdminSubmissionQueueParams{
-		Limit:  int32(limit),
-		Offset: int32(offset),
-		Status: status,
+		Limit:        int32(limit),
+		Offset:       int32(offset),
+		Status:       status,
+		RacecourseID: racecourseID,
+		Search:       search,
 	})
 	if err != nil {
 		return nil, errs.WrapCode(err, errs.Internal, "failed to load time trial queue")

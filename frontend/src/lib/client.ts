@@ -3079,6 +3079,8 @@ export namespace timetrials {
          */
         Status: string
 
+        RacecourseID?: string
+        Search?: string
         Limit: number
         Offset: number
     }
@@ -3302,9 +3304,11 @@ export namespace timetrials {
         public async ListAdminQueue(params: ListAdminQueueRequest): Promise<ListAdminQueueResponse> {
             // Convert our params into the objects we need for the request
             const query = makeRecord<string, string | string[]>({
-                limit:  String(params.Limit),
-                offset: String(params.Offset),
-                status: params.Status,
+                limit:        String(params.Limit),
+                offset:       String(params.Offset),
+                racecourseId: params.RacecourseID ?? "",
+                search:       params.Search ?? "",
+                status:       params.Status,
             })
 
             // Now make the actual call to the API

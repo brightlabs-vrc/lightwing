@@ -1,5 +1,5 @@
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Button,
   CounterLabel,
@@ -18,6 +18,7 @@ import {
   PencilIcon,
   PlusIcon,
   SearchIcon,
+  SyncIcon,
   TrashIcon,
   XIcon,
 } from '@primer/octicons-react'
@@ -38,6 +39,7 @@ import { UserLink } from '../../components/UserLink'
 import { PrimerSkeletonList } from '../../components/LoadingSkeleton'
 import { DangerZoneDeleteDialog } from '../../components/DangerZoneDeleteDialog'
 import { MarkdownView } from '../../components/MarkdownView'
+import { AdminWebPUploadButton } from '../../components/admin/AdminWebPUploadButton'
 import type { teammanager } from '../../lib/client'
 
 export const Route = createFileRoute('/admin/newsletters')({
@@ -64,7 +66,8 @@ function AdminNewslettersPage() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [ownerTypeFilter, setOwnerTypeFilter] = useState('')
   const [loading, setLoading] = useState(true)
@@ -89,13 +92,20 @@ function AdminNewslettersPage() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+
   const fetchNewsletters = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
       const offset = (page - 1) * pageSize
       const res = await listAdminNewsletters({
-        Search: search.trim(),
+        Search: debouncedSearch,
         Status: statusFilter,
         OwnerType: ownerTypeFilter,
         OwnerID: searchOwnerId,
@@ -109,7 +119,7 @@ function AdminNewslettersPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, pageSize, search, statusFilter, ownerTypeFilter, searchOwnerId])
+  }, [page, pageSize, debouncedSearch, statusFilter, ownerTypeFilter, searchOwnerId])
 
   useEffect(() => {
     void fetchNewsletters()
@@ -148,6 +158,14 @@ function AdminNewslettersPage() {
       setLoadingPublishers(false)
     }
   }
+
+  const resolvedOwnerName = useMemo(() => {
+    if (!searchOwnerId) return null
+    const fromNewsletters = newsletters.find((nl) => nl.organizationId === searchOwnerId)?.organizationName
+    if (fromNewsletters) return fromNewsletters
+    const fromOptions = publisherOptions.find((opt) => opt.id === searchOwnerId)?.name
+    return fromOptions || null
+  }, [searchOwnerId, newsletters, publisherOptions])
 
   function openCreateDialog() {
     setEditingTarget(null)
@@ -276,42 +294,46 @@ function AdminNewslettersPage() {
         { label: 'Newsletters' },
       ]}
       actions={
-        <Button
-          type="button"
-          variant="primary"
-          leadingVisual={PlusIcon}
-          onClick={openCreateDialog}
-        >
-          New Newsletter
-        </Button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Button
+            type="button"
+            leadingVisual={SyncIcon}
+            onClick={() => void fetchNewsletters()}
+            disabled={loading}
+          >
+            Refresh
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            leadingVisual={PlusIcon}
+            onClick={openCreateDialog}
+          >
+            New Newsletter
+          </Button>
+        </div>
       }
     >
       {error && <AlertBanner variant="error">{error}</AlertBanner>}
       {success && <AlertBanner variant="success">{success}</AlertBanner>}
 
       {searchOwnerId && (
-        <div
-          style={{
-            marginBottom: '12px',
-            padding: '10px 14px',
-            borderRadius: '6px',
-            border: '1px solid var(--borderColor-accent-muted, #54aeff66)',
-            backgroundColor: 'var(--bgColor-accent-muted, #ddf4ff)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            flexWrap: 'wrap',
-            fontSize: '13px',
-          }}
+        <AlertBanner
+          variant="info"
+          action={
+            <Button size="small" leadingVisual={XIcon} onClick={clearOwnerFilter}>
+              Clear Publisher Filter
+            </Button>
+          }
         >
-          <span>
-            Filtering newsletters for publisher ID <code>{searchOwnerId}</code>.
-          </span>
-          <Button size="small" leadingVisual={XIcon} onClick={clearOwnerFilter}>
-            Clear Publisher Filter
-          </Button>
-        </div>
+          Filtering newsletters for publisher{' '}
+          {resolvedOwnerName ? (
+            <strong>{resolvedOwnerName}</strong>
+          ) : (
+            <code>{searchOwnerId}</code>
+          )}
+          .
+        </AlertBanner>
       )}
 
       <section className="primer-box">
@@ -366,9 +388,9 @@ function AdminNewslettersPage() {
                 block
                 leadingVisual={SearchIcon}
                 placeholder="Search title, publisher, author..."
-                value={search}
+                value={searchInput}
                 onChange={(e) => {
-                  setSearch(e.target.value)
+                  setSearchInput(e.target.value)
                   setPage(1)
                 }}
               />
@@ -588,18 +610,16 @@ function AdminNewslettersPage() {
               })}
             </div>
 
-            <div style={{ padding: '12px 16px', borderTop: '1px solid var(--borderColor-default, #d0d7de)' }}>
-              <Pagination
-                page={page}
-                pageSize={pageSize}
-                total={total}
-                onPageChange={setPage}
-                onPageSizeChange={(next) => {
-                  setPageSize(next)
-                  setPage(1)
-                }}
-              />
-            </div>
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => {
+                setPageSize(next)
+                setPage(1)
+              }}
+            />
           </>
         ) : (
           <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--fgColor-muted, #636c76)' }}>
@@ -677,7 +697,7 @@ function AdminNewslettersPage() {
               />
             </FormControl>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', alignItems: 'start' }}>
               <FormControl>
                 <FormControl.Label>Thumbnail URL</FormControl.Label>
                 <TextInput
@@ -686,6 +706,28 @@ function AdminNewslettersPage() {
                   onChange={(e) => setThumbnailUrl(e.target.value)}
                   placeholder="https://example.com/banner.png"
                 />
+                <AdminWebPUploadButton
+                  purpose="banner"
+                  label="Upload Thumbnail"
+                  disabled={saving}
+                  onUploaded={setThumbnailUrl}
+                  onError={setFormError}
+                />
+                {thumbnailUrl && (
+                  <div style={{ marginTop: '8px' }}>
+                    <img
+                      src={thumbnailUrl}
+                      alt="Newsletter thumbnail preview"
+                      style={{
+                        maxHeight: '110px',
+                        maxWidth: '100%',
+                        borderRadius: '6px',
+                        border: '1px solid var(--borderColor-muted, #d8dee4)',
+                        objectFit: 'cover',
+                      }}
+                    />
+                  </div>
+                )}
               </FormControl>
 
               <FormControl>

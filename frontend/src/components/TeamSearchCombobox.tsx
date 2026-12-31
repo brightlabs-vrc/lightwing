@@ -1,29 +1,47 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { listAdminTeams } from '../lib/admin-api'
 import type { teammanager } from '../lib/client'
 
-interface TeamSearchComboboxProps {
+export interface TeamSearchComboboxProps {
   value: string
   onChange: (teamId: string, team: teammanager.TeamListItem | null) => void
   placeholder?: string
+  variant?: 'primer' | 'pixel'
 }
 
 export const TeamSearchCombobox: React.FC<TeamSearchComboboxProps> = ({
   value,
   onChange,
   placeholder = 'Search team by name or slug...',
+  variant = 'primer',
 }) => {
+  const listboxId = useId()
   const [searchTerm, setSearchTerm] = useState('')
   const [results, setResults] = useState<teammanager.TeamListItem[]>([])
   const [loading, setLoading] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
   const [isOpen, setIsOpen] = useState(false)
+  const [highlightedIndex, setHighlightedIndex] = useState(-1)
+  const [selectionLocked, setSelectionLocked] = useState(Boolean(value))
   const containerRef = useRef<HTMLDivElement>(null)
+  const requestSeqRef = useRef(0)
+  const selectedIdRef = useRef<string>(value)
+  const clearedByEditRef = useRef(false)
+
+  const isPixel = variant === 'pixel'
 
   // Fetch the selected team profile to display their name initially if we only have their ID
   useEffect(() => {
     if (value) {
+      if (selectedIdRef.current === value && selectionLocked) {
+        return
+      }
+      let cancelled = false
+      selectedIdRef.current = value
+      setSelectionLocked(true)
       listAdminTeams()
         .then((res) => {
+          if (cancelled) return
           const found = res.teams.find((t) => t.id === value)
           if (found) {
             setSearchTerm(`${found.name} (${found.slug})`)
@@ -32,55 +50,56 @@ export const TeamSearchCombobox: React.FC<TeamSearchComboboxProps> = ({
         .catch(() => {
           // ignore
         })
+      return () => {
+        cancelled = true
+      }
     } else {
-      setSearchTerm('')
+      selectedIdRef.current = ''
+      setSelectionLocked(false)
+      if (clearedByEditRef.current) {
+        clearedByEditRef.current = false
+      } else {
+        setSearchTerm('')
+      }
     }
   }, [value])
 
-  // Debounced search
   useEffect(() => {
-    if (!isOpen || !searchTerm) {
-      setResults([])
-      return
-    }
+    setHighlightedIndex(-1)
+  }, [results])
 
-    // Do not trigger search if search term matches the current selected team profile formatting
-    if (value && searchTerm.includes('(')) {
+  // Debounced search with sequence race guard
+  useEffect(() => {
+    if (!isOpen || !searchTerm.trim() || selectionLocked) {
+      setResults([])
+      setSearchError(null)
+      setLoading(false)
       return
     }
 
     const delayDebounceFn = setTimeout(() => {
+      const seq = ++requestSeqRef.current
       setLoading(true)
-      // Since listAdminTeams now supports search/limit/offset on backend, let's call listAdminTeams with search params
-      // Wait, let's check if the frontend API client matches `listAdminTeams` or if we call listTeams with query directly.
-      // In frontend/src/lib/admin-api.ts, let's check if listAdminTeams has search.
-      // Wait! We will update listAdminTeams to take params in a moment. Let's make sure our combobox can query it properly.
-      // We can invoke appClient.teammanager.listTeams directly if listAdminTeams is not yet fully updated, or call listAdminTeams.
-      // Let's call the wrapper function or API client. Since appClient is imported, calling the wrapper listAdminTeams with parameters is cleanest.
-      // Let's implement it like listAdminUsers:
-      // listAdminTeams(search, limit, offset)
-      // We'll update frontend/src/lib/admin-api.ts right after this.
-      // Let's assume listAdminTeams(searchTerm, 10, 0) is the signature.
-      // Let's write the wrapper update in frontend/src/lib/admin-api.ts.
-      // Yes, we will implement ListTeams with query on frontend.
-      // Wait, let's query using appClient or listAdminTeams.
-      // Let's write a safe listAdminTeams call.
-      // Wait, can we just use listAdminTeams(searchTerm, 10, 0)? Let's update admin-api first or do it simultaneously.
-      // Let's use listAdminTeams(searchTerm) which is completely safe.
-      listAdminTeams(searchTerm)
+      setSearchError(null)
+      listAdminTeams(searchTerm.trim())
         .then((res) => {
-          setResults(res.teams)
+          if (seq !== requestSeqRef.current) return
+          setResults(res.teams || [])
         })
-        .catch(() => {
+        .catch((cause) => {
+          if (seq !== requestSeqRef.current) return
           setResults([])
+          setSearchError(cause instanceof Error ? cause.message : 'Unable to search teams')
         })
         .finally(() => {
-          setLoading(false)
+          if (seq === requestSeqRef.current) {
+            setLoading(false)
+          }
         })
     }, 250)
 
     return () => clearTimeout(delayDebounceFn)
-  }, [searchTerm, isOpen, value])
+  }, [searchTerm, isOpen, selectionLocked])
 
   // Handle click outside to close dropdown
   useEffect(() => {
@@ -94,120 +113,242 @@ export const TeamSearchCombobox: React.FC<TeamSearchComboboxProps> = ({
   }, [])
 
   const handleSelect = (team: teammanager.TeamListItem) => {
-    onChange(team.id, team)
+    selectedIdRef.current = team.id
+    setSelectionLocked(true)
     setSearchTerm(`${team.name} (${team.slug})`)
     setIsOpen(false)
+    setHighlightedIndex(-1)
+    onChange(team.id, team)
   }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value
     setSearchTerm(val)
+    setSelectionLocked(false)
     setIsOpen(true)
-    if (!val) {
+    if (value || !val) {
+      clearedByEditRef.current = Boolean(val)
+      selectedIdRef.current = ''
       onChange('', null)
     }
   }
 
+  const handleClear = () => {
+    clearedByEditRef.current = false
+    selectedIdRef.current = ''
+    setSelectionLocked(false)
+    setSearchTerm('')
+    setResults([])
+    setSearchError(null)
+    setIsOpen(false)
+    setHighlightedIndex(-1)
+    onChange('', null)
+  }
+
+  const showDropdown =
+    isOpen && ((Boolean(searchTerm.trim()) && !selectionLocked) || results.length > 0 || loading || Boolean(searchError))
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        setIsOpen(true)
+      }
+      return
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setHighlightedIndex((prev) => (results.length > 0 ? (prev + 1) % results.length : -1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setHighlightedIndex((prev) => (results.length > 0 ? (prev - 1 + results.length) % results.length : -1))
+    } else if (e.key === 'Enter') {
+      if (highlightedIndex >= 0 && highlightedIndex < results.length) {
+        e.preventDefault()
+        handleSelect(results[highlightedIndex])
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      setIsOpen(false)
+    }
+  }
+
+  const activeDescendant =
+    showDropdown && highlightedIndex >= 0 && highlightedIndex < results.length
+      ? `${listboxId}-option-${highlightedIndex}`
+      : undefined
+
   return (
-    <div ref={containerRef} style={{ position: 'relative', width: '100%' }}>
-      <div style={{ position: 'relative', width: '100%' }}>
+    <div ref={containerRef} className={isPixel ? 'relative w-full' : undefined} style={isPixel ? undefined : { position: 'relative', width: '100%' }}>
+      <div className={isPixel ? 'relative w-full' : undefined} style={isPixel ? undefined : { position: 'relative', width: '100%' }}>
         <input
           type="text"
+          role="combobox"
+          aria-expanded={showDropdown}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={activeDescendant}
           value={searchTerm}
           onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
           onFocus={() => setIsOpen(true)}
           placeholder={placeholder}
-          style={{
-            padding: '5px 28px 5px 12px',
-            border: '1px solid var(--borderColor-default, #d0d7de)',
-            borderRadius: '6px',
-            width: '100%',
-            fontSize: '13px',
-            lineHeight: '20px',
-            backgroundColor: 'var(--bgColor-default, #ffffff)',
-            color: 'var(--fgColor-default, #1f2328)',
-          }}
+          className={
+            isPixel
+              ? 'w-full px-3 py-1.5 pr-8 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary'
+              : undefined
+          }
+          style={
+            isPixel
+              ? undefined
+              : {
+                  padding: '5px 28px 5px 12px',
+                  border: '1px solid var(--borderColor-default, #d0d7de)',
+                  borderRadius: '6px',
+                  width: '100%',
+                  fontSize: '13px',
+                  lineHeight: '20px',
+                  backgroundColor: 'var(--bgColor-default, #ffffff)',
+                  color: 'var(--fgColor-default, #1f2328)',
+                }
+          }
         />
         {searchTerm && (
           <button
             type="button"
             aria-label="Clear selection"
-            onClick={() => {
-              setSearchTerm('')
-              onChange('', null)
-              setIsOpen(false)
-            }}
-            style={{
-              position: 'absolute',
-              right: '8px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              border: 'none',
-              background: 'transparent',
-              cursor: 'pointer',
-              color: 'var(--fgColor-muted, #636c76)',
-              fontSize: '12px',
-              padding: '2px',
-            }}
+            onClick={handleClear}
+            className={
+              isPixel
+                ? 'absolute right-2 top-1/2 -translate-y-1/2 text-retro-muted hover:text-retro-text text-xs px-1 cursor-pointer bg-transparent border-0'
+                : undefined
+            }
+            style={
+              isPixel
+                ? undefined
+                : {
+                    position: 'absolute',
+                    right: '8px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    color: 'var(--fgColor-muted, #636c76)',
+                    fontSize: '12px',
+                    padding: '2px',
+                  }
+            }
           >
             ✕
           </button>
         )}
       </div>
 
-      {isOpen && ((searchTerm && !value) || results.length > 0 || loading) && (
+      {showDropdown && (
         <div
-          style={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
-            right: 0,
-            backgroundColor: 'var(--bgColor-default, #ffffff)',
-            border: '1px solid var(--borderColor-default, #d0d7de)',
-            borderRadius: '6px',
-            marginTop: '4px',
-            zIndex: 9999,
-            maxHeight: '220px',
-            overflowY: 'auto',
-            boxShadow: '0 8px 24px rgba(140, 149, 159, 0.2)',
-          }}
+          id={listboxId}
+          role="listbox"
+          className={
+            isPixel
+              ? 'absolute top-full left-0 right-0 mt-1 z-[9999] max-h-56 overflow-y-auto rounded bg-retro-surface border-2 border-retro-border-strong shadow-lg font-sans'
+              : undefined
+          }
+          style={
+            isPixel
+              ? undefined
+              : {
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  backgroundColor: 'var(--bgColor-default, #ffffff)',
+                  border: '1px solid var(--borderColor-default, #d0d7de)',
+                  borderRadius: '6px',
+                  marginTop: '4px',
+                  zIndex: 9999,
+                  maxHeight: '220px',
+                  overflowY: 'auto',
+                  boxShadow: '0 8px 24px rgba(140, 149, 159, 0.2)',
+                }
+          }
         >
           {loading && (
-            <div style={{ padding: '8px 12px', color: 'var(--fgColor-muted, #636c76)', fontSize: '12px' }}>
+            <div
+              className={isPixel ? 'px-3 py-2 text-xs text-retro-muted' : undefined}
+              style={isPixel ? undefined : { padding: '8px 12px', color: 'var(--fgColor-muted, #636c76)', fontSize: '12px' }}
+            >
               Searching teams...
             </div>
           )}
 
-          {!loading && results.length === 0 && (
-            <div style={{ padding: '8px 12px', color: 'var(--fgColor-muted, #636c76)', fontSize: '12px' }}>
+          {!loading && searchError && (
+            <div
+              role="alert"
+              className={isPixel ? 'px-3 py-2 text-xs text-retro-pink font-semibold' : undefined}
+              style={isPixel ? undefined : { padding: '8px 12px', color: 'var(--fgColor-danger, #d1242f)', fontSize: '12px' }}
+            >
+              {searchError}
+            </div>
+          )}
+
+          {!loading && !searchError && results.length === 0 && (
+            <div
+              className={isPixel ? 'px-3 py-2 text-xs text-retro-muted' : undefined}
+              style={isPixel ? undefined : { padding: '8px 12px', color: 'var(--fgColor-muted, #636c76)', fontSize: '12px' }}
+            >
               No matches found
             </div>
           )}
 
           {!loading &&
-            results.map((team) => (
-              <div
-                key={team.id}
-                onClick={() => handleSelect(team)}
-                style={{
-                  padding: '8px 12px',
-                  cursor: 'pointer',
-                  borderBottom: '1px solid var(--borderColor-muted, #d8dee4)',
-                  fontSize: '13px',
-                }}
-                onMouseEnter={(e) => {
-                  ;(e.currentTarget as HTMLDivElement).style.backgroundColor = 'var(--bgColor-muted, #f6f8fa)'
-                }}
-                onMouseLeave={(e) => {
-                  ;(e.currentTarget as HTMLDivElement).style.backgroundColor = 'transparent'
-                }}
-              >
-                <div style={{ fontWeight: 600, color: 'var(--fgColor-default, #1f2328)' }}>{team.name}</div>
-                <div style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}>
-                  @{team.slug}
+            results.map((team, idx) => {
+              const isHighlighted = highlightedIndex === idx
+              return (
+                <div
+                  key={team.id}
+                  id={`${listboxId}-option-${idx}`}
+                  role="option"
+                  aria-selected={isHighlighted}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                  }}
+                  onClick={() => handleSelect(team)}
+                  onMouseEnter={() => setHighlightedIndex(idx)}
+                  className={
+                    isPixel
+                      ? `px-3 py-2 cursor-pointer border-b border-retro-border last:border-b-0 text-sm transition-colors ${
+                          isHighlighted ? 'bg-retro-bg text-retro-primary' : 'text-retro-text hover:bg-retro-bg/70'
+                        }`
+                      : undefined
+                  }
+                  style={
+                    isPixel
+                      ? undefined
+                      : {
+                          padding: '8px 12px',
+                          cursor: 'pointer',
+                          borderBottom: '1px solid var(--borderColor-muted, #d8dee4)',
+                          fontSize: '13px',
+                          backgroundColor: isHighlighted ? 'var(--bgColor-muted, #f6f8fa)' : 'transparent',
+                        }
+                  }
+                >
+                  <div
+                    className={isPixel ? 'font-bold text-retro-text' : undefined}
+                    style={isPixel ? undefined : { fontWeight: 600, color: 'var(--fgColor-default, #1f2328)' }}
+                  >
+                    {team.name}
+                  </div>
+                  <div
+                    className={isPixel ? 'text-[11px] text-retro-muted' : undefined}
+                    style={isPixel ? undefined : { fontSize: '11px', color: 'var(--fgColor-muted, #636c76)' }}
+                  >
+                    @{team.slug}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
         </div>
       )}
     </div>

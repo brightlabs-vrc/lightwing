@@ -122,7 +122,7 @@ export function TeamProfilePage() {
         description={error || 'The requested team profile does not exist.'}
         action={
           <PixelButton asChild variant="solid" tone="purple" size="sm">
-            <Link to="/leaderboard">GO TO LEADERBOARD</Link>
+            <Link to="/teams">BROWSE TEAMS &amp; ORGS</Link>
           </PixelButton>
         }
       />

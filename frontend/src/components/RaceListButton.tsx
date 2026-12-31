@@ -5,10 +5,17 @@ interface RaceListButtonProps {
   race: eventmanager.RaceEventDetail
   isSelected: boolean
   label: string
+  showMissingGradeWarning?: boolean
   onSelect: () => void
 }
 
-export function RaceListButton({ race, isSelected, label, onSelect }: RaceListButtonProps) {
+export function RaceListButton({
+  race,
+  isSelected,
+  label,
+  showMissingGradeWarning = false,
+  onSelect,
+}: RaceListButtonProps) {
   const labelVariant =
     label === 'Live' ? 'success' : label === 'Done' ? 'secondary' : 'accent'
 
@@ -35,8 +42,23 @@ export function RaceListButton({ race, isSelected, label, onSelect }: RaceListBu
         fontSize: '13px',
       }}
     >
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        #{race.sequence}. {race.name}
+      <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
+        {showMissingGradeWarning && (
+          <span
+            title="Missing race grade — points will resolve to 0"
+            aria-label="Missing race grade"
+            style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '999px',
+              backgroundColor: 'var(--bgColor-attention-emphasis, #9a6700)',
+              flexShrink: 0,
+            }}
+          />
+        )}
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          #{race.sequence}. {race.name}
+        </span>
       </span>
       <Label variant={labelVariant} size="small">
         {label}

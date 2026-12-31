@@ -1,10 +1,21 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, CounterLabel, Label, TextInput, UnderlineNav } from '@primer/react'
 import {
+  Button,
+  CounterLabel,
+  Dialog,
+  FormControl,
+  Label,
+  Textarea,
+  TextInput,
+  UnderlineNav,
+} from '@primer/react'
+import {
+  ArrowRightIcon,
   CheckIcon,
   LinkExternalIcon,
   OrganizationIcon,
+  SearchIcon,
   ShieldIcon,
   StopwatchIcon,
   SyncIcon,
@@ -12,7 +23,7 @@ import {
 } from '@primer/octicons-react'
 import { useAuth } from '../../hooks/useAuth'
 import { requireAdminPanel } from '../../lib/auth-guard'
-import { AdminLayout } from './-AdminLayout'
+import { AdminLayout, useAdminLayout } from './-AdminLayout'
 import { listAdminApplications, reviewAdminApplication } from '../../lib/admin-api'
 import {
   listAdminTimeTrialQueue,
@@ -23,6 +34,7 @@ import { formatDeltaMs, getVideoEmbedUrl } from '../../lib/time-format'
 import { formatLocalDateTime } from '../../lib/datetime'
 import { AlertBanner } from '../../components/AlertBanner'
 import { PrimerSkeletonList } from '../../components/LoadingSkeleton'
+import { UserLink } from '../../components/UserLink'
 import type { teammanager } from '../../lib/client'
 
 export const Route = createFileRoute('/admin/approvals')({
@@ -33,17 +45,29 @@ export const Route = createFileRoute('/admin/approvals')({
 })
 
 type QueueFilter = 'ALL' | 'ORGANIZATIONS' | 'TEAMS' | 'TIME_TRIALS'
-type TimeTrialStatusView = 'PENDING' | 'APPROVED'
+
+function toExternalUrl(raw: string): string {
+  const trimmed = raw.trim()
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  if (trimmed.startsWith('discord.gg/') || trimmed.startsWith('discord.com/')) {
+    return `https://${trimmed}`
+  }
+  return `https://discord.gg/${trimmed}`
+}
 
 function AdminApprovalsPage() {
   const { session } = useAuth()
+  const { refreshPendingCounts } = useAdminLayout()
   const [orgApps, setOrgApps] = useState<teammanager.OrgApplicationView[]>([])
   const [teamApps, setTeamApps] = useState<teammanager.TeamApplicationView[]>([])
   const [timeTrials, setTimeTrials] = useState<SubmissionView[]>([])
   const [ttPendingCount, setTtPendingCount] = useState(0)
-  const [ttStatusView, setTtStatusView] = useState<TimeTrialStatusView>('PENDING')
-  const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({})
+  const [ttSearch, setTtSearch] = useState('')
   const [expandedEvidenceId, setExpandedEvidenceId] = useState<string | null>(null)
+
+  const [rejectTarget, setRejectTarget] = useState<SubmissionView | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [rejectValidationError, setRejectValidationError] = useState<string | null>(null)
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -59,18 +83,18 @@ function AdminApprovalsPage() {
     return token ? `Bearer ${token}` : ''
   }, [session?.session.token])
 
-  async function fetchQueues(statusView: TimeTrialStatusView = ttStatusView) {
+  async function fetchQueues() {
     setLoading(true)
     setError(null)
     try {
       const [appsRes, ttRes] = await Promise.all([
         listAdminApplications(authHeader),
-        listAdminTimeTrialQueue({ status: statusView, limit: 50 }),
+        listAdminTimeTrialQueue({ status: 'PENDING', limit: 50 }),
       ])
       setOrgApps(appsRes.organizations || [])
       setTeamApps(appsRes.teams || [])
       setTimeTrials(ttRes.submissions || [])
-      setTtPendingCount(ttRes.pendingCount ?? 0)
+      setTtPendingCount(ttRes.pendingCount ?? (ttRes.submissions?.length ?? 0))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load pending approvals queue')
     } finally {
@@ -79,8 +103,8 @@ function AdminApprovalsPage() {
   }
 
   useEffect(() => {
-    void fetchQueues(ttStatusView)
-  }, [authHeader, ttStatusView])
+    void fetchQueues()
+  }, [authHeader])
 
   const handleReview = async (
     id: string,
@@ -94,8 +118,21 @@ function AdminApprovalsPage() {
     setSuccess(null)
     try {
       await reviewAdminApplication(id, type, action, authHeader, organizationId)
+      if (type === 'ORGANIZATION') {
+        setOrgApps((prev) => prev.filter((item) => item.id !== id))
+      } else {
+        setTeamApps((prev) =>
+          prev.filter(
+            (item) =>
+              !(
+                item.id === id &&
+                (item.targetOrganization?.id ?? undefined) === organizationId
+              ),
+          ),
+        )
+      }
       setSuccess(`Application ${action === 'APPROVE' ? 'approved' : 'rejected'} successfully.`)
-      void fetchQueues()
+      await refreshPendingCounts()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to review application')
     } finally {
@@ -103,15 +140,7 @@ function AdminApprovalsPage() {
     }
   }
 
-  const handleTimeTrialReview = async (
-    sub: SubmissionView,
-    action: 'APPROVE' | 'REJECT' | 'REVOKE',
-  ) => {
-    const note = (rejectNotes[sub.id] || '').trim()
-    if ((action === 'REJECT' || action === 'REVOKE') && !note) {
-      setError('Please enter a reason before rejecting or revoking a time trial submission.')
-      return
-    }
+  const handleApproveTimeTrial = async (sub: SubmissionView) => {
     const key = `tt:${sub.id}`
     setReviewingId(key)
     setError(null)
@@ -119,40 +148,104 @@ function AdminApprovalsPage() {
     try {
       await reviewAdminTimeTrial({
         submissionId: sub.id,
-        action,
-        reviewNote: note,
+        action: 'APPROVE',
+        reviewNote: '',
       })
-      setSuccess(
-        action === 'APPROVE'
-          ? `Approved ${sub.userName}'s time (${sub.timeFormatted}) on ${sub.racecourseName}.`
-          : action === 'REVOKE'
-            ? `Revoked ${sub.userName}'s verified record on ${sub.racecourseName}.`
-            : `Rejected ${sub.userName}'s submission on ${sub.racecourseName}.`,
-      )
-      setRejectNotes((prev) => {
-        const next = { ...prev }
-        delete next[sub.id]
-        return next
-      })
-      void fetchQueues()
+      setTimeTrials((prev) => prev.filter((item) => item.id !== sub.id))
+      setTtPendingCount((prev) => Math.max(0, prev - 1))
+      if (expandedEvidenceId === sub.id) {
+        setExpandedEvidenceId(null)
+      }
+      setSuccess(`Approved ${sub.userName}'s time (${sub.timeFormatted}) on ${sub.racecourseName}.`)
+      await refreshPendingCounts()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to review time trial submission')
+      setError(cause instanceof Error ? cause.message : 'Failed to approve time trial submission')
     } finally {
       setReviewingId(null)
     }
   }
 
+  const openRejectDialog = (sub: SubmissionView) => {
+    setRejectTarget(sub)
+    setRejectReason('')
+    setRejectValidationError(null)
+  }
+
+  const closeRejectDialog = () => {
+    if (rejectTarget && reviewingId === `tt:${rejectTarget.id}`) return
+    setRejectTarget(null)
+    setRejectReason('')
+    setRejectValidationError(null)
+  }
+
+  const handleConfirmRejectTimeTrial = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!rejectTarget) return
+    const trimmed = rejectReason.trim()
+    if (!trimmed) {
+      setRejectValidationError('A rejection reason is required so the runner knows why their submission was declined.')
+      return
+    }
+    const sub = rejectTarget
+    const key = `tt:${sub.id}`
+    setReviewingId(key)
+    setRejectValidationError(null)
+    setError(null)
+    setSuccess(null)
+    try {
+      await reviewAdminTimeTrial({
+        submissionId: sub.id,
+        action: 'REJECT',
+        reviewNote: trimmed,
+      })
+      setTimeTrials((prev) => prev.filter((item) => item.id !== sub.id))
+      setTtPendingCount((prev) => Math.max(0, prev - 1))
+      if (expandedEvidenceId === sub.id) {
+        setExpandedEvidenceId(null)
+      }
+      setRejectTarget(null)
+      setRejectReason('')
+      setSuccess(`Rejected ${sub.userName}'s submission on ${sub.racecourseName}.`)
+      await refreshPendingCounts()
+    } catch (cause) {
+      setRejectValidationError(
+        cause instanceof Error ? cause.message : 'Failed to reject time trial submission',
+      )
+    } finally {
+      setReviewingId(null)
+    }
+  }
+
+  const filteredTimeTrials = useMemo(() => {
+    const q = ttSearch.trim().toLowerCase()
+    if (!q) return timeTrials
+    return timeTrials.filter(
+      (sub) =>
+        (sub.userName || '').toLowerCase().includes(q) ||
+        (sub.userSlug || '').toLowerCase().includes(q) ||
+        (sub.racecourseName || '').toLowerCase().includes(q) ||
+        (sub.racecourseTrackType || '').toLowerCase().includes(q),
+    )
+  }, [timeTrials, ttSearch])
+
   const totalPending = (isSiteAdmin ? orgApps.length : 0) + teamApps.length + ttPendingCount
 
   return (
     <AdminLayout
-      title="Application & Record Approvals Queue"
-      subtitle="Review pending organization/team applications and verify time trial submissions with evidence."
+      title="Pending Approvals Queue"
+      subtitle="Triage pending organization/team applications and verify incoming time trial submissions."
       breadcrumbs={[{ label: 'Admin', to: '/admin' }, { label: 'Approvals' }]}
       actions={
-        <Button type="button" leadingVisual={SyncIcon} onClick={() => void fetchQueues()} disabled={loading}>
-          Refresh Queue
-        </Button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Link to="/admin/racecourses" style={{ textDecoration: 'none' }}>
+            <Button type="button" trailingVisual={ArrowRightIcon}>
+              Manage Course Records in Racecourses
+            </Button>
+          </Link>
+          <Button type="button" leadingVisual={SyncIcon} onClick={() => void fetchQueues()} disabled={loading}>
+            Refresh Queue
+          </Button>
+        </div>
       }
     >
       {error && <AlertBanner variant="error">{error}</AlertBanner>}
@@ -222,40 +315,33 @@ function AdminApprovalsPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <StopwatchIcon size={16} />
                   <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>
-                    {ttStatusView === 'PENDING' ? 'Pending Time Trial Submissions' : 'Approved Time Trial Records'}
+                    Pending Time Trial Submissions
                   </h2>
-                  <CounterLabel>{timeTrials.length}</CounterLabel>
+                  <CounterLabel>{ttPendingCount}</CounterLabel>
                 </div>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <Button
-                    type="button"
+                <div style={{ width: '260px', maxWidth: '100%' }}>
+                  <TextInput
                     size="small"
-                    variant={ttStatusView === 'PENDING' ? 'primary' : 'default'}
-                    onClick={() => setTtStatusView('PENDING')}
-                  >
-                    Pending ({ttPendingCount})
-                  </Button>
-                  <Button
-                    type="button"
-                    size="small"
-                    variant={ttStatusView === 'APPROVED' ? 'primary' : 'default'}
-                    onClick={() => setTtStatusView('APPROVED')}
-                  >
-                    Approved (Revoke)
-                  </Button>
+                    block
+                    leadingVisual={SearchIcon}
+                    placeholder="Filter by runner or course..."
+                    value={ttSearch}
+                    onChange={(e) => setTtSearch(e.target.value)}
+                  />
                 </div>
               </div>
 
-              {timeTrials.length === 0 ? (
+              {filteredTimeTrials.length === 0 ? (
                 <p style={{ margin: 0, padding: '20px 16px', fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
-                  {ttStatusView === 'PENDING'
+                  {timeTrials.length === 0
                     ? 'No pending time trial submissions in queue.'
-                    : 'No approved time trial records found.'}
+                    : `No pending submissions matching "${ttSearch}".`}
                 </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  {timeTrials.map((sub, idx) => {
+                  {filteredTimeTrials.map((sub, idx) => {
                     const rowKey = `tt:${sub.id}`
+                    const isBusy = reviewingId === rowKey
                     const isSelf = sub.userId === currentUserId
                     const blockedSelfApprove = isSelf && !isSiteAdmin
                     const embedUrl = getVideoEmbedUrl(sub.evidenceUrl)
@@ -272,12 +358,18 @@ function AdminApprovalsPage() {
                           display: 'flex',
                           flexDirection: 'column',
                           gap: '12px',
+                          opacity: isBusy ? 0.65 : 1,
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
                           <div style={{ flex: '1 1 360px', minWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                              <strong style={{ fontSize: '15px' }}>{sub.userName || sub.userId}</strong>
+                              <UserLink
+                                admin
+                                userId={sub.userId}
+                                name={sub.userName || sub.userId}
+                                slug={sub.userSlug}
+                              />
                               {sub.userSlug && (
                                 <span style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>@{sub.userSlug}</span>
                               )}
@@ -362,51 +454,29 @@ function AdminApprovalsPage() {
                           </div>
 
                           {/* Review actions */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '240px', maxWidth: '320px', flex: '0 1 280px' }}>
-                            <TextInput
-                              size="small"
-                              block
-                              placeholder={ttStatusView === 'PENDING' ? 'Note (required if rejecting)...' : 'Reason for revoking...'}
-                              value={rejectNotes[sub.id] || ''}
-                              onChange={(e) => setRejectNotes((prev) => ({ ...prev, [sub.id]: e.target.value }))}
-                            />
-                            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                              {ttStatusView === 'PENDING' ? (
-                                <>
-                                  <Button
-                                    type="button"
-                                    variant="primary"
-                                    size="small"
-                                    leadingVisual={CheckIcon}
-                                    disabled={reviewingId === rowKey || blockedSelfApprove}
-                                    title={blockedSelfApprove ? 'Event admins cannot approve their own submissions' : undefined}
-                                    onClick={() => void handleTimeTrialReview(sub, 'APPROVE')}
-                                  >
-                                    Approve
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="danger"
-                                    size="small"
-                                    leadingVisual={XIcon}
-                                    disabled={reviewingId === rowKey}
-                                    onClick={() => void handleTimeTrialReview(sub, 'REJECT')}
-                                  >
-                                    Reject
-                                  </Button>
-                                </>
-                              ) : (
-                                <Button
-                                  type="button"
-                                  variant="danger"
-                                  size="small"
-                                  leadingVisual={XIcon}
-                                  disabled={reviewingId === rowKey}
-                                  onClick={() => void handleTimeTrialReview(sub, 'REVOKE')}
-                                >
-                                  Revoke Record
-                                </Button>
-                              )}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end', flexShrink: 0 }}>
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="small"
+                                leadingVisual={CheckIcon}
+                                disabled={isBusy || blockedSelfApprove}
+                                title={blockedSelfApprove ? 'Event admins cannot approve their own submissions' : undefined}
+                                onClick={() => void handleApproveTimeTrial(sub)}
+                              >
+                                {isBusy ? 'Approving...' : 'Approve'}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="small"
+                                leadingVisual={XIcon}
+                                disabled={isBusy}
+                                onClick={() => openRejectDialog(sub)}
+                              >
+                                Reject
+                              </Button>
                             </div>
                             {blockedSelfApprove && (
                               <span style={{ fontSize: '11px', color: 'var(--fgColor-muted, #636c76)', textAlign: 'right' }}>
@@ -468,60 +538,79 @@ function AdminApprovalsPage() {
                 </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  {orgApps.map((app, idx) => (
-                    <div
-                      key={app.id}
-                      style={{
-                        padding: '16px',
-                        borderTop: idx === 0 ? 'none' : '1px solid var(--borderColor-muted, #d8dee4)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: '16px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div style={{ flex: '1 1 320px', minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>{app.name}</h3>
-                          <Label variant="accent" size="small">{app.orgType}</Label>
-                          <span style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>@{app.slug}</span>
-                        </div>
-                        <div style={{ marginTop: '8px', fontSize: '13px', display: 'flex', gap: '16px', flexWrap: 'wrap', color: 'var(--fgColor-default, #1f2328)' }}>
-                          <span><strong>Discord Invite:</strong> {app.discordInvite}</span>
-                          <span><strong>VRChat Group ID:</strong> <code>{app.vrchatGroupId}</code></span>
-                        </div>
-                        {app.members && app.members.length > 0 && (
-                          <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
-                            <strong>Staff Roster ({app.members.length}):</strong> {app.members.map((m) => m.name).join(', ')}
+                  {orgApps.map((app, idx) => {
+                    const rowKey = `${app.id}:primary`
+                    const isBusy = reviewingId === rowKey
+                    return (
+                      <div
+                        key={app.id}
+                        style={{
+                          padding: '16px',
+                          borderTop: idx === 0 ? 'none' : '1px solid var(--borderColor-muted, #d8dee4)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: '16px',
+                          flexWrap: 'wrap',
+                          opacity: isBusy ? 0.65 : 1,
+                        }}
+                      >
+                        <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>{app.name}</h3>
+                            <Label variant="accent" size="small">{app.orgType}</Label>
+                            <span style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>@{app.slug}</span>
                           </div>
-                        )}
-                      </div>
+                          <div style={{ marginTop: '8px', fontSize: '13px', display: 'flex', gap: '16px', flexWrap: 'wrap', color: 'var(--fgColor-default, #1f2328)' }}>
+                            <span>
+                              <strong>Discord Invite:</strong>{' '}
+                              {app.discordInvite ? (
+                                <a
+                                  href={toExternalUrl(app.discordInvite)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--fgColor-accent, #0969da)' }}
+                                >
+                                  {app.discordInvite} <LinkExternalIcon size={12} />
+                                </a>
+                              ) : (
+                                '—'
+                              )}
+                            </span>
+                            <span><strong>VRChat Group ID:</strong> <code>{app.vrchatGroupId}</code></span>
+                          </div>
+                          {app.members && app.members.length > 0 && (
+                            <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
+                              <strong>Staff Roster ({app.members.length}):</strong> {app.members.map((m) => m.name).join(', ')}
+                            </div>
+                          )}
+                        </div>
 
-                      <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="small"
-                          leadingVisual={CheckIcon}
-                          disabled={reviewingId === `${app.id}:primary`}
-                          onClick={() => void handleReview(app.id, 'ORGANIZATION', 'APPROVE')}
-                        >
-                          Approve
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="danger"
-                          size="small"
-                          leadingVisual={XIcon}
-                          disabled={reviewingId === `${app.id}:primary`}
-                          onClick={() => void handleReview(app.id, 'ORGANIZATION', 'REJECT')}
-                        >
-                          Reject
-                        </Button>
+                        <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="small"
+                            leadingVisual={CheckIcon}
+                            disabled={isBusy}
+                            onClick={() => void handleReview(app.id, 'ORGANIZATION', 'APPROVE')}
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="danger"
+                            size="small"
+                            leadingVisual={XIcon}
+                            disabled={isBusy}
+                            onClick={() => void handleReview(app.id, 'ORGANIZATION', 'REJECT')}
+                          >
+                            Reject
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </section>
@@ -547,6 +636,7 @@ function AdminApprovalsPage() {
                     const targetOrgId = isAffiliation ? app.targetOrganization?.id : undefined
                     const reviewType: 'TEAM' | 'TEAM_ORG' = isAffiliation ? 'TEAM_ORG' : 'TEAM'
                     const rowKey = `${app.id}:${targetOrgId ?? 'primary'}`
+                    const isBusy = reviewingId === rowKey
                     return (
                       <div
                         key={rowKey}
@@ -558,6 +648,7 @@ function AdminApprovalsPage() {
                           alignItems: 'flex-start',
                           gap: '16px',
                           flexWrap: 'wrap',
+                          opacity: isBusy ? 0.65 : 1,
                         }}
                       >
                         <div style={{ flex: '1 1 320px', minWidth: 0 }}>
@@ -598,7 +689,7 @@ function AdminApprovalsPage() {
                             variant="primary"
                             size="small"
                             leadingVisual={CheckIcon}
-                            disabled={reviewingId === rowKey}
+                            disabled={isBusy}
                             onClick={() => void handleReview(app.id, reviewType, 'APPROVE', targetOrgId)}
                           >
                             Approve
@@ -608,7 +699,7 @@ function AdminApprovalsPage() {
                             variant="danger"
                             size="small"
                             leadingVisual={XIcon}
-                            disabled={reviewingId === rowKey}
+                            disabled={isBusy}
                             onClick={() => void handleReview(app.id, reviewType, 'REJECT', targetOrgId)}
                           >
                             Reject
@@ -622,6 +713,68 @@ function AdminApprovalsPage() {
             </section>
           )}
         </div>
+      )}
+
+      {/* Focused Rejection Reason Dialog */}
+      {rejectTarget && (
+        <Dialog
+          title={`Reject Time Trial — ${rejectTarget.userName || rejectTarget.userId}`}
+          onClose={closeRejectDialog}
+          width="medium"
+        >
+          <form onSubmit={(e) => void handleConfirmRejectTimeTrial(e)}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div style={{ fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
+                Course: <strong>{rejectTarget.racecourseName}</strong> · Time:{' '}
+                <code>{rejectTarget.timeFormatted}</code>
+              </div>
+
+              <FormControl required>
+                <FormControl.Label>Rejection Reason</FormControl.Label>
+                <Textarea
+                  block
+                  rows={3}
+                  autoFocus
+                  value={rejectReason}
+                  onChange={(e) => {
+                    setRejectReason(e.target.value)
+                    if (rejectValidationError) setRejectValidationError(null)
+                  }}
+                  placeholder="Explain why this submission is being rejected (e.g. missing timer, cropped screenshot, wrong course)..."
+                  disabled={reviewingId === `tt:${rejectTarget.id}`}
+                />
+                {rejectValidationError && (
+                  <FormControl.Validation variant="error">{rejectValidationError}</FormControl.Validation>
+                )}
+              </FormControl>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '8px',
+                  paddingTop: '10px',
+                  borderTop: '1px solid var(--borderColor-muted, #d8dee4)',
+                }}
+              >
+                <Button
+                  type="button"
+                  onClick={closeRejectDialog}
+                  disabled={reviewingId === `tt:${rejectTarget.id}`}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  disabled={reviewingId === `tt:${rejectTarget.id}`}
+                >
+                  {reviewingId === `tt:${rejectTarget.id}` ? 'Rejecting...' : 'Confirm Rejection'}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </Dialog>
       )}
     </AdminLayout>
   )

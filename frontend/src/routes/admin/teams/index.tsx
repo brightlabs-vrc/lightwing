@@ -32,7 +32,8 @@ function AdminTeamsPage() {
   const [totalTeams, setTotalTeams] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -52,12 +53,19 @@ function AdminTeamsPage() {
     return token ? `Bearer ${token}` : null
   }, [session?.session.token])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+
   async function fetchTeams() {
     setLoading(true)
     setError(null)
     try {
       const offset = (page - 1) * pageSize
-      const response = await listAdminTeams(search, pageSize, offset)
+      const response = await listAdminTeams(debouncedSearch, pageSize, offset)
       setTeams(response.teams)
       setTotalTeams(response.total)
     } catch (cause) {
@@ -78,7 +86,7 @@ function AdminTeamsPage() {
 
   useEffect(() => {
     void fetchTeams()
-  }, [page, pageSize, search])
+  }, [page, pageSize, debouncedSearch])
 
   useEffect(() => {
     void fetchApprovedOrgs()
@@ -171,9 +179,9 @@ function AdminTeamsPage() {
               block
               leadingVisual={SearchIcon}
               placeholder="Search teams by name or slug..."
-              value={search}
+              value={searchInput}
               onChange={(e) => {
-                setSearch(e.target.value)
+                setSearchInput(e.target.value)
                 setPage(1)
               }}
             />
@@ -255,7 +263,10 @@ function AdminTeamsPage() {
               pageSize={pageSize}
               total={totalTeams}
               onPageChange={setPage}
-              onPageSizeChange={setPageSize}
+              onPageSizeChange={(next) => {
+                setPageSize(next)
+                setPage(1)
+              }}
             />
           </>
         ) : (
@@ -302,7 +313,11 @@ function AdminTeamsPage() {
                 onChange={(e) => setTeamLogo(e.target.value)}
                 placeholder="https://example.com/logo.png"
               />
-              <AdminWebPUploadButton purpose="logo" onUploaded={(url) => setTeamLogo(url)} />
+              <AdminWebPUploadButton
+                purpose="logo"
+                onUploaded={(url) => setTeamLogo(url)}
+                onError={setCreateError}
+              />
             </FormControl>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--borderColor-muted, #d8dee4)' }}>

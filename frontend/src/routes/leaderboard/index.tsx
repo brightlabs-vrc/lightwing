@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
+  PixelAlert,
+  PixelBadge,
   PixelButton,
   PixelCard,
   PixelContainer,
   PixelSectionHeader,
+  useToast,
 } from '@pxlkit/ui-kit'
 import {
   getLeaderboard,
@@ -22,6 +25,7 @@ import { RankBadge } from '../../components/RankBadge'
 import { StaffIcon } from '../../components/StaffBadge'
 import { PixelSkeletonInlineRows } from '../../components/LoadingSkeleton'
 import { SubmitTimeTrialModal } from '../../components/SubmitTimeTrialModal'
+import { LeaderboardSubNav } from '../../components/LeaderboardSubNav'
 import { useAuth } from '../../hooks/useAuth'
 import { usePageHead } from '../../hooks/usePageHead'
 import { buildSeoMeta } from '../../lib/seo'
@@ -45,6 +49,7 @@ function LeaderboardHubPage() {
   })
 
   const { session } = useAuth()
+  const { toast } = useToast()
   const currentYear = new Date().getUTCFullYear()
   const [year, setYear] = useState<number>(currentYear)
   const [availableYears, setAvailableYears] = useState<number[]>([currentYear])
@@ -55,12 +60,15 @@ function LeaderboardHubPage() {
   const [recentVerified, setRecentVerified] = useState<RecentVerifiedEntry[]>([])
 
   const [loadingStandings, setLoadingStandings] = useState(true)
+  const [standingsError, setStandingsError] = useState<string | null>(null)
   const [loadingTimeTrials, setLoadingTimeTrials] = useState(true)
+  const [timeTrialsError, setTimeTrialsError] = useState<string | null>(null)
   const [submitModalOpen, setSubmitModalOpen] = useState(false)
 
-  useEffect(() => {
+  const fetchStandings = useCallback(() => {
     let active = true
     setLoadingStandings(true)
+    setStandingsError(null)
     Promise.all([
       getLeaderboard({
         SortBy: 'points',
@@ -68,14 +76,14 @@ function LeaderboardHubPage() {
         Offset: 0,
         Year: year,
         AllTime: year === 0,
-      }).catch(() => null),
+      }),
       getTeamLeaderboard({
         SortBy: 'points',
         Limit: 5,
         Offset: 0,
         Year: year,
         AllTime: year === 0,
-      }).catch(() => null),
+      }),
     ])
       .then(([indRes, teamRes]) => {
         if (!active) return
@@ -88,6 +96,10 @@ function LeaderboardHubPage() {
             : [currentYear]
         setAvailableYears(yrs)
       })
+      .catch((err) => {
+        if (!active) return
+        setStandingsError(err instanceof Error ? err.message : 'Failed to load season standings.')
+      })
       .finally(() => {
         if (active) setLoadingStandings(false)
       })
@@ -96,29 +108,39 @@ function LeaderboardHubPage() {
     }
   }, [year, currentYear])
 
-  const fetchTimeTrialsOverview = () => {
+  useEffect(() => {
+    return fetchStandings()
+  }, [fetchStandings])
+
+  const fetchTimeTrialsOverview = useCallback(() => {
     setLoadingTimeTrials(true)
+    setTimeTrialsError(null)
     Promise.all([
-      listRacecourses({ includeInactive: false }).catch(() => ({ racecourses: [] })),
-      listRecentVerifiedTimeTrials(5).catch(() => ({ entries: [] })),
+      listRacecourses({ includeInactive: false }),
+      listRecentVerifiedTimeTrials(5),
     ])
       .then(([coursesRes, recentRes]) => {
         setRacecourses(coursesRes.racecourses || [])
         setRecentVerified(recentRes.entries || [])
       })
+      .catch((err) => {
+        setTimeTrialsError(err instanceof Error ? err.message : 'Failed to load time trial records.')
+      })
       .finally(() => {
         setLoadingTimeTrials(false)
       })
-  }
+  }, [])
 
   useEffect(() => {
     fetchTimeTrialsOverview()
-  }, [])
+  }, [fetchTimeTrialsOverview])
 
   const featuredCourses = racecourses.slice(0, 6)
 
   return (
     <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto">
+      <LeaderboardSubNav active="overview" year={year} />
+
       <div className="flex flex-col gap-5">
         {/* Clean Hub Header */}
         <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
@@ -169,6 +191,17 @@ function LeaderboardHubPage() {
           </div>
         </PixelCard>
 
+        {standingsError && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex-1">
+              <PixelAlert tone="pink" message={standingsError} />
+            </div>
+            <PixelButton variant="outline" tone="cyan" size="sm" onClick={() => fetchStandings()}>
+              RETRY
+            </PixelButton>
+          </div>
+        )}
+
         {/* Row 1: Individual & Teams Podium Previews */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           {/* Top Individual Racers */}
@@ -177,6 +210,7 @@ function LeaderboardHubPage() {
               <PixelSectionHeader title="TOP INDIVIDUAL RACERS" titleTone="purple" size="sm" />
               <Link
                 to="/leaderboard/individual"
+                search={{ year }}
                 className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap shrink-0"
               >
                 FULL BOARD →
@@ -186,6 +220,10 @@ function LeaderboardHubPage() {
             <div className="mt-3">
               {loadingStandings ? (
                 <PixelSkeletonInlineRows rows={5} />
+              ) : standingsError ? (
+                <div className="font-sans text-xs text-retro-muted italic py-4">
+                  Unable to load individual standings.
+                </div>
               ) : individualTop.length === 0 ? (
                 <div className="font-sans text-xs text-retro-muted italic py-4">
                   No individual standings recorded for this season yet.
@@ -244,6 +282,7 @@ function LeaderboardHubPage() {
               <PixelSectionHeader title="TOP TEAMS" titleTone="cyan" size="sm" />
               <Link
                 to="/leaderboard/teams"
+                search={{ year }}
                 className="font-pixel text-[11px] font-bold text-retro-cyan hover:underline whitespace-nowrap shrink-0"
               >
                 FULL BOARD →
@@ -253,6 +292,10 @@ function LeaderboardHubPage() {
             <div className="mt-3">
               {loadingStandings ? (
                 <PixelSkeletonInlineRows rows={5} />
+              ) : standingsError ? (
+                <div className="font-sans text-xs text-retro-muted italic py-4">
+                  Unable to load team standings.
+                </div>
               ) : teamTop.length === 0 ? (
                 <div className="font-sans text-xs text-retro-muted italic py-4">
                   No team standings recorded for this season yet.
@@ -330,104 +373,122 @@ function LeaderboardHubPage() {
             </Link>
           </div>
 
-        <div className="mt-4">
-          {loadingTimeTrials ? (
-            <PixelSkeletonInlineRows rows={3} />
-          ) : featuredCourses.length === 0 ? (
-            <div className="font-sans text-xs text-retro-muted italic py-4">
-              No active racecourses have been published yet. Staff can add racecourses in the Admin Console.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {featuredCourses.map((c) => (
-                <Link
-                  key={c.id}
-                  to="/leaderboard/time-trials/$courseSlug"
-                  params={{ courseSlug: c.slug }}
-                  className="block p-3.5 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
-                >
-                  <div className="font-pixel text-xs font-bold text-retro-text truncate" title={c.name}>
-                    {c.name}
-                  </div>
+          <div className="mt-4">
+            {loadingTimeTrials ? (
+              <PixelSkeletonInlineRows rows={3} />
+            ) : timeTrialsError ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2">
+                <div className="flex-1">
+                  <PixelAlert tone="pink" message={timeTrialsError} />
+                </div>
+                <PixelButton variant="outline" tone="cyan" size="sm" onClick={fetchTimeTrialsOverview}>
+                  RETRY
+                </PixelButton>
+              </div>
+            ) : featuredCourses.length === 0 ? (
+              <div className="font-sans text-xs text-retro-muted italic py-4">
+                No active racecourses have been published yet. Staff can add racecourses in the Admin Console.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {featuredCourses.map((c) => (
+                  <Link
+                    key={c.id}
+                    to="/leaderboard/time-trials/$courseSlug"
+                    params={{ courseSlug: c.slug }}
+                    className="block p-3.5 rounded bg-retro-bg/70 border border-retro-border hover:border-retro-primary transition-colors"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-pixel text-xs font-bold text-retro-text truncate" title={c.name}>
+                        {c.name}
+                      </div>
+                      <PixelBadge tone={c.trackType.toLowerCase() === 'dirt' ? 'gold' : 'green'}>
+                        {c.trackType.toUpperCase()} • {c.distanceMeters}M
+                      </PixelBadge>
+                    </div>
 
-                  <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                    {c.wrTimeFormatted ? (
-                      <span className="font-mono text-lg font-bold text-retro-gold">
-                        {c.wrTimeFormatted}
-                      </span>
-                    ) : (
-                      <span className="font-sans text-xs text-retro-muted italic">No record yet</span>
-                    )}
-                  </div>
-
-                  <div className="mt-2 pt-2 border-t border-retro-border flex items-center justify-between text-[11px] text-retro-muted font-sans">
-                    <span className="truncate">
-                      {c.wrUserName ? (
-                        <>
-                          By <strong className="text-retro-text">{c.wrUserName}</strong>
-                        </>
+                    <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                      {c.wrTimeFormatted ? (
+                        <span className="font-mono text-lg font-bold text-retro-gold">
+                          {c.wrTimeFormatted}
+                        </span>
                       ) : (
-                        'Be the first to set a WR!'
+                        <span className="font-sans text-xs text-retro-muted italic">No record yet</span>
                       )}
-                    </span>
-                    <span className="shrink-0">
-                      {c.verifiedRunnerCount} {c.verifiedRunnerCount === 1 ? 'runner' : 'runners'}
+                    </div>
+
+                    <div className="mt-2 pt-2 border-t border-retro-border flex items-center justify-between text-[11px] text-retro-muted font-sans">
+                      <span className="truncate">
+                        {c.wrUserName ? (
+                          <>
+                            By <strong className="text-retro-text">{c.wrUserName}</strong>
+                          </>
+                        ) : (
+                          'Be the first to set a WR!'
+                        )}
+                      </span>
+                      <span className="shrink-0">
+                        {c.verifiedRunnerCount} {c.verifiedRunnerCount === 1 ? 'runner' : 'runners'}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Recently Verified Runs Strip */}
+          {recentVerified.length > 0 && (
+            <div className="mt-5 pt-4 border-t border-retro-border">
+              <div className="font-pixel text-[10px] text-retro-muted uppercase mb-2.5">
+                RECENTLY VERIFIED RUNS
+              </div>
+              <div className="flex flex-col gap-1.5 text-xs font-sans">
+                {recentVerified.map((item) => (
+                  <div
+                    key={item.submissionId}
+                    className="px-3 py-2 rounded bg-retro-bg/60 border border-retro-border flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Link
+                        to="/$user"
+                        params={{ user: item.userSlug || item.userId }}
+                        className="font-bold text-retro-text hover:text-retro-primary"
+                      >
+                        {item.userName}
+                      </Link>
+                      <span className="text-retro-muted">set</span>
+                      <span className="font-mono font-bold text-retro-gold">{item.timeFormatted}</span>
+                      <span className="text-retro-muted">on</span>
+                      <Link
+                        to="/leaderboard/time-trials/$courseSlug"
+                        params={{ courseSlug: item.racecourseSlug }}
+                        className="font-semibold text-retro-cyan hover:underline"
+                      >
+                        {item.racecourseName} ({item.racecourseDistanceMeters}m)
+                      </Link>
+                    </div>
+                    <span className="text-[11px] text-retro-muted">
+                      {item.reviewedByName ? `Verified by ${item.reviewedByName}` : 'Staff verified'}
+                      {item.reviewedAt ? ` • ${formatLocalDateTime(item.reviewedAt)}` : ''}
                     </span>
                   </div>
-                </Link>
-              ))}
+                ))}
+              </div>
             </div>
           )}
-        </div>
+        </PixelCard>
 
-        {/* Recently Verified Runs Strip */}
-        {recentVerified.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-retro-border">
-            <div className="font-pixel text-[10px] text-retro-muted uppercase mb-2.5">
-              RECENTLY VERIFIED RUNS
-            </div>
-            <div className="flex flex-col gap-1.5 text-xs font-sans">
-              {recentVerified.map((item) => (
-                <div
-                  key={item.submissionId}
-                  className="px-3 py-2 rounded bg-retro-bg/60 border border-retro-border flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Link
-                      to="/$user"
-                      params={{ user: item.userSlug || item.userId }}
-                      className="font-bold text-retro-text hover:text-retro-primary"
-                    >
-                      {item.userName}
-                    </Link>
-                    <span className="text-retro-muted">set</span>
-                    <span className="font-mono font-bold text-retro-gold">{item.timeFormatted}</span>
-                    <span className="text-retro-muted">on</span>
-                    <Link
-                      to="/leaderboard/time-trials/$courseSlug"
-                      params={{ courseSlug: item.racecourseSlug }}
-                      className="font-semibold text-retro-cyan hover:underline"
-                    >
-                      {item.racecourseName} ({item.racecourseDistanceMeters}m)
-                    </Link>
-                  </div>
-                  <span className="text-[11px] text-retro-muted">
-                    {item.reviewedByName ? `Verified by ${item.reviewedByName}` : 'Staff verified'}
-                    {item.reviewedAt ? ` • ${formatLocalDateTime(item.reviewedAt)}` : ''}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </PixelCard>
-
-      <SubmitTimeTrialModal
-        open={submitModalOpen}
-        onClose={() => setSubmitModalOpen(false)}
-        racecourses={racecourses}
-        onSubmitted={() => fetchTimeTrialsOverview()}
-      />
+        <SubmitTimeTrialModal
+          open={submitModalOpen}
+          onClose={() => setSubmitModalOpen(false)}
+          racecourses={racecourses}
+          suppressToast
+          onSubmitted={() => {
+            toast({ tone: 'green', title: 'Run submitted for staff review!' })
+            fetchTimeTrialsOverview()
+          }}
+        />
       </div>
     </PixelContainer>
   )

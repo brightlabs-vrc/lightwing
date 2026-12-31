@@ -18,11 +18,57 @@ import { Pagination } from '../../components/Pagination'
 import { RankBadge } from '../../components/RankBadge'
 import { StaffIcon } from '../../components/StaffBadge'
 import { PixelSkeletonTable } from '../../components/LoadingSkeleton'
+import { LeaderboardSubNav } from '../../components/LeaderboardSubNav'
 import { usePageHead } from '../../hooks/usePageHead'
 import { buildSeoMeta } from '../../lib/seo'
 
+type IndividualSortBy = 'points' | 'rating' | 'avgPosition' | 'avgPointsPerSeason'
+
+const VALID_SORT_BY = new Set<IndividualSortBy>([
+  'points',
+  'rating',
+  'avgPosition',
+  'avgPointsPerSeason',
+])
+
+const VALID_TIERS = new Set(['', 'G1', 'G2', 'G3'])
+
+export interface IndividualLeaderboardSearch {
+  year?: number
+  sortBy?: IndividualSortBy
+  search?: string
+  tier?: string
+  page?: number
+  pageSize?: number
+}
+
 export const Route = createFileRoute('/leaderboard/individual')({
   ssr: 'data-only',
+  validateSearch: (raw: Record<string, unknown>): IndividualLeaderboardSearch => {
+    const out: IndividualLeaderboardSearch = {}
+    if (raw.year !== undefined && raw.year !== '') {
+      const y = Number(raw.year)
+      if (Number.isInteger(y) && y >= 0) out.year = y
+    }
+    if (typeof raw.sortBy === 'string' && VALID_SORT_BY.has(raw.sortBy as IndividualSortBy)) {
+      out.sortBy = raw.sortBy as IndividualSortBy
+    }
+    if (typeof raw.search === 'string' && raw.search.length > 0) {
+      out.search = raw.search
+    }
+    if (typeof raw.tier === 'string' && VALID_TIERS.has(raw.tier) && raw.tier.length > 0) {
+      out.tier = raw.tier
+    }
+    if (raw.page !== undefined) {
+      const p = Number(raw.page)
+      if (Number.isInteger(p) && p >= 1) out.page = p
+    }
+    if (raw.pageSize !== undefined) {
+      const ps = Number(raw.pageSize)
+      if (Number.isInteger(ps) && ps >= 1 && ps <= 100) out.pageSize = ps
+    }
+    return out
+  },
   head: () => ({
     meta: buildSeoMeta({
       title: 'Individual Standings — Leaderboard',
@@ -39,16 +85,47 @@ function IndividualLeaderboardPage() {
   })
 
   const currentYear = new Date().getUTCFullYear()
-  const [sortBy, setSortBy] = useState<'points' | 'rating' | 'avgPosition' | 'avgPointsPerSeason'>('points')
-  const [search, setSearch] = useState('')
-  const [classTier, setClassTier] = useState('')
-  const [year, setYear] = useState<number>(currentYear)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const urlSearch = Route.useSearch()
+  const navigate = Route.useNavigate()
 
+  const sortBy: IndividualSortBy = urlSearch.sortBy ?? 'points'
+  const classTier = urlSearch.tier ?? ''
+  const year = urlSearch.year ?? currentYear
+  const page = urlSearch.page ?? 1
+  const pageSize = urlSearch.pageSize ?? 25
+  const urlSearchQuery = urlSearch.search ?? ''
+
+  const [searchInput, setSearchInput] = useState(urlSearchQuery)
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<LeaderboardResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setSearchInput(urlSearchQuery)
+  }, [urlSearchQuery])
+
+  const updateSearch = (patch: Partial<IndividualLeaderboardSearch>) => {
+    void navigate({
+      search: (prev) => {
+        const next: IndividualLeaderboardSearch = { ...prev, ...patch }
+        if (!next.search) delete next.search
+        if (!next.tier) delete next.tier
+        if (next.page === 1) delete next.page
+        if (next.pageSize === 25) delete next.pageSize
+        if (next.sortBy === 'points') delete next.sortBy
+        return next
+      },
+      replace: true,
+    })
+  }
+
+  useEffect(() => {
+    if (searchInput === urlSearchQuery) return
+    const timer = setTimeout(() => {
+      updateSearch({ search: searchInput.trim() || undefined, page: 1 })
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [searchInput, urlSearchQuery])
 
   useEffect(() => {
     let active = true
@@ -58,7 +135,7 @@ function IndividualLeaderboardPage() {
         setError(null)
         const res = await getLeaderboard({
           SortBy: sortBy,
-          Search: search.trim() || undefined,
+          Search: urlSearchQuery.trim() || undefined,
           ClassTier: classTier || undefined,
           Limit: pageSize,
           Offset: (page - 1) * pageSize,
@@ -72,14 +149,11 @@ function IndividualLeaderboardPage() {
         if (active) setLoading(false)
       }
     }
-    const timer = setTimeout(() => {
-      void fetchBoard()
-    }, 150)
+    void fetchBoard()
     return () => {
       active = false
-      clearTimeout(timer)
     }
-  }, [sortBy, search, classTier, year, page, pageSize])
+  }, [sortBy, urlSearchQuery, classTier, year, page, pageSize])
 
   const entries = data?.entries ?? []
   const total = data?.total ?? 0
@@ -87,16 +161,22 @@ function IndividualLeaderboardPage() {
   const availableYears =
     data?.availableYears && data.availableYears.length > 0 ? data.availableYears : [currentYear]
 
+  const hasActiveFilters =
+    searchInput.trim().length > 0 || classTier !== '' || year !== currentYear || sortBy !== 'points'
+
+  const resetFilters = () => {
+    setSearchInput('')
+    void navigate({ search: {}, replace: true })
+  }
+
+  const activeTh = (col: IndividualSortBy) =>
+    sortBy === col ? 'bg-retro-gold/10 text-retro-gold' : ''
+  const activeTd = (col: IndividualSortBy) =>
+    sortBy === col ? 'bg-retro-gold/5' : ''
+
   return (
     <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto">
-      <div className="mb-3">
-        <Link
-          to="/leaderboard"
-          className="font-pixel text-xs text-retro-cyan hover:underline inline-flex items-center gap-1"
-        >
-          ← LEADERBOARD
-        </Link>
-      </div>
+      <LeaderboardSubNav active="individual" year={year} />
 
       <PixelSectionHeader
         title="INDIVIDUAL STANDINGS"
@@ -111,23 +191,33 @@ function IndividualLeaderboardPage() {
       <PixelCard className="mt-5 mb-6 bg-retro-surface border-2 border-retro-border-strong">
         <PixelStack direction="row" gap={4} align="center" justify="between" wrap>
           <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-            <input
-              type="text"
-              placeholder="Search participant or @username..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value)
-                setPage(1)
-              }}
-              className="px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary w-full sm:w-64"
-            />
+            <div className="relative w-full sm:w-64">
+              <input
+                type="text"
+                placeholder="Search participant or @username..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="px-3 py-1.5 pr-8 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary w-full"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearchInput('')
+                    updateSearch({ search: undefined, page: 1 })
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-retro-muted hover:text-retro-text font-bold text-sm px-1 cursor-pointer"
+                >
+                  ×
+                </button>
+              )}
+            </div>
 
             <select
+              aria-label="Class Tier"
               value={classTier}
-              onChange={(e) => {
-                setClassTier(e.target.value)
-                setPage(1)
-              }}
+              onChange={(e) => updateSearch({ tier: e.target.value || undefined, page: 1 })}
               className="px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary flex-1 sm:flex-initial"
             >
               <option value="">All Class Tiers</option>
@@ -139,10 +229,7 @@ function IndividualLeaderboardPage() {
             <select
               aria-label="Season Year"
               value={year}
-              onChange={(e) => {
-                setYear(Number(e.target.value))
-                setPage(1)
-              }}
+              onChange={(e) => updateSearch({ year: Number(e.target.value), page: 1 })}
               className="px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary flex-1 sm:flex-initial"
             >
               <option value={0}>All-Time</option>
@@ -160,10 +247,7 @@ function IndividualLeaderboardPage() {
               variant={sortBy === 'points' ? 'solid' : 'ghost'}
               tone={sortBy === 'points' ? 'gold' : 'neutral'}
               size="sm"
-              onClick={() => {
-                setSortBy('points')
-                setPage(1)
-              }}
+              onClick={() => updateSearch({ sortBy: 'points', page: 1 })}
             >
               TOTAL POINTS
             </PixelButton>
@@ -171,10 +255,7 @@ function IndividualLeaderboardPage() {
               variant={sortBy === 'rating' ? 'solid' : 'ghost'}
               tone={sortBy === 'rating' ? 'gold' : 'neutral'}
               size="sm"
-              onClick={() => {
-                setSortBy('rating')
-                setPage(1)
-              }}
+              onClick={() => updateSearch({ sortBy: 'rating', page: 1 })}
             >
               RATING
             </PixelButton>
@@ -182,10 +263,7 @@ function IndividualLeaderboardPage() {
               variant={sortBy === 'avgPosition' ? 'solid' : 'ghost'}
               tone={sortBy === 'avgPosition' ? 'gold' : 'neutral'}
               size="sm"
-              onClick={() => {
-                setSortBy('avgPosition')
-                setPage(1)
-              }}
+              onClick={() => updateSearch({ sortBy: 'avgPosition', page: 1 })}
             >
               AVG POSITION
             </PixelButton>
@@ -193,10 +271,7 @@ function IndividualLeaderboardPage() {
               variant={sortBy === 'avgPointsPerSeason' ? 'solid' : 'ghost'}
               tone={sortBy === 'avgPointsPerSeason' ? 'gold' : 'neutral'}
               size="sm"
-              onClick={() => {
-                setSortBy('avgPointsPerSeason')
-                setPage(1)
-              }}
+              onClick={() => updateSearch({ sortBy: 'avgPointsPerSeason', page: 1 })}
             >
               AVG PTS / SEASON
             </PixelButton>
@@ -212,6 +287,13 @@ function IndividualLeaderboardPage() {
         <PixelEmptyState
           title="No participants found"
           description="No participants match the search or filter criteria."
+          action={
+            hasActiveFilters ? (
+              <PixelButton variant="outline" tone="cyan" size="sm" onClick={resetFilters}>
+                RESET FILTERS
+              </PixelButton>
+            ) : undefined
+          }
         />
       ) : (
         <PixelStack gap={6}>
@@ -222,7 +304,7 @@ function IndividualLeaderboardPage() {
                   <th className="p-3 w-20 text-center">RANK</th>
                   <th className="p-3">PARTICIPANT</th>
                   <th className="p-3 w-24 text-center">TIER</th>
-                  <th className="p-3 text-right">
+                  <th className={`p-3 text-right ${activeTh('rating')}`}>
                     <span className="inline-flex items-center justify-end gap-1.5">
                       <span>RATING</span>
                       <span
@@ -238,9 +320,9 @@ function IndividualLeaderboardPage() {
                       </span>
                     </span>
                   </th>
-                  <th className="p-3 text-right">TOTAL POINTS</th>
-                  <th className="p-3 text-right">AVG POSITION</th>
-                  <th className="p-3 text-right">AVG PTS / SEASON</th>
+                  <th className={`p-3 text-right ${activeTh('points')}`}>TOTAL POINTS</th>
+                  <th className={`p-3 text-right ${activeTh('avgPosition')}`}>AVG POSITION</th>
+                  <th className={`p-3 text-right ${activeTh('avgPointsPerSeason')}`}>AVG PTS / SEASON</th>
                   <th className="p-3 text-right">WINS</th>
                   <th className="p-3 text-right">EVENTS</th>
                 </tr>
@@ -278,7 +360,7 @@ function IndividualLeaderboardPage() {
                           <span className="text-xs text-retro-muted font-pixel">OPEN</span>
                         )}
                       </td>
-                      <td className="p-3 text-right">
+                      <td className={`p-3 text-right ${activeTd('rating')}`}>
                         <div className="inline-flex items-baseline justify-end gap-1">
                           <span className="font-pixel text-base text-retro-primary font-bold">
                             {ratingValue}
@@ -301,13 +383,13 @@ function IndividualLeaderboardPage() {
                           )}
                         </div>
                       </td>
-                      <td className="p-3 text-right font-pixel text-base text-retro-gold font-bold">
+                      <td className={`p-3 text-right font-pixel text-base text-retro-gold font-bold ${activeTd('points')}`}>
                         {e.totalPoints.toLocaleString()}
                       </td>
-                      <td className="p-3 text-right font-mono font-semibold text-retro-text">
+                      <td className={`p-3 text-right font-mono font-semibold text-retro-text ${activeTd('avgPosition')}`}>
                         {e.averagePosition > 0 ? e.averagePosition.toFixed(1) : '—'}
                       </td>
-                      <td className="p-3 text-right font-mono font-semibold text-retro-text">
+                      <td className={`p-3 text-right font-mono font-semibold text-retro-text ${activeTd('avgPointsPerSeason')}`}>
                         {e.averagePointsPerSeason.toFixed(1)}
                       </td>
                       <td className="p-3 text-right font-pixel text-retro-green font-bold">
@@ -333,11 +415,8 @@ function IndividualLeaderboardPage() {
               page={page}
               pageSize={pageSize}
               total={total}
-              onPageChange={setPage}
-              onPageSizeChange={(sz) => {
-                setPageSize(sz)
-                setPage(1)
-              }}
+              onPageChange={(nextPage) => updateSearch({ page: nextPage })}
+              onPageSizeChange={(sz) => updateSearch({ pageSize: sz, page: 1 })}
               variant="pixel"
             />
           </div>

@@ -5,7 +5,13 @@ import React from 'react'
  */
 export function PrimerSkeletonList({ count = 3 }: { count?: number }) {
   return (
-    <div className="animate-pulse" style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px' }}>
+    <div
+      role="status"
+      aria-busy="true"
+      className="animate-pulse motion-reduce:animate-none"
+      style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px' }}
+    >
+      <span className="sr-only">Loading...</span>
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
@@ -38,7 +44,13 @@ export function PrimerSkeletonList({ count = 3 }: { count?: number }) {
  */
 export function PrimerSkeletonDetail() {
   return (
-    <div className="animate-pulse" style={{ display: 'flex', flexDirection: 'column', gap: '20px', padding: '8px 0' }}>
+    <div
+      role="status"
+      aria-busy="true"
+      className="animate-pulse motion-reduce:animate-none"
+      style={{ display: 'flex', flexDirection: 'column', gap: '20px', padding: '8px 0' }}
+    >
+      <span className="sr-only">Loading...</span>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--borderColor-default, #d0d7de)', paddingBottom: '16px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '50%' }}>
           <div style={{ height: '24px', backgroundColor: 'var(--bgColor-neutral-muted, #eaeef2)', borderRadius: '6px', width: '75%' }} />
@@ -74,7 +86,8 @@ export const SldsSkeletonDetail = PrimerSkeletonDetail
  */
 export function PixelSkeletonList({ count = 3 }: { count?: number }) {
   return (
-    <div className="animate-pulse space-y-6">
+    <div role="status" aria-busy="true" className="animate-pulse motion-reduce:animate-none space-y-6">
+      <span className="sr-only">Loading...</span>
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
@@ -104,7 +117,8 @@ export function PixelSkeletonList({ count = 3 }: { count?: number }) {
  */
 export function PixelSkeletonDetail() {
   return (
-    <div className="animate-pulse space-y-6">
+    <div role="status" aria-busy="true" className="animate-pulse motion-reduce:animate-none space-y-6">
+      <span className="sr-only">Loading...</span>
       {/* Back button placeholder */}
       <div style={{ height: '24px', backgroundColor: 'var(--color-retro-surface, #e2e8f0)', width: '140px' }} className="mb-6"></div>
 
@@ -150,7 +164,8 @@ export function PixelSkeletonDetail() {
  */
 export function PixelSkeletonProfile() {
   return (
-    <div className="animate-pulse space-y-6 max-w-6xl mx-auto">
+    <div role="status" aria-busy="true" className="animate-pulse motion-reduce:animate-none space-y-6 max-w-6xl mx-auto">
+      <span className="sr-only">Loading...</span>
       {/* Header card */}
       <div className="border-2 border-retro-border-strong bg-retro-surface p-5 rounded">
         <div className="flex items-center gap-4">
@@ -206,7 +221,8 @@ export function PixelSkeletonProfile() {
  */
 export function PixelSkeletonTable({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="animate-pulse border-2 border-retro-border rounded bg-retro-bg divide-y divide-retro-border">
+    <div role="status" aria-busy="true" className="animate-pulse motion-reduce:animate-none border-2 border-retro-border rounded bg-retro-bg divide-y divide-retro-border">
+      <span className="sr-only">Loading...</span>
       {Array.from({ length: rows }).map((_, idx) => (
         <div key={idx} className="p-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -226,7 +242,8 @@ export function PixelSkeletonTable({ rows = 5 }: { rows?: number }) {
  */
 export function PixelSkeletonInlineRows({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="animate-pulse divide-y divide-retro-border">
+    <div role="status" aria-busy="true" className="animate-pulse motion-reduce:animate-none divide-y divide-retro-border">
+      <span className="sr-only">Loading...</span>
       {Array.from({ length: rows }).map((_, idx) => (
         <div key={idx} className="py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
@@ -248,7 +265,8 @@ export function PixelSkeletonInlineRows({ rows = 3 }: { rows?: number }) {
  */
 export function PixelSkeletonForm() {
   return (
-    <div className="animate-pulse max-w-6xl mx-auto space-y-6">
+    <div role="status" aria-busy="true" className="animate-pulse motion-reduce:animate-none max-w-6xl mx-auto space-y-6">
+      <span className="sr-only">Loading...</span>
       <div className="h-8 bg-retro-surface rounded w-48" />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 border-2 border-retro-border bg-retro-surface p-6 rounded space-y-4">

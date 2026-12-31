@@ -49,7 +49,7 @@ function ProfilePage() {
     description: 'Manage your UmaKeiba participant profile details.',
   })
 
-  const { session } = useAuth()
+  const { session, refreshSession } = useAuth()
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const [biography, setBiography] = useState('')
@@ -57,9 +57,16 @@ function ProfilePage() {
   const [slug, setSlug] = useState('')
   const [avatarMode, setAvatarMode] = useState<AvatarMode>('discord')
   const [avatarUrl, setAvatarUrl] = useState('')
+  const [avatarLoadError, setAvatarLoadError] = useState(false)
   const [discordWarningOpen, setDiscordWarningOpen] = useState(false)
 
-  const { data: profile, isLoading } = useQuery({
+  const {
+    data: profile,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['my-profile', session?.user.id],
     queryFn: () => getMyProfile(session?.user.id ?? ''),
     enabled: !!session,
@@ -74,6 +81,7 @@ function ProfilePage() {
       const mode = inferAvatarMode(profile.image)
       setAvatarMode(mode)
       setAvatarUrl(mode === 'custom' ? (profile.image ?? '') : '')
+      setAvatarLoadError(false)
     }
   }, [profile])
 
@@ -94,11 +102,13 @@ function ProfilePage() {
         },
         `Bearer ${session?.session.token ?? ''}`,
       ),
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       queryClient.setQueryData(['my-profile', session?.user.id], updated)
       const mode = inferAvatarMode(updated.image)
       setAvatarMode(mode)
       setAvatarUrl(mode === 'custom' ? (updated.image ?? '') : '')
+      setAvatarLoadError(false)
+      await refreshSession()
       toast({ tone: 'green', title: 'Profile updated successfully!' })
     },
   })
@@ -107,6 +117,38 @@ function ProfilePage() {
     return (
       <PixelContainer maxWidth="full" padding="none">
         <PixelSkeletonForm />
+      </PixelContainer>
+    )
+  }
+
+  if (isError) {
+    return (
+      <PixelContainer maxWidth="md" padding="md" className="py-10">
+        <PixelCard className="bg-retro-surface border-2 border-retro-border-strong">
+          <PixelStack gap={4}>
+            <PixelAlert
+              tone="red"
+              message={
+                error instanceof Error
+                  ? error.message
+                  : 'Unable to load your profile settings. Please try again.'
+              }
+            />
+            <div className="flex justify-end">
+              <PixelButton
+                type="button"
+                variant="solid"
+                tone="purple"
+                size="sm"
+                onClick={() => {
+                  void refetch()
+                }}
+              >
+                RETRY
+              </PixelButton>
+            </div>
+          </PixelStack>
+        </PixelCard>
       </PixelContainer>
     )
   }
@@ -120,8 +162,25 @@ function ProfilePage() {
       ? trimmedAvatar || profile?.image || session?.user.image || '/fallback_avatar.jpg'
       : profile?.image || session?.user.image || '/fallback_avatar.jpg'
 
+  const slugError =
+    trimmedSlug && (trimmedSlug.length < 4 || trimmedSlug.length > 24)
+      ? '@username must be between 4 and 24 characters.'
+      : trimmedSlug && !isValidUserSlug(trimmedSlug)
+        ? '@username must contain only lowercase letters, numbers, periods, dashes, and underscores.'
+        : undefined
+
+  const initialMode = inferAvatarMode(profile?.image)
+  const initialAvatarUrl = initialMode === 'custom' ? (profile?.image ?? '') : ''
+  const isDirty = Boolean(
+    profile &&
+      (biography !== (profile.biography ?? '') ||
+        vrchatUsername.trim() !== (profile.vrchatUsername ?? '').trim() ||
+        trimmedSlug !== (profile.slug ?? '').trim() ||
+        avatarMode !== initialMode ||
+        (avatarMode === 'custom' && trimmedAvatar !== initialAvatarUrl)),
+  )
+
   const executeSave = () => {
-    const initialMode = inferAvatarMode(profile?.image)
     let imageUpdate: string | undefined
     if (avatarMode === 'discord') {
       if (initialMode === 'custom') {
@@ -139,12 +198,7 @@ function ProfilePage() {
   }
 
   const handleSave = () => {
-    if (trimmedSlug && (trimmedSlug.length < 4 || trimmedSlug.length > 24)) {
-      toast({ tone: 'red', title: '@username must be between 4 and 24 characters.' })
-      return
-    }
-    if (trimmedSlug && !isValidUserSlug(trimmedSlug)) {
-      toast({ tone: 'red', title: '@username must contain only lowercase letters, numbers, periods, dashes, and underscores.' })
+    if (slugError) {
       return
     }
     if (avatarMode === 'custom' && trimmedAvatar && trimmedAvatar !== (profile?.image ?? '') && isDiscordCdnUrl(trimmedAvatar)) {
@@ -162,6 +216,7 @@ function ProfilePage() {
     const mode = inferAvatarMode(profile.image)
     setAvatarMode(mode)
     setAvatarUrl(mode === 'custom' ? (profile.image ?? '') : '')
+    setAvatarLoadError(false)
   }
 
   return (
@@ -215,6 +270,7 @@ function ProfilePage() {
                 label="@USERNAME (CUSTOM PROFILE URL)"
                 placeholder="e.g. participantname"
                 hint="4–24 characters using lowercase letters, numbers, periods, dashes, and underscores."
+                error={slugError}
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
               />
@@ -233,7 +289,10 @@ function ProfilePage() {
                     <button
                       type="button"
                       aria-pressed={avatarMode === 'discord'}
-                      onClick={() => setAvatarMode('discord')}
+                      onClick={() => {
+                        setAvatarMode('discord')
+                        setAvatarLoadError(false)
+                      }}
                       className={`px-3 py-1 rounded-sm font-pixel text-[10px] font-bold tracking-wider uppercase transition-colors cursor-pointer ${
                         avatarMode === 'discord'
                           ? 'bg-retro-purple text-white'
@@ -245,7 +304,10 @@ function ProfilePage() {
                     <button
                       type="button"
                       aria-pressed={avatarMode === 'custom'}
-                      onClick={() => setAvatarMode('custom')}
+                      onClick={() => {
+                        setAvatarMode('custom')
+                        setAvatarLoadError(false)
+                      }}
                       className={`px-3 py-1 rounded-sm font-pixel text-[10px] font-bold tracking-wider uppercase transition-colors cursor-pointer ${
                         avatarMode === 'custom'
                           ? 'bg-retro-purple text-white'
@@ -268,12 +330,24 @@ function ProfilePage() {
                       placeholder="https://avatars.githubusercontent.com/u/..."
                       hint={RECOMMENDED_AVATAR_HOSTS_HINT}
                       value={avatarUrl}
-                      onChange={(e) => setAvatarUrl(e.target.value)}
+                      onChange={(e) => {
+                        setAvatarUrl(e.target.value)
+                        setAvatarLoadError(false)
+                      }}
                     />
+                    {avatarLoadError && trimmedAvatar && (
+                      <PixelAlert
+                        tone="gold"
+                        message="Could not load preview from this URL. Check that the link is publicly accessible or use the Upload button below."
+                      />
+                    )}
                     <div>
                       <LosslessWebPUploadButton
                         purpose="avatar"
-                        onUploaded={(url) => setAvatarUrl(url)}
+                        onUploaded={(url) => {
+                          setAvatarUrl(url)
+                          setAvatarLoadError(false)
+                        }}
                         disabled={updateMutation.isPending}
                       />
                     </div>
@@ -295,6 +369,9 @@ function ProfilePage() {
                     alt={previewDisplayName}
                     onError={(e) => {
                       e.currentTarget.src = '/fallback_avatar.jpg'
+                      if (avatarMode === 'custom' && trimmedAvatar) {
+                        setAvatarLoadError(true)
+                      }
                     }}
                     className="w-14 h-14 rounded-full border-2 border-retro-border bg-retro-surface object-cover shrink-0"
                   />
@@ -318,7 +395,7 @@ function ProfilePage() {
                 </div>
 
                 <div className="font-mono text-[11px] text-retro-muted truncate">
-                  umakeiba.com/@{trimmedSlug || 'username'}
+                  umakeiba.com/{trimmedSlug || 'username'}
                 </div>
               </div>
             </PixelStack>
@@ -348,7 +425,7 @@ function ProfilePage() {
                 variant="ghost"
                 tone="neutral"
                 size="md"
-                disabled={updateMutation.isPending}
+                disabled={!isDirty || updateMutation.isPending}
                 onClick={handleReset}
               >
                 RESET CHANGES
@@ -359,7 +436,7 @@ function ProfilePage() {
                 tone="purple"
                 size="md"
                 loading={updateMutation.isPending}
-                disabled={updateMutation.isPending}
+                disabled={!isDirty || updateMutation.isPending || Boolean(slugError)}
                 onClick={handleSave}
               >
                 {updateMutation.isPending ? 'SAVING...' : 'SAVE PROFILE CHANGES'}
@@ -368,6 +445,44 @@ function ProfilePage() {
           </PixelStack>
         </PixelCard>
       </PixelStack>
+
+      {isDirty && (
+        <div
+          role="region"
+          aria-label="Unsaved changes"
+          className="sticky bottom-4 z-30 mt-6 p-3 sm:p-4 bg-retro-surface/95 backdrop-blur border-2 border-retro-primary rounded shadow-xl flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2">
+            <PixelBadge tone="gold">UNSAVED CHANGES</PixelBadge>
+            <span className="font-sans text-xs text-retro-muted hidden sm:inline">
+              You have unsaved edits to your profile.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <PixelButton
+              type="button"
+              variant="ghost"
+              tone="neutral"
+              size="sm"
+              disabled={updateMutation.isPending}
+              onClick={handleReset}
+            >
+              DISCARD
+            </PixelButton>
+            <PixelButton
+              type="button"
+              variant="solid"
+              tone="purple"
+              size="sm"
+              loading={updateMutation.isPending}
+              disabled={updateMutation.isPending || Boolean(slugError)}
+              onClick={handleSave}
+            >
+              {updateMutation.isPending ? 'SAVING...' : 'SAVE CHANGES'}
+            </PixelButton>
+          </div>
+        </div>
+      )}
 
       <DiscordLinkWarningModal
         open={discordWarningOpen}

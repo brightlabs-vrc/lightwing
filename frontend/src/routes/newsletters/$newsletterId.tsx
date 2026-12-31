@@ -4,8 +4,8 @@ import {
   PixelButton,
   PixelContainer,
   PixelEmptyState,
-  PixelSpinner,
   PixelStack,
+  useToast,
 } from '@pxlkit/ui-kit'
 import { getPublicNewsletter } from '../../lib/public-api'
 import { usePageHead } from '../../hooks/usePageHead'
@@ -47,6 +47,7 @@ export const Route = createFileRoute('/newsletters/$newsletterId')({
 function NewsletterDetailPage() {
   const { newsletterId } = useParams({ from: '/newsletters/$newsletterId' })
   const loaderData = Route.useLoaderData()
+  const { toast } = useToast()
 
   const { data: newsletter, isLoading, error } = useQuery({
     queryKey: ['public-newsletter', newsletterId],
@@ -61,6 +62,15 @@ function NewsletterDetailPage() {
     image: newsletter?.thumbnailUrl || undefined,
     type: 'article',
   })
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+      toast({ tone: 'green', title: 'Link copied to clipboard!' })
+    } catch {
+      toast({ tone: 'pink', title: 'Could not copy link.' })
+    }
+  }
 
   if (isLoading) {
     return (
@@ -93,10 +103,14 @@ function NewsletterDetailPage() {
           <PixelButton asChild variant="ghost" tone="neutral" size="sm">
             <Link to="/newsletters">← ALL NEWSLETTERS</Link>
           </PixelButton>
-          <PixelButton asChild variant="outline" tone="cyan" size="sm">
-            <Link to="/$user" params={{ user: newsletter.organizationSlug || newsletter.organizationId }}>
-              VIEW {newsletter.organizationName.toUpperCase()}
-            </Link>
+          <PixelButton
+            type="button"
+            variant="outline"
+            tone="cyan"
+            size="sm"
+            onClick={() => void handleCopyLink()}
+          >
+            COPY LINK
           </PixelButton>
         </div>
 

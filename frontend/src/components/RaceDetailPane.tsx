@@ -80,7 +80,7 @@ export const RaceMemberCombobox: React.FC<RaceMemberComboboxProps> = ({
     const val = e.target.value
     setSearchTerm(val)
     setIsOpen(true)
-    if (!val) {
+    if (value) {
       onChange('')
     }
   }
@@ -163,18 +163,18 @@ export const RaceMemberCombobox: React.FC<RaceMemberComboboxProps> = ({
             top: '100%',
             left: 0,
             right: 0,
-            background: '#fff',
-            border: '1px solid #cbd5e1',
-            borderRadius: '4px',
+            backgroundColor: 'var(--bgColor-default, #ffffff)',
+            border: '1px solid var(--borderColor-default, #d0d7de)',
+            borderRadius: '6px',
             marginTop: '4px',
             zIndex: 9999,
             maxHeight: '150px',
             overflowY: 'auto',
-            boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
+            boxShadow: 'var(--shadow-floating-small, 0 4px 12px rgba(31, 35, 40, 0.15))',
           }}
         >
           {filtered.length === 0 && (
-            <div style={{ padding: '6px 12px', color: '#64748b', fontSize: '12px' }}>
+            <div style={{ padding: '6px 12px', color: 'var(--fgColor-muted, #636c76)', fontSize: '12px' }}>
               No matches found
             </div>
           )}
@@ -186,16 +186,16 @@ export const RaceMemberCombobox: React.FC<RaceMemberComboboxProps> = ({
               style={{
                 padding: '6px 12px',
                 cursor: 'pointer',
-                borderBottom: '1px solid #f1f5f9',
+                borderBottom: '1px solid var(--borderColor-muted, #d8dee4)',
                 fontSize: '12px',
-                background: highlightedIndex === idx ? '#f1f5f9' : 'transparent',
+                backgroundColor: highlightedIndex === idx ? 'var(--bgColor-muted, #f6f8fa)' : 'transparent',
               }}
-              onMouseEnter={(e) => {
+              onMouseEnter={() => {
                 setHighlightedIndex(idx)
               }}
             >
-              <div style={{ fontWeight: '600', color: '#1e293b' }}>{member.name}</div>
-              <div style={{ fontSize: '10px', color: '#64748b' }}>
+              <div style={{ fontWeight: 600, color: 'var(--fgColor-default, #1f2328)' }}>{member.name}</div>
+              <div style={{ fontSize: '10px', color: 'var(--fgColor-muted, #636c76)' }}>
                 ID: {member.userId} | Class: {formatClassTier(member.classTier)}
               </div>
             </div>
@@ -240,7 +240,6 @@ export function RaceDetailPane({
   selectedEvent,
   selectedRace,
   selectedRaceId,
-  setSelectedRaceId,
   newRaceMemberUserId,
   setNewRaceMemberUserId,
   CLASS_TIER_OPTIONS,
@@ -265,6 +264,10 @@ export function RaceDetailPane({
   togglePendingDeletion,
   handleUndoRow,
 }: RaceDetailPaneProps) {
+  const [pendingAction, setPendingAction] = useState<'start' | 'end' | 'delete' | null>(null)
+  const [addingMember, setAddingMember] = useState(false)
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
+
   if (selectedRaceId === null || !selectedRace) {
     return (
       <div
@@ -307,6 +310,8 @@ export function RaceDetailPane({
     )
   }
 
+  const actionBusy = pendingAction !== null
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Race Details Header Card */}
@@ -320,18 +325,6 @@ export function RaceDetailPane({
               <span style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
                 Type: <strong>{selectedRace.trackType} ({selectedRace.distanceMeters}m)</strong> · Location:{' '}
                 <strong>{selectedRace.location}</strong>
-              </span>
-              <span
-                style={{
-                  padding: '2px 8px',
-                  fontSize: '11px',
-                  borderRadius: '999px',
-                  border: '1px solid var(--borderColor-default, #d0d7de)',
-                  backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
-                  color: 'var(--fgColor-default, #1f2328)',
-                }}
-              >
-                Class: <strong>{formatClassTier(selectedRace.classRestriction)}</strong>
               </span>
               {selectedEvent.granularParticipation && (
                 <span
@@ -442,6 +435,7 @@ export function RaceDetailPane({
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               <button
                 type="button"
+                disabled={actionBusy}
                 onClick={() => setShowEditRaceModal(true)}
                 style={{
                   padding: '4px 10px',
@@ -451,7 +445,8 @@ export function RaceDetailPane({
                   border: '1px solid var(--borderColor-default, #d0d7de)',
                   backgroundColor: 'var(--bgColor-default, #ffffff)',
                   color: 'var(--fgColor-default, #1f2328)',
-                  cursor: 'pointer',
+                  cursor: actionBusy ? 'not-allowed' : 'pointer',
+                  opacity: actionBusy ? 0.6 : 1,
                 }}
               >
                 Edit Race
@@ -459,7 +454,15 @@ export function RaceDetailPane({
               {isRaceNotStarted(selectedRace) && (
                 <button
                   type="button"
-                  onClick={() => void handleStartRace(selectedRace.id)}
+                  disabled={actionBusy}
+                  onClick={async () => {
+                    setPendingAction('start')
+                    try {
+                      await handleStartRace(selectedRace.id)
+                    } finally {
+                      setPendingAction(null)
+                    }
+                  }}
                   style={{
                     padding: '4px 10px',
                     fontSize: '12px',
@@ -468,16 +471,25 @@ export function RaceDetailPane({
                     border: '1px solid rgba(31, 35, 40, 0.15)',
                     backgroundColor: 'var(--bgColor-success-emphasis, #1f883d)',
                     color: '#ffffff',
-                    cursor: 'pointer',
+                    cursor: actionBusy ? 'not-allowed' : 'pointer',
+                    opacity: actionBusy ? 0.65 : 1,
                   }}
                 >
-                  Start Race
+                  {pendingAction === 'start' ? 'Starting...' : 'Start Race'}
                 </button>
               )}
               {isRaceOngoing(selectedRace) && (
                 <button
                   type="button"
-                  onClick={() => void handleEndRace(selectedRace.id)}
+                  disabled={actionBusy}
+                  onClick={async () => {
+                    setPendingAction('end')
+                    try {
+                      await handleEndRace(selectedRace.id)
+                    } finally {
+                      setPendingAction(null)
+                    }
+                  }}
                   style={{
                     padding: '4px 10px',
                     fontSize: '12px',
@@ -486,15 +498,24 @@ export function RaceDetailPane({
                     border: '1px solid rgba(31, 35, 40, 0.15)',
                     backgroundColor: 'var(--bgColor-danger-emphasis, #cf222e)',
                     color: '#ffffff',
-                    cursor: 'pointer',
+                    cursor: actionBusy ? 'not-allowed' : 'pointer',
+                    opacity: actionBusy ? 0.65 : 1,
                   }}
                 >
-                  End Race
+                  {pendingAction === 'end' ? 'Ending...' : 'End Race'}
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => void handleDeleteRace(selectedRace.id)}
+                disabled={actionBusy}
+                onClick={async () => {
+                  setPendingAction('delete')
+                  try {
+                    await handleDeleteRace(selectedRace.id)
+                  } finally {
+                    setPendingAction(null)
+                  }
+                }}
                 style={{
                   padding: '4px 10px',
                   fontSize: '12px',
@@ -503,26 +524,11 @@ export function RaceDetailPane({
                   border: '1px solid var(--borderColor-default, #d0d7de)',
                   backgroundColor: 'var(--bgColor-default, #ffffff)',
                   color: 'var(--fgColor-danger, #d1242f)',
-                  cursor: 'pointer',
+                  cursor: actionBusy ? 'not-allowed' : 'pointer',
+                  opacity: actionBusy ? 0.6 : 1,
                 }}
               >
-                Delete
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedRaceId(null)}
-                style={{
-                  padding: '4px 10px',
-                  fontSize: '12px',
-                  fontWeight: 500,
-                  borderRadius: '6px',
-                  border: '1px solid var(--borderColor-default, #d0d7de)',
-                  backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
-                  color: 'var(--fgColor-muted, #636c76)',
-                  cursor: 'pointer',
-                }}
-              >
-                Close
+                {pendingAction === 'delete' ? 'Deleting...' : 'Delete'}
               </button>
             </div>
           </div>
@@ -594,9 +600,15 @@ export function RaceDetailPane({
           )}
 
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault()
-              void handleAddRaceMember(selectedRace.id, newRaceMemberUserId)
+              if (!newRaceMemberUserId || addingMember) return
+              setAddingMember(true)
+              try {
+                await handleAddRaceMember(selectedRace.id, newRaceMemberUserId)
+              } finally {
+                setAddingMember(false)
+              }
             }}
             style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}
           >
@@ -631,19 +643,19 @@ export function RaceDetailPane({
             </div>
             <button
               type="submit"
-              disabled={!newRaceMemberUserId}
+              disabled={!newRaceMemberUserId || addingMember}
               style={{
                 padding: '5px 12px',
                 fontSize: '12px',
                 fontWeight: 500,
                 borderRadius: '6px',
                 border: '1px solid rgba(31, 35, 40, 0.15)',
-                backgroundColor: newRaceMemberUserId ? 'var(--bgColor-success-emphasis, #1f883d)' : 'var(--bgColor-muted, #f6f8fa)',
-                color: newRaceMemberUserId ? '#ffffff' : 'var(--fgColor-disabled, #8c959f)',
-                cursor: newRaceMemberUserId ? 'pointer' : 'not-allowed',
+                backgroundColor: newRaceMemberUserId && !addingMember ? 'var(--bgColor-success-emphasis, #1f883d)' : 'var(--bgColor-muted, #f6f8fa)',
+                color: newRaceMemberUserId && !addingMember ? '#ffffff' : 'var(--fgColor-disabled, #8c959f)',
+                cursor: newRaceMemberUserId && !addingMember ? 'pointer' : 'not-allowed',
               }}
             >
-              Add
+              {addingMember ? 'Adding...' : 'Add'}
             </button>
           </form>
 
@@ -653,44 +665,56 @@ export function RaceDetailPane({
             </p>
           ) : (
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {(selectedRace.members ?? []).map((m) => (
-                <span
-                  key={m.userId}
-                  style={{
-                    padding: '3px 8px',
-                    fontSize: '12px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    borderRadius: '999px',
-                    border: '1px solid var(--borderColor-default, #d0d7de)',
-                    backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
-                  }}
-                >
-                  <UserLink userId={m.userId} name={m.name} />
-                  {m.teamName && (
-                    <span style={{ fontSize: '10px', fontWeight: 600, color: 'var(--fgColor-accent, #0969da)' }}>
-                      [{m.teamName}]
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void handleRemoveRaceMember(selectedRace.id, m.userId)}
+              {(selectedRace.members ?? []).map((m) => {
+                const isRemoving = removingMemberId === m.userId
+                return (
+                  <span
+                    key={m.userId}
                     style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--fgColor-danger, #d1242f)',
-                      cursor: 'pointer',
-                      fontWeight: 700,
-                      padding: 0,
-                      lineHeight: 1,
+                      padding: '3px 8px',
+                      fontSize: '12px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      borderRadius: '999px',
+                      border: '1px solid var(--borderColor-default, #d0d7de)',
+                      backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
+                      opacity: isRemoving ? 0.55 : 1,
                     }}
-                    title="Remove competitor"
                   >
-                    ✕
-                  </button>
-                </span>
-              ))}
+                    <UserLink userId={m.userId} name={m.name} />
+                    {m.teamName && (
+                      <span style={{ fontSize: '10px', fontWeight: 600, color: 'var(--fgColor-accent, #0969da)' }}>
+                        [{m.teamName}]
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isRemoving}
+                      onClick={async () => {
+                        setRemovingMemberId(m.userId)
+                        try {
+                          await handleRemoveRaceMember(selectedRace.id, m.userId)
+                        } finally {
+                          setRemovingMemberId(null)
+                        }
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--fgColor-danger, #d1242f)',
+                        cursor: isRemoving ? 'not-allowed' : 'pointer',
+                        fontWeight: 700,
+                        padding: 0,
+                        lineHeight: 1,
+                      }}
+                      title="Remove competitor"
+                    >
+                      {isRemoving ? '…' : '✕'}
+                    </button>
+                  </span>
+                )
+              })}
             </div>
           )}
         </div>

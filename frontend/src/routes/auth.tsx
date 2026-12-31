@@ -38,10 +38,20 @@ export const Route = createFileRoute('/auth')({
 })
 
 function sanitizeRedirect(raw: string | undefined): string {
-  if (!raw || !raw.startsWith('/')) {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) {
     return '/'
   }
   return raw
+}
+
+function humanizeDestination(path: string): string {
+  if (path === '/') return 'Home'
+  if (path === '/events' || path.startsWith('/events/')) return 'Events'
+  if (path === '/profile' || path.startsWith('/profile/')) return 'Profile Settings'
+  if (path === '/admin' || path.startsWith('/admin/')) return 'Admin Panel'
+  if (path === '/leaderboard' || path.startsWith('/leaderboard/')) return 'Leaderboard'
+  if (path === '/teams' || path.startsWith('/teams/')) return 'Teams'
+  return path
 }
 
 function AuthPage() {
@@ -50,24 +60,27 @@ function AuthPage() {
     description: 'Sign in to your UmaKeiba account.',
   })
 
-  const { session, loading, startDiscordSignIn } = useAuth()
+  const { session, loading, startDiscordSignIn, signOutUser } = useAuth()
   const [signingIn, setSigningIn] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const [signInError, setSignInError] = useState<string | null>(null)
   const search = Route.useSearch()
   const navigate = useNavigate()
   const redirectPath = sanitizeRedirect(search.redirect)
-  const destinationLabel = redirectPath === '/' ? 'HOME' : redirectPath
+  const destinationLabel = humanizeDestination(redirectPath)
+  const isForbidden = search.error === 'forbidden'
 
   // Once authenticated, check if onboarding is needed and redirect accordingly.
+  // Do NOT auto-redirect when error=forbidden to prevent a redirect loop.
   useEffect(() => {
-    if (!loading && session) {
+    if (!loading && session && !isForbidden) {
       if (!session.user.vrchatUsername || session.user.vrchatUsername.trim() === '') {
-        void navigate({ to: '/onboarding' })
+        void navigate({ to: '/onboarding', search: { redirect: redirectPath } })
         return
       }
       void navigate({ to: redirectPath })
     }
-  }, [loading, session, navigate, redirectPath])
+  }, [loading, session, isForbidden, navigate, redirectPath])
 
   const handleDiscordSignIn = async () => {
     setSigningIn(true)
@@ -81,9 +94,20 @@ function AuthPage() {
     }
   }
 
+  const handleSignOutSwitch = async () => {
+    setSigningOut(true)
+    setSignInError(null)
+    try {
+      await signOutUser('/auth')
+    } catch (err) {
+      setSignInError(err instanceof Error ? err.message : 'Unable to sign out. Please try again.')
+      setSigningOut(false)
+    }
+  }
+
   const errorMessage =
     signInError ??
-    (search.error === 'forbidden'
+    (isForbidden
       ? 'Your account is authenticated, but it does not currently have SITE_ADMIN privileges.'
       : search.error === 'oauth' ||
           search.error === 'state_mismatch' ||
@@ -116,12 +140,14 @@ function AuthPage() {
             </div>
             <div>
               <h1 className="font-pixel text-xl sm:text-2xl font-bold text-white tracking-wide">
-                SIGN IN TO UMAKEIBA
+                {isForbidden ? 'ACCESS DENIED' : 'SIGN IN TO UMAKEIBA'}
               </h1>
-              <div className="flex items-center gap-2 mt-2 flex-wrap">
-                <span className="font-sans text-xs text-gray-300">Continue to</span>
-                <PixelBadge tone="cyan">{destinationLabel}</PixelBadge>
-              </div>
+              {!isForbidden && (
+                <div className="flex items-center gap-2 mt-2 flex-wrap">
+                  <span className="font-sans text-xs text-gray-300">Continue to</span>
+                  <PixelBadge tone="cyan">{destinationLabel}</PixelBadge>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -143,7 +169,48 @@ function AuthPage() {
             </div>
           ) : null}
 
-          {!loading && session ? (
+          {!loading && session && !search.error ? (
+            <div className="py-8 flex flex-col items-center gap-3 text-center">
+              <PixelSpinner size="md" />
+              <p className="font-pixel text-xs text-retro-muted">REDIRECTING...</p>
+            </div>
+          ) : null}
+
+          {!loading && session && isForbidden ? (
+            <PixelStack gap={4}>
+              <div className="p-4 rounded bg-retro-bg border-2 border-retro-border space-y-1.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="font-pixel text-sm text-retro-text font-bold">
+                    {session.user.vrchatUsername ?? session.user.name}
+                  </p>
+                  <PixelBadge tone="red">ACCESS DENIED</PixelBadge>
+                </div>
+                <p className="font-sans text-xs text-retro-muted">{session.user.email}</p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <PixelButton asChild variant="solid" tone="purple" size="md" className="flex-1 justify-center">
+                  <Link to="/">GO HOME</Link>
+                </PixelButton>
+                <PixelButton
+                  type="button"
+                  variant="outline"
+                  tone="red"
+                  size="md"
+                  loading={signingOut}
+                  disabled={signingOut}
+                  onClick={() => {
+                    void handleSignOutSwitch()
+                  }}
+                  className="flex-1 justify-center"
+                >
+                  {signingOut ? 'SIGNING OUT...' : 'SIGN OUT & SWITCH ACCOUNT'}
+                </PixelButton>
+              </div>
+            </PixelStack>
+          ) : null}
+
+          {!loading && session && search.error && !isForbidden ? (
             <PixelStack gap={4}>
               <div className="p-4 rounded bg-retro-bg border-2 border-retro-border space-y-1.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -158,7 +225,7 @@ function AuthPage() {
               </div>
 
               <PixelButton asChild variant="solid" tone="purple" size="md" className="w-full">
-                <Link to={redirectPath}>CONTINUE TO {destinationLabel}</Link>
+                <Link to={redirectPath}>CONTINUE TO {destinationLabel.toUpperCase()}</Link>
               </PixelButton>
             </PixelStack>
           ) : null}
@@ -175,6 +242,7 @@ function AuthPage() {
                 variant="solid"
                 tone="purple"
                 size="lg"
+                loading={signingIn}
                 disabled={signingIn}
                 onClick={() => {
                   void handleDiscordSignIn()

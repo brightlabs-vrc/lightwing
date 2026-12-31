@@ -17,11 +17,46 @@ import {
 import { Pagination } from '../../components/Pagination'
 import { RankBadge } from '../../components/RankBadge'
 import { PixelSkeletonTable } from '../../components/LoadingSkeleton'
+import { LeaderboardSubNav } from '../../components/LeaderboardSubNav'
 import { usePageHead } from '../../hooks/usePageHead'
 import { buildSeoMeta } from '../../lib/seo'
 
+type TeamSortBy = 'points' | 'avgRank' | 'avgPoints'
+
+const VALID_TEAM_SORT = new Set<TeamSortBy>(['points', 'avgRank', 'avgPoints'])
+
+export interface TeamLeaderboardSearch {
+  year?: number
+  sortBy?: TeamSortBy
+  search?: string
+  page?: number
+  pageSize?: number
+}
+
 export const Route = createFileRoute('/leaderboard/teams')({
   ssr: 'data-only',
+  validateSearch: (raw: Record<string, unknown>): TeamLeaderboardSearch => {
+    const out: TeamLeaderboardSearch = {}
+    if (raw.year !== undefined && raw.year !== '') {
+      const y = Number(raw.year)
+      if (Number.isInteger(y) && y >= 0) out.year = y
+    }
+    if (typeof raw.sortBy === 'string' && VALID_TEAM_SORT.has(raw.sortBy as TeamSortBy)) {
+      out.sortBy = raw.sortBy as TeamSortBy
+    }
+    if (typeof raw.search === 'string' && raw.search.length > 0) {
+      out.search = raw.search
+    }
+    if (raw.page !== undefined) {
+      const p = Number(raw.page)
+      if (Number.isInteger(p) && p >= 1) out.page = p
+    }
+    if (raw.pageSize !== undefined) {
+      const ps = Number(raw.pageSize)
+      if (Number.isInteger(ps) && ps >= 1 && ps <= 100) out.pageSize = ps
+    }
+    return out
+  },
   head: () => ({
     meta: buildSeoMeta({
       title: 'Team Standings — Leaderboard',
@@ -38,15 +73,45 @@ function TeamLeaderboardPage() {
   })
 
   const currentYear = new Date().getUTCFullYear()
-  const [teamSortBy, setTeamSortBy] = useState<'points' | 'avgRank' | 'avgPoints'>('points')
-  const [search, setSearch] = useState('')
-  const [year, setYear] = useState<number>(currentYear)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const urlSearch = Route.useSearch()
+  const navigate = Route.useNavigate()
 
+  const teamSortBy: TeamSortBy = urlSearch.sortBy ?? 'points'
+  const year = urlSearch.year ?? currentYear
+  const page = urlSearch.page ?? 1
+  const pageSize = urlSearch.pageSize ?? 25
+  const urlSearchQuery = urlSearch.search ?? ''
+
+  const [searchInput, setSearchInput] = useState(urlSearchQuery)
   const [loading, setLoading] = useState(true)
   const [teamData, setTeamData] = useState<TeamLeaderboardResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setSearchInput(urlSearchQuery)
+  }, [urlSearchQuery])
+
+  const updateSearch = (patch: Partial<TeamLeaderboardSearch>) => {
+    void navigate({
+      search: (prev) => {
+        const next: TeamLeaderboardSearch = { ...prev, ...patch }
+        if (!next.search) delete next.search
+        if (next.page === 1) delete next.page
+        if (next.pageSize === 25) delete next.pageSize
+        if (next.sortBy === 'points') delete next.sortBy
+        return next
+      },
+      replace: true,
+    })
+  }
+
+  useEffect(() => {
+    if (searchInput === urlSearchQuery) return
+    const timer = setTimeout(() => {
+      updateSearch({ search: searchInput.trim() || undefined, page: 1 })
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [searchInput, urlSearchQuery])
 
   useEffect(() => {
     let active = true
@@ -56,7 +121,7 @@ function TeamLeaderboardPage() {
         setError(null)
         const res = await getTeamLeaderboard({
           SortBy: teamSortBy,
-          Search: search.trim() || undefined,
+          Search: urlSearchQuery.trim() || undefined,
           Limit: pageSize,
           Offset: (page - 1) * pageSize,
           Year: year,
@@ -69,14 +134,11 @@ function TeamLeaderboardPage() {
         if (active) setLoading(false)
       }
     }
-    const timer = setTimeout(() => {
-      void fetchBoard()
-    }, 150)
+    void fetchBoard()
     return () => {
       active = false
-      clearTimeout(timer)
     }
-  }, [teamSortBy, search, year, page, pageSize])
+  }, [teamSortBy, urlSearchQuery, year, page, pageSize])
 
   const teamEntries = teamData?.entries ?? []
   const total = teamData?.total ?? 0
@@ -86,16 +148,23 @@ function TeamLeaderboardPage() {
       ? teamData.availableYears
       : [currentYear]
 
+  const isMemberAvgMode = Boolean(teamData?.rankingSource && teamData.rankingSource !== 'TEAM_EVENTS')
+  const hasActiveFilters =
+    searchInput.trim().length > 0 || year !== currentYear || teamSortBy !== 'points'
+
+  const resetFilters = () => {
+    setSearchInput('')
+    void navigate({ search: {}, replace: true })
+  }
+
+  const activeTh = (col: TeamSortBy) =>
+    !isMemberAvgMode && teamSortBy === col ? 'bg-retro-gold/10 text-retro-gold' : ''
+  const activeTd = (col: TeamSortBy) =>
+    !isMemberAvgMode && teamSortBy === col ? 'bg-retro-gold/5' : ''
+
   return (
     <PixelContainer maxWidth="full" padding="none" className="max-w-6xl mx-auto">
-      <div className="mb-3">
-        <Link
-          to="/leaderboard"
-          className="font-pixel text-xs text-retro-cyan hover:underline inline-flex items-center gap-1"
-        >
-          ← LEADERBOARD
-        </Link>
-      </div>
+      <LeaderboardSubNav active="teams" year={year} />
 
       <PixelSectionHeader
         title="TEAM STANDINGS"
@@ -110,24 +179,33 @@ function TeamLeaderboardPage() {
       <PixelCard className="mt-5 mb-6 bg-retro-surface border-2 border-retro-border-strong">
         <PixelStack direction="row" gap={4} align="center" justify="between" wrap>
           <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-            <input
-              type="text"
-              placeholder="Search team or @handle..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value)
-                setPage(1)
-              }}
-              className="px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary w-full sm:w-64"
-            />
+            <div className="relative w-full sm:w-64">
+              <input
+                type="text"
+                placeholder="Search team or @handle..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="px-3 py-1.5 pr-8 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary w-full"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearchInput('')
+                    updateSearch({ search: undefined, page: 1 })
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-retro-muted hover:text-retro-text font-bold text-sm px-1 cursor-pointer"
+                >
+                  ×
+                </button>
+              )}
+            </div>
 
             <select
               aria-label="Season Year"
               value={year}
-              onChange={(e) => {
-                setYear(Number(e.target.value))
-                setPage(1)
-              }}
+              onChange={(e) => updateSearch({ year: Number(e.target.value), page: 1 })}
               className="px-3 py-1.5 bg-retro-bg border-2 border-retro-border rounded text-sm text-retro-text font-sans focus:outline-none focus:border-retro-primary flex-1 sm:flex-initial"
             >
               <option value={0}>All-Time</option>
@@ -145,10 +223,7 @@ function TeamLeaderboardPage() {
               variant={teamSortBy === 'points' ? 'solid' : 'ghost'}
               tone={teamSortBy === 'points' ? 'gold' : 'neutral'}
               size="sm"
-              onClick={() => {
-                setTeamSortBy('points')
-                setPage(1)
-              }}
+              onClick={() => updateSearch({ sortBy: 'points', page: 1 })}
             >
               TEAM POINTS
             </PixelButton>
@@ -156,10 +231,7 @@ function TeamLeaderboardPage() {
               variant={teamSortBy === 'avgRank' ? 'solid' : 'ghost'}
               tone={teamSortBy === 'avgRank' ? 'gold' : 'neutral'}
               size="sm"
-              onClick={() => {
-                setTeamSortBy('avgRank')
-                setPage(1)
-              }}
+              onClick={() => updateSearch({ sortBy: 'avgRank', page: 1 })}
             >
               AVG PLACEMENT
             </PixelButton>
@@ -167,10 +239,7 @@ function TeamLeaderboardPage() {
               variant={teamSortBy === 'avgPoints' ? 'solid' : 'ghost'}
               tone={teamSortBy === 'avgPoints' ? 'gold' : 'neutral'}
               size="sm"
-              onClick={() => {
-                setTeamSortBy('avgPoints')
-                setPage(1)
-              }}
+              onClick={() => updateSearch({ sortBy: 'avgPoints', page: 1 })}
             >
               AVG PTS / EVENT
             </PixelButton>
@@ -186,12 +255,19 @@ function TeamLeaderboardPage() {
         <PixelEmptyState
           title="No teams found"
           description="No approved teams match the selected season or search criteria."
+          action={
+            hasActiveFilters ? (
+              <PixelButton variant="outline" tone="cyan" size="sm" onClick={resetFilters}>
+                RESET FILTERS
+              </PixelButton>
+            ) : undefined
+          }
         />
       ) : (
         <PixelStack gap={6}>
           {teamData?.rankingSource && (
             <div className="flex items-center gap-2">
-              <PixelBadge tone={teamData.rankingSource === 'TEAM_EVENTS' ? 'cyan' : 'neutral'}>
+              <PixelBadge tone={teamData.rankingSource === 'TEAM_EVENTS' ? 'cyan' : 'gold'}>
                 {teamData.rankingSource === 'TEAM_EVENTS'
                   ? 'RANKED BY TEAM EVENTS'
                   : 'RANKED BY MEMBER AVERAGES (NO TEAM EVENTS YET)'}
@@ -205,11 +281,13 @@ function TeamLeaderboardPage() {
                 <tr className="border-b-2 border-retro-border font-pixel text-xs text-retro-muted bg-retro-bg/60">
                   <th className="p-3 w-20 text-center">RANK</th>
                   <th className="p-3">TEAM</th>
-                  <th className="p-3 text-right">TEAM POINTS</th>
+                  <th className={`p-3 text-right ${activeTh('points')}`}>TEAM POINTS</th>
                   <th className="p-3 text-right">TEAM EVENTS</th>
-                  <th className="p-3 text-right">AVG TEAM PLACE</th>
-                  <th className="p-3 text-right">AVG TEAM PTS</th>
-                  <th className="p-3 text-right">MEMBER AVG PTS</th>
+                  <th className={`p-3 text-right ${activeTh('avgRank')}`}>AVG TEAM PLACE</th>
+                  <th className={`p-3 text-right ${activeTh('avgPoints')}`}>AVG TEAM PTS</th>
+                  <th className={`p-3 text-right ${isMemberAvgMode ? 'bg-retro-gold/10 text-retro-gold' : ''}`}>
+                    MEMBER AVG PTS
+                  </th>
                   <th className="p-3 text-right">ROSTER</th>
                 </tr>
               </thead>
@@ -246,19 +324,31 @@ function TeamLeaderboardPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="p-3 text-right font-pixel text-base text-retro-gold font-bold">
+                      <td
+                        className={`p-3 text-right ${
+                          isMemberAvgMode
+                            ? 'font-mono text-xs text-retro-muted'
+                            : 'font-pixel text-base text-retro-gold font-bold'
+                        } ${activeTd('points')}`}
+                      >
                         {t.teamEventsParticipated > 0 ? t.teamTotalPoints.toLocaleString() : '—'}
                       </td>
                       <td className="p-3 text-right font-mono font-semibold text-retro-text">
                         {t.teamEventsParticipated}
                       </td>
-                      <td className="p-3 text-right font-mono font-semibold text-retro-text">
+                      <td className={`p-3 text-right font-mono font-semibold text-retro-text ${activeTd('avgRank')}`}>
                         {t.teamEventRankAverage > 0 ? `#${t.teamEventRankAverage.toFixed(1)}` : '—'}
                       </td>
-                      <td className="p-3 text-right font-mono font-semibold text-retro-green">
+                      <td className={`p-3 text-right font-mono font-semibold text-retro-green ${activeTd('avgPoints')}`}>
                         {t.teamEventsParticipated > 0 ? t.teamAveragePoints.toFixed(1) : '—'}
                       </td>
-                      <td className="p-3 text-right font-mono text-xs text-retro-muted">
+                      <td
+                        className={`p-3 text-right ${
+                          isMemberAvgMode
+                            ? 'font-pixel text-base text-retro-gold font-bold bg-retro-gold/5'
+                            : 'font-mono text-xs text-retro-muted'
+                        }`}
+                      >
                         {t.memberPointsAverage > 0 ? t.memberPointsAverage.toFixed(1) : '—'}
                       </td>
                       <td className="p-3 text-right text-xs text-retro-muted font-sans">
@@ -281,11 +371,8 @@ function TeamLeaderboardPage() {
               page={page}
               pageSize={pageSize}
               total={total}
-              onPageChange={setPage}
-              onPageSizeChange={(sz) => {
-                setPageSize(sz)
-                setPage(1)
-              }}
+              onPageChange={(nextPage) => updateSearch({ page: nextPage })}
+              onPageSizeChange={(sz) => updateSearch({ pageSize: sz, page: 1 })}
               variant="pixel"
             />
           </div>

@@ -1,5 +1,5 @@
 import { Link, Outlet, createFileRoute, useRouterState } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Button,
   Checkbox,
@@ -11,7 +11,7 @@ import {
   TextInput,
   UnderlineNav,
 } from '@primer/react'
-import { PlusIcon, SyncIcon } from '@primer/octicons-react'
+import { PlusIcon, SearchIcon, SyncIcon } from '@primer/octicons-react'
 import { useAuth } from '../../hooks/useAuth'
 import { requireAdminPanel } from '../../lib/auth-guard'
 import { AdminLayout } from './-AdminLayout'
@@ -62,8 +62,11 @@ function AdminEventsListPage() {
   const [pageSize, setPageSize] = useState(10)
   const [loadingEvents, setLoadingEvents] = useState(true)
   const [globalError, setGlobalError] = useState<string | null>(null)
+  const [createdEventBanner, setCreatedEventBanner] = useState<{ id: string; name: string } | null>(null)
   const [statusTab, setStatusTab] = useState<StatusTab>('ACTIVE')
   const [tagFilter, setTagFilter] = useState<string>('')
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
 
   // Create Event Form state
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -88,7 +91,13 @@ function AdminEventsListPage() {
   const [formError, setFormError] = useState<string | null>(null)
 
   const activeUserId = session?.user.id || ''
-  const activeOrgId = 'org_mock_urs'
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim().toLowerCase())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
 
   async function loadEvents() {
     setLoadingEvents(true)
@@ -118,8 +127,8 @@ function AdminEventsListPage() {
       setFormDescription('')
       setFormTag('OFFICIAL')
       setFormOwnerType('USER')
-      setFormOwnerUserId(activeUserId || 'mock-admin-1')
-      setFormOrganizationId(activeOrgId || 'org_mock_urs')
+      setFormOwnerUserId(activeUserId || (MOCK_MODE ? 'mock-admin-1' : ''))
+      setFormOrganizationId(MOCK_MODE ? 'org_mock_urs' : '')
       setFormScoringType(1)
       setFormClassRestriction('')
       setFormGranularParticipation(false)
@@ -132,7 +141,17 @@ function AdminEventsListPage() {
       setFormScoringRulesMode('STANDARD')
       setFormCustomScoringTables(DEFAULT_SCORING_TABLES)
     }
-  }, [showCreateModal, activeUserId, activeOrgId])
+  }, [showCreateModal, activeUserId])
+
+  const filteredEvents = useMemo(() => {
+    if (!debouncedSearch) return events
+    return events.filter(
+      (evt) =>
+        evt.name.toLowerCase().includes(debouncedSearch) ||
+        (evt.scoringTypeLabel || '').toLowerCase().includes(debouncedSearch) ||
+        (evt.tag || '').toLowerCase().includes(debouncedSearch),
+    )
+  }, [events, debouncedSearch])
 
   const handleCreateEventSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -199,7 +218,7 @@ function AdminEventsListPage() {
     setSubmitting(true)
     setFormError(null)
     try {
-      await createAdminEvent(
+      const created = await createAdminEvent(
         {
           name: formName.trim(),
           description: formDescription.trim() || null,
@@ -229,6 +248,7 @@ function AdminEventsListPage() {
         authHeader,
       )
       setShowCreateModal(false)
+      setCreatedEventBanner({ id: created.id, name: created.name })
       void loadEvents()
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to create event.')
@@ -275,8 +295,26 @@ function AdminEventsListPage() {
       }
     >
       {globalError && <AlertBanner variant="error">{globalError}</AlertBanner>}
+      {createdEventBanner && (
+        <AlertBanner
+          variant="success"
+          action={
+            <Link
+              to="/admin/events/$eventId"
+              params={{ eventId: createdEventBanner.id }}
+              style={{ textDecoration: 'none' }}
+            >
+              <Button size="small" variant="primary">
+                Open Event
+              </Button>
+            </Link>
+          }
+        >
+          Created event <strong>{createdEventBanner.name}</strong>.
+        </AlertBanner>
+      )}
 
-      {/* Status UnderlineNav + Tag Filter */}
+      {/* Status UnderlineNav + Search + Tag Filter */}
       <div
         style={{
           display: 'flex',
@@ -305,27 +343,42 @@ function AdminEventsListPage() {
           </UnderlineNav>
         </div>
 
-        <Select
-          aria-label="Filter by hosting tag"
-          size="small"
-          value={tagFilter}
-          onChange={(e) => {
-            setTagFilter(e.target.value)
-            setPage(1)
-          }}
-        >
-          <Select.Option value="">All Tags</Select.Option>
-          <Select.Option value="OFFICIAL">OFFICIAL</Select.Option>
-          <Select.Option value="COMMUNITY">COMMUNITY</Select.Option>
-        </Select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ width: '220px', maxWidth: '100%' }}>
+            <TextInput
+              size="small"
+              block
+              leadingVisual={SearchIcon}
+              placeholder="Search events..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </div>
+
+          <Select
+            aria-label="Filter by hosting tag"
+            size="small"
+            value={tagFilter}
+            onChange={(e) => {
+              setTagFilter(e.target.value)
+              setPage(1)
+            }}
+          >
+            <Select.Option value="">All Tags</Select.Option>
+            <Select.Option value="OFFICIAL">OFFICIAL</Select.Option>
+            <Select.Option value="COMMUNITY">COMMUNITY</Select.Option>
+          </Select>
+        </div>
       </div>
 
       <section className="primer-box">
         {loadingEvents ? (
           <PrimerSkeletonList count={4} />
-        ) : events.length === 0 ? (
+        ) : filteredEvents.length === 0 ? (
           <div style={{ padding: '32px', textAlign: 'center', color: 'var(--fgColor-muted, #636c76)', fontSize: '13px' }}>
-            No events found for the selected filter.
+            {debouncedSearch
+              ? `No events matching "${searchInput}" on this page.`
+              : 'No events found for the selected filter.'}
           </div>
         ) : (
           <>
@@ -343,7 +396,7 @@ function AdminEventsListPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {events.map((evt) => (
+                  {filteredEvents.map((evt) => (
                     <tr key={evt.id}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -396,7 +449,10 @@ function AdminEventsListPage() {
               pageSize={pageSize}
               total={totalEvents}
               onPageChange={setPage}
-              onPageSizeChange={setPageSize}
+              onPageSizeChange={(next) => {
+                setPageSize(next)
+                setPage(1)
+              }}
             />
           </>
         )}

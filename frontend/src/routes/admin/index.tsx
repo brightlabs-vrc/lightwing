@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Avatar, Button, CounterLabel, Flash, Label } from '@primer/react'
+import { Button, CounterLabel, Dialog, Flash, Label } from '@primer/react'
 import {
   ArrowRightIcon,
   BookIcon,
@@ -10,9 +10,12 @@ import {
   GraphIcon,
   OrganizationIcon,
   PeopleIcon,
+  PlusIcon,
   ShieldIcon,
+  StopwatchIcon,
   SyncIcon,
   XIcon,
+  ZapIcon,
 } from '@primer/octicons-react'
 import { useAuth } from '../../hooks/useAuth'
 import { requireAdminPanel } from '../../lib/auth-guard'
@@ -26,7 +29,8 @@ import {
   recalculateRatings,
   reviewAdminApplication,
 } from '../../lib/admin-api'
-import { AdminLayout } from './-AdminLayout'
+import { listAdminTimeTrialQueue, type SubmissionView } from '../../lib/timetrials-api'
+import { AdminLayout, useAdminLayout } from './-AdminLayout'
 import type { eventmanager, teammanager } from '../../lib/client'
 
 export const Route = createFileRoute('/admin/')({
@@ -53,6 +57,7 @@ function eventStatusVariant(status: string): 'success' | 'accent' | 'danger' | '
 
 function AdminPage() {
   const { session } = useAuth()
+  const { refreshPendingCounts } = useAdminLayout()
   const isSiteAdmin = session?.user.siteRole === 'SITE_ADMIN'
   const authHeader = useMemo(() => {
     const token = session?.session.token
@@ -68,9 +73,13 @@ function AdminPage() {
   const [totalTeams, setTotalTeams] = useState<number | null>(null)
   const [pendingOrgs, setPendingOrgs] = useState<teammanager.OrgApplicationView[]>([])
   const [pendingTeams, setPendingTeams] = useState<teammanager.TeamApplicationView[]>([])
+  const [pendingTimeTrials, setPendingTimeTrials] = useState<SubmissionView[]>([])
+  const [pendingTtCount, setPendingTtCount] = useState(0)
   const [reviewingId, setReviewingId] = useState<string | null>(null)
   const [reviewNotice, setReviewNotice] = useState<string | null>(null)
+  const [reviewError, setReviewError] = useState<string | null>(null)
 
+  const [recalcDialogOpen, setRecalcDialogOpen] = useState(false)
   const [recalcLoading, setRecalcLoading] = useState(false)
   const [recalcMessage, setRecalcMessage] = useState<string | null>(null)
   const [recalcError, setRecalcError] = useState<string | null>(null)
@@ -78,18 +87,24 @@ function AdminPage() {
   async function loadDashboard() {
     setLoadingMetrics(true)
     try {
-      const [eventsRes, appsRes, newslettersRes] = await Promise.all([
+      const [eventsRes, appsRes, newslettersRes, ttRes] = await Promise.all([
         listAdminEvents(undefined, undefined, 6, 0),
         authHeader
           ? listAdminApplications(authHeader).catch(() => ({ organizations: [], teams: [] }))
           : Promise.resolve({ organizations: [], teams: [] }),
         listAdminNewsletters({ Limit: 1, Offset: 0 }).catch(() => ({ newsletters: [], total: 0 })),
+        listAdminTimeTrialQueue({ status: 'PENDING', limit: 3 }).catch(() => ({
+          submissions: [],
+          pendingCount: 0,
+        })),
       ])
       setTotalEvents(eventsRes.total)
       setRecentEvents(eventsRes.events)
       setPendingOrgs(appsRes.organizations ?? [])
       setPendingTeams(appsRes.teams ?? [])
       setTotalNewsletters(newslettersRes.total)
+      setPendingTimeTrials(ttRes.submissions ?? [])
+      setPendingTtCount(ttRes.pendingCount ?? 0)
 
       if (isSiteAdmin && authHeader) {
         const [usersRes, orgsRes, teamsRes] = await Promise.all([
@@ -120,10 +135,26 @@ function AdminPage() {
     const key = `${id}:${organizationId ?? 'primary'}`
     setReviewingId(key)
     setReviewNotice(null)
+    setReviewError(null)
     try {
       await reviewAdminApplication(id, type, action, authHeader, organizationId)
+      if (type === 'ORGANIZATION') {
+        setPendingOrgs((prev) => prev.filter((item) => item.id !== id))
+      } else {
+        setPendingTeams((prev) =>
+          prev.filter(
+            (item) =>
+              !(
+                item.id === id &&
+                (item.targetOrganization?.id ?? undefined) === organizationId
+              ),
+          ),
+        )
+      }
       setReviewNotice(`Application ${action === 'APPROVE' ? 'approved' : 'rejected'}.`)
-      await loadDashboard()
+      await refreshPendingCounts()
+    } catch (cause) {
+      setReviewError(cause instanceof Error ? cause.message : 'Failed to review application')
     } finally {
       setReviewingId(null)
     }
@@ -139,14 +170,17 @@ function AdminPage() {
       setRecalcMessage(
         `Backfill complete: ${res.racesProcessed} races processed, ${res.resultsUpdated} results updated across ${res.usersRated} users.`,
       )
+      setRecalcDialogOpen(false)
     } catch (err: any) {
       setRecalcError(err?.message || 'Failed to recalculate ratings')
+      setRecalcDialogOpen(false)
     } finally {
       setRecalcLoading(false)
     }
   }
 
-  const pendingTotal = (isSiteAdmin ? pendingOrgs.length : 0) + pendingTeams.length
+  const pendingTotal =
+    (isSiteAdmin ? pendingOrgs.length : 0) + pendingTeams.length + pendingTtCount
 
   const statCards = [
     {
@@ -257,7 +291,7 @@ function AdminPage() {
             alignItems: 'start',
           }}
         >
-          {/* Main Column (Spans wider on desktop) */}
+          {/* Main Column */}
           <div style={{ gridColumn: 'span 1', display: 'flex', flexDirection: 'column', gap: '20px' }}>
             {/* Pending Approvals Quick Queue */}
             <section className="primer-box">
@@ -281,13 +315,50 @@ function AdminPage() {
                     {reviewNotice}
                   </Flash>
                 )}
+                {reviewError && (
+                  <Flash variant="danger" style={{ marginBottom: '12px', fontSize: '12px' }}>
+                    {reviewError}
+                  </Flash>
+                )}
 
                 {pendingTotal === 0 ? (
                   <p style={{ margin: '8px 0', fontSize: '13px', color: 'var(--fgColor-muted, #636c76)' }}>
-                    All caught up — there are no pending organization or team applications awaiting review.
+                    All caught up — there are no pending time trials, organization, or team applications awaiting review.
                   </p>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    {pendingTimeTrials.slice(0, 3).map((sub) => (
+                      <div
+                        key={`tt:${sub.id}`}
+                        style={{
+                          padding: '10px 12px',
+                          border: '1px solid var(--borderColor-muted, #d8dee4)',
+                          borderRadius: '6px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '12px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '13px' }}>{sub.userName || sub.userId}</strong>
+                            <Label variant="success" size="small">TIME TRIAL</Label>
+                            <Label variant="accent" size="small">{sub.timeFormatted}</Label>
+                          </div>
+                          <div style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
+                            {sub.racecourseName} · {sub.racecourseTrackType} {sub.racecourseDistanceMeters}m
+                          </div>
+                        </div>
+                        <Link to="/admin/approvals" style={{ textDecoration: 'none' }}>
+                          <Button size="small" trailingVisual={ArrowRightIcon}>
+                            Review
+                          </Button>
+                        </Link>
+                      </div>
+                    ))}
+
                     {isSiteAdmin &&
                       pendingOrgs.slice(0, 3).map((app) => (
                         <div
@@ -341,55 +412,56 @@ function AdminPage() {
                       const reviewType: 'TEAM' | 'TEAM_ORG' = isAffiliation ? 'TEAM_ORG' : 'TEAM'
                       const rowKey = `${app.id}:${targetOrgId ?? 'primary'}`
                       return (
-                      <div
-                        key={rowKey}
-                        style={{
-                          padding: '10px 12px',
-                          border: '1px solid var(--borderColor-muted, #d8dee4)',
-                          borderRadius: '6px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: '12px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <strong style={{ fontSize: '13px' }}>{app.name}</strong>
-                            <Label variant={isAffiliation ? 'attention' : 'secondary'} size="small">
-                              {isAffiliation ? 'ORG AFFILIATION' : 'TEAM'}
-                            </Label>
+                        <div
+                          key={rowKey}
+                          style={{
+                            padding: '10px 12px',
+                            border: '1px solid var(--borderColor-muted, #d8dee4)',
+                            borderRadius: '6px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '12px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <strong style={{ fontSize: '13px' }}>{app.name}</strong>
+                              <Label variant={isAffiliation ? 'attention' : 'secondary'} size="small">
+                                {isAffiliation ? 'ORG AFFILIATION' : 'TEAM'}
+                              </Label>
+                            </div>
+                            <div style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
+                              @{app.slug} ·{' '}
+                              {isAffiliation && app.targetOrganization
+                                ? `Applying to: ${app.targetOrganization.name}`
+                                : `Primary: ${app.primaryOrganization.name}`}
+                            </div>
                           </div>
-                          <div style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)' }}>
-                            @{app.slug} ·{' '}
-                            {isAffiliation && app.targetOrganization
-                              ? `Applying to: ${app.targetOrganization.name}`
-                              : `Primary: ${app.primaryOrganization.name}`}
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <Button
+                              size="small"
+                              variant="primary"
+                              leadingVisual={CheckIcon}
+                              disabled={reviewingId === rowKey}
+                              onClick={() => void handleQuickReview(app.id, reviewType, 'APPROVE', targetOrgId)}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="danger"
+                              leadingVisual={XIcon}
+                              disabled={reviewingId === rowKey}
+                              onClick={() => void handleQuickReview(app.id, reviewType, 'REJECT', targetOrgId)}
+                            >
+                              Reject
+                            </Button>
                           </div>
                         </div>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <Button
-                            size="small"
-                            variant="primary"
-                            leadingVisual={CheckIcon}
-                            disabled={reviewingId === rowKey}
-                            onClick={() => void handleQuickReview(app.id, reviewType, 'APPROVE', targetOrgId)}
-                          >
-                            Approve
-                          </Button>
-                          <Button
-                            size="small"
-                            variant="danger"
-                            leadingVisual={XIcon}
-                            disabled={reviewingId === rowKey}
-                            onClick={() => void handleQuickReview(app.id, reviewType, 'REJECT', targetOrgId)}
-                          >
-                            Reject
-                          </Button>
-                        </div>
-                      </div>
-                    )})}
+                      )
+                    })}
                   </div>
                 )}
               </div>
@@ -454,30 +526,30 @@ function AdminPage() {
             </section>
           </div>
 
-          {/* Right Column: Active Session & Maintenance */}
+          {/* Right Column: Quick Actions & Maintenance */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {/* Active Session */}
+            {/* Quick Actions */}
             <section className="primer-box">
-              <div className="primer-box-header">
-                <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>Active Administrator Session</h2>
+              <div className="primer-box-header" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <ZapIcon size={16} />
+                <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>Quick Actions</h2>
               </div>
-              <div style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <Avatar
-                  src={session?.user.image || '/fallback_avatar.jpg'}
-                  size={44}
-                  alt={session?.user.vrchatUsername ?? session?.user.name ?? 'Admin'}
-                />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--fgColor-default, #1f2328)' }}>
-                    {session?.user.vrchatUsername ?? session?.user.name}
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--fgColor-muted, #636c76)', marginBottom: '6px' }}>
-                    {session?.user.name}
-                  </div>
-                  <Label variant={isSiteAdmin ? 'accent' : 'secondary'}>
-                    {session?.user.siteRole ?? 'SITE_ADMIN'}
-                  </Label>
-                </div>
+              <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <Link to="/admin/events" style={{ textDecoration: 'none' }}>
+                  <Button block leadingVisual={PlusIcon} variant="primary" style={{ justifyContent: 'flex-start' }}>
+                    Create Event
+                  </Button>
+                </Link>
+                <Link to="/admin/newsletters" search={{ ownerId: '' }} style={{ textDecoration: 'none' }}>
+                  <Button block leadingVisual={BookIcon} style={{ justifyContent: 'flex-start' }}>
+                    New Newsletter
+                  </Button>
+                </Link>
+                <Link to="/admin/racecourses" style={{ textDecoration: 'none' }}>
+                  <Button block leadingVisual={StopwatchIcon} style={{ justifyContent: 'flex-start' }}>
+                    Manage Racecourses
+                  </Button>
+                </Link>
               </div>
             </section>
 
@@ -507,7 +579,7 @@ function AdminPage() {
                       type="button"
                       variant="primary"
                       leadingVisual={SyncIcon}
-                      onClick={() => void handleRecalculateRatings()}
+                      onClick={() => setRecalcDialogOpen(true)}
                       disabled={recalcLoading}
                     >
                       {recalcLoading ? 'Recalculating Ratings...' : 'Recalculate All Ratings'}
@@ -519,6 +591,42 @@ function AdminPage() {
           </div>
         </div>
       </div>
+
+      {recalcDialogOpen && (
+        <Dialog
+          title="Recalculate All Participant Ratings?"
+          onClose={() => {
+            if (!recalcLoading) setRecalcDialogOpen(false)
+          }}
+          width="medium"
+          footerButtons={[
+            {
+              buttonType: 'default',
+              content: 'Cancel',
+              onClick: () => setRecalcDialogOpen(false),
+              disabled: recalcLoading,
+            },
+            {
+              buttonType: 'danger',
+              content: recalcLoading ? 'Recalculating...' : 'Confirm Recalculation',
+              onClick: () => void handleRecalculateRatings(),
+              disabled: recalcLoading,
+            },
+          ]}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <Flash variant="warning">
+              <strong>Global Rating Overwrite:</strong> This operation replays every historical race
+              result chronologically and overwrites all persisted Glicko-2 ratings and per-race
+              rating deltas across the entire platform.
+            </Flash>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--fgColor-muted, #636c76)', lineHeight: 1.5 }}>
+              Depending on the number of recorded races, this may take a few seconds to complete.
+              Are you sure you want to proceed?
+            </p>
+          </div>
+        </Dialog>
+      )}
     </AdminLayout>
   )
 }

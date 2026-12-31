@@ -1,4 +1,5 @@
 import React from 'react'
+import { DEFAULT_SCORING_TABLES } from '../lib/scoringDefaults'
 
 interface EventScoringTablesEditorProps {
   value: any
@@ -49,6 +50,20 @@ export const EventScoringTablesEditor: React.FC<EventScoringTablesEditorProps> =
     onChange(updated)
   }
 
+  const handleLoadStandardDefaults = () => {
+    const updated: Record<string, any> = {
+      ...safeValue,
+      autoDeferEnabled: masterAutoDeferEnabled,
+    }
+    for (const grade of grades) {
+      updated[grade] = {
+        ...DEFAULT_SCORING_TABLES[grade],
+        autoDefer: grade === 'OP',
+      }
+    }
+    onChange(updated)
+  }
+
   const autoDeferDescription =
     mode === 'STANDARD'
       ? 'When enabled under Standard Default Tables, ungraded competitors placing 1st in an OP race will be marked as Deferred in subsequent races for this event. Uncheck to disable auto-deferral while keeping default points.'
@@ -66,7 +81,7 @@ export const EventScoringTablesEditor: React.FC<EventScoringTablesEditorProps> =
                 border: '1px solid var(--borderColor-default, #d0d7de)',
                 padding: '12px',
                 borderRadius: '6px',
-                marginBottom: mode === 'CUSTOM' ? '12px' : '0',
+                marginBottom: '12px',
               }
         }
       >
@@ -102,14 +117,143 @@ export const EventScoringTablesEditor: React.FC<EventScoringTablesEditorProps> =
         </p>
       </div>
 
+      {mode === 'STANDARD' && (
+        <div
+          className={isPixel ? 'bg-retro-bg border-2 border-retro-border rounded p-3' : undefined}
+          style={
+            isPixel
+              ? undefined
+              : {
+                  backgroundColor: 'var(--bgColor-muted, #f6f8fa)',
+                  border: '1px solid var(--borderColor-default, #d0d7de)',
+                  padding: '12px',
+                  borderRadius: '6px',
+                }
+          }
+        >
+          <div
+            className={isPixel ? 'font-pixel text-[11px] uppercase text-retro-muted mb-2' : undefined}
+            style={
+              isPixel
+                ? undefined
+                : {
+                    fontSize: '11px',
+                    textTransform: 'uppercase',
+                    fontWeight: 600,
+                    color: 'var(--fgColor-muted, #636c76)',
+                    marginBottom: '8px',
+                    letterSpacing: '0.04em',
+                  }
+            }
+          >
+            Standard Default Payouts (Positions #1–#10)
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {grades.map((grade) => {
+              const stdTable = DEFAULT_SCORING_TABLES[grade]
+              return (
+                <div
+                  key={grade}
+                  className={isPixel ? 'flex items-center justify-between gap-2 flex-wrap p-2 rounded bg-retro-surface border border-retro-border text-xs' : undefined}
+                  style={
+                    isPixel
+                      ? undefined
+                      : {
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                          backgroundColor: 'var(--bgColor-default, #ffffff)',
+                          border: '1px solid var(--borderColor-muted, #d8dee4)',
+                          fontSize: '12px',
+                        }
+                  }
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <strong className={isPixel ? 'font-pixel text-[11px] text-retro-text' : undefined}>
+                      Grade {grade}
+                    </strong>
+                    {masterAutoDeferEnabled && grade === 'OP' && (
+                      <span
+                        className={isPixel ? 'font-pixel text-[9px] px-1.5 py-0.5 rounded bg-retro-bg border border-retro-border text-retro-secondary' : undefined}
+                        style={
+                          isPixel
+                            ? undefined
+                            : {
+                                fontSize: '10px',
+                                fontWeight: 600,
+                                padding: '1px 6px',
+                                borderRadius: '999px',
+                                backgroundColor: 'var(--bgColor-accent-muted, #ddf4ff)',
+                                color: 'var(--fgColor-accent, #0969da)',
+                              }
+                        }
+                      >
+                        Auto-Defer
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={isPixel ? 'font-sans text-[11px] text-retro-muted' : undefined}
+                    style={
+                      isPixel
+                        ? undefined
+                        : {
+                            fontSize: '11px',
+                            color: 'var(--fgColor-muted, #636c76)',
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                          }
+                    }
+                  >
+                    {Array.from({ length: 10 })
+                      .map((_, i) => `#${i + 1}: ${stdTable[i + 1] ?? 0}`)
+                      .join(' · ')}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {mode === 'CUSTOM' && (
         <>
-          <p
-            className={isPixel ? 'font-sans text-xs text-retro-muted my-2' : undefined}
-            style={isPixel ? undefined : { fontSize: '12px', color: 'var(--fgColor-muted, #636c76)', margin: '4px 0 12px 0' }}
-          >
-            Configure the points allocated to positions 1-10 for each race grade in custom scoring mode.
-          </p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '4px 0 12px 0' }}>
+            <p
+              className={isPixel ? 'font-sans text-xs text-retro-muted m-0' : undefined}
+              style={isPixel ? undefined : { fontSize: '12px', color: 'var(--fgColor-muted, #636c76)', margin: 0 }}
+            >
+              Configure the points allocated to positions 1-10 for each race grade in custom scoring mode.
+            </p>
+            <button
+              type="button"
+              onClick={handleLoadStandardDefaults}
+              className={
+                isPixel
+                  ? 'px-2.5 py-1 rounded border border-retro-border bg-retro-surface hover:border-retro-primary font-pixel text-[10px] text-retro-text cursor-pointer'
+                  : undefined
+              }
+              style={
+                isPixel
+                  ? undefined
+                  : {
+                      padding: '4px 10px',
+                      fontSize: '12px',
+                      fontWeight: 500,
+                      borderRadius: '6px',
+                      border: '1px solid var(--borderColor-default, #d0d7de)',
+                      backgroundColor: 'var(--bgColor-default, #ffffff)',
+                      color: 'var(--fgColor-default, #1f2328)',
+                      cursor: 'pointer',
+                    }
+              }
+            >
+              Load Standard Defaults
+            </button>
+          </div>
           {grades.map((grade) => {
             const table = safeValue[grade] || {}
             return (
@@ -175,7 +319,7 @@ export const EventScoringTablesEditor: React.FC<EventScoringTablesEditorProps> =
                     Auto-defer 1st place if ungraded
                   </label>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))', gap: '10px' }}>
                   {Array.from({ length: 10 }).map((_, i) => {
                     const pos = i + 1
                     const pts = table[pos] !== undefined ? table[pos] : ''

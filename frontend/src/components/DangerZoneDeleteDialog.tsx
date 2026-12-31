@@ -6,8 +6,8 @@ interface DangerZoneDeleteDialogProps {
   /** Controlled open state. When omitted, renders a Danger Zone card with an internal trigger button. */
   isOpen?: boolean
   onClose?: () => void
-  /** Entity kind label, e.g., "user", "organization", "team", "newsletter" */
-  entityType: 'user' | 'organization' | 'team' | 'newsletter'
+  /** Entity kind label, e.g., "user", "organization", "team", "newsletter", "racecourse" */
+  entityType: 'user' | 'organization' | 'team' | 'newsletter' | 'racecourse'
   /** Human-readable display name of the entity */
   entityName: string
   /** Exact string the admin must type to unlock deletion (e.g., slug or username) */
@@ -22,6 +22,14 @@ interface DangerZoneDeleteDialogProps {
   buttonLabel?: string
   /** Optional disabled state for the trigger button */
   disabled?: boolean
+}
+
+const ENTITY_TITLES: Record<DangerZoneDeleteDialogProps['entityType'], string> = {
+  user: 'User Account',
+  organization: 'Organization',
+  team: 'Competitive Team',
+  newsletter: 'Newsletter',
+  racecourse: 'Racecourse',
 }
 
 export function DangerZoneDeleteDialog({
@@ -83,12 +91,7 @@ export function DangerZoneDeleteDialog({
     }
   }
 
-  const entityTitle =
-    entityType === 'user'
-      ? 'User Account'
-      : entityType === 'organization'
-      ? 'Organization'
-      : 'Competitive Team'
+  const entityTitle = ENTITY_TITLES[entityType]
 
   return (
     <>
@@ -220,7 +223,13 @@ export function DangerZoneDeleteDialog({
                   onChange={(e) => setTypedValue(e.target.value)}
                   placeholder={confirmText}
                   disabled={deleting}
+                  validationStatus={typedValue.length > 0 && !isMatch ? 'error' : undefined}
                 />
+                {typedValue.length > 0 && !isMatch && (
+                  <FormControl.Validation variant="error">
+                    Input does not match &ldquo;{confirmText}&rdquo;
+                  </FormControl.Validation>
+                )}
               </FormControl>
 
               <div

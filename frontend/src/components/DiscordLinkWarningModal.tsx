@@ -19,6 +19,7 @@ export const DiscordLinkWarningModal: React.FC<DiscordLinkWarningModalProps> = (
   onProceed,
 }) => {
   const expiring = isExpiringDiscordUrl(url)
+  const truncatedUrl = url.length > 72 ? `${url.slice(0, 69)}...` : url
 
   return (
     <PixelModal
@@ -35,17 +36,26 @@ export const DiscordLinkWarningModal: React.FC<DiscordLinkWarningModalProps> = (
               : `Discord CDN links can expire or rotate over time, leaving a broken ${assetLabel}.`
           }
         />
+        {truncatedUrl && (
+          <div
+            title={url}
+            className="px-3 py-2 rounded bg-retro-bg border border-retro-border font-mono text-xs text-retro-muted truncate"
+          >
+            {truncatedUrl}
+          </div>
+        )}
         <p className="font-sans text-sm text-retro-text leading-relaxed">
-          We strongly recommend hosting {assetLabel}s on a stable image host such as{' '}
+          We recommend using the built-in <strong>Upload</strong> button so your {assetLabel} is
+          hosted reliably. If you prefer an external link, use a stable image host such as{' '}
           <strong>Imgur</strong> (<code>i.imgur.com</code>), <strong>GitHub</strong>{' '}
           (<code>avatars.githubusercontent.com</code>), or <strong>Gravatar</strong>
           {expiring ? ', especially for banners and logos.' : '.'}
         </p>
         <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-retro-border">
-          <PixelButton variant="outline" tone="cyan" size="sm" onClick={onCancel}>
+          <PixelButton type="button" variant="outline" tone="cyan" size="sm" onClick={onCancel}>
             CANCEL &amp; CHANGE URL
           </PixelButton>
-          <PixelButton variant="solid" tone="gold" size="sm" onClick={onProceed}>
+          <PixelButton type="button" variant="solid" tone="gold" size="sm" onClick={onProceed}>
             USE ANYWAY
           </PixelButton>
         </div>

@@ -39,9 +39,10 @@ export const DiscordLinkWarningDialog: React.FC<DiscordLinkWarningDialogProps> =
             : `Discord CDN links can expire or rotate over time, leaving a broken ${assetLabel}.`}
         </Flash>
         <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.5 }}>
-          Consider using a stable image host such as <strong>Imgur</strong> (<code>i.imgur.com</code>),{' '}
-          <strong>GitHub</strong> (<code>avatars.githubusercontent.com</code>), or{' '}
-          <strong>Gravatar</strong> instead — especially for banners and logos.
+          We recommend using Lightwing&apos;s built-in <strong>Upload</strong> button right below the
+          input to host a permanent lossless WebP image. Alternatively, use a stable host such as{' '}
+          <strong>GitHub</strong> (<code>avatars.githubusercontent.com</code>) or{' '}
+          <strong>Gravatar</strong> — especially for banners and logos.
         </p>
       </div>
     </Dialog>

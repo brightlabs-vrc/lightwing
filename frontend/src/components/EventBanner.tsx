@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useId, useMemo, useState } from 'react'
 
 export interface EventBannerProps {
   id: string
@@ -115,8 +115,9 @@ export const EventBanner: React.FC<EventBannerProps> = ({
   const seed = useMemo(() => hashString(`${id}:${name}`), [id, name])
   const palette = useMemo(() => getPalette(classRestriction, tag), [classRestriction, tag])
 
-  const patternId = `evt-dots-${id.replace(/[^a-zA-Z0-9_-]/g, '')}-${variant}`
-  const gradId = `evt-grad-${id.replace(/[^a-zA-Z0-9_-]/g, '')}-${variant}`
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const patternId = `evt-dots-${uid}`
+  const gradId = `evt-grad-${uid}`
 
   // Deterministic geometric variations seeded from event id
   const stripeOffset = (seed % 7) * 18
@@ -239,19 +240,33 @@ export const EventBanner: React.FC<EventBannerProps> = ({
             {palette.watermark}
           </text>
 
-          {/* Subtle monogram badge top-right when no custom banner */}
+          {/* Subtle class/track motif when no custom banner (card h2 is sole title) */}
           {variant === 'card' && (
-            <text
-              x="36"
-              y="220"
-              fill="#ffffff"
-              fillOpacity="0.92"
-              fontFamily="monospace"
-              fontWeight="800"
-              fontSize="44"
-            >
-              {name.length > 26 ? `${name.slice(0, 26)}…` : name}
-            </text>
+            <g opacity="0.72">
+              <rect
+                x="32"
+                y="32"
+                width="170"
+                height="34"
+                rx="4"
+                fill={palette.bgTo}
+                fillOpacity="0.65"
+                stroke={palette.accent}
+                strokeOpacity="0.45"
+                strokeWidth="1.5"
+              />
+              <text
+                x="46"
+                y="54"
+                fill={palette.accentSecondary}
+                fontFamily="monospace"
+                fontWeight="700"
+                fontSize="16"
+                letterSpacing="2"
+              >
+                {palette.label}
+              </text>
+            </g>
           )}
         </svg>
       )}
