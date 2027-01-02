@@ -205,7 +205,8 @@ WHERE ($1::text = '' OR e."organizationId" = $1)
   AND ($2::text = '' OR e."classRestriction"::text = $2)
   AND ($3::text = '' OR e.tag = $3)
   AND ($4::text = '' OR e.status = $4)
-  AND ($4::text != '' OR $5::boolean OR e.status != 'PENDING_DELETION');
+  AND ($4::text != '' OR $5::boolean OR e.status != 'PENDING_DELETION')
+  AND ($4::text != '' OR $6::boolean OR e.status != 'DRAFT');
 
 -- Event list page with optional filters (empty means absent).
 -- name: ListEvents :many
@@ -228,8 +229,9 @@ WHERE ($1::text = '' OR e."organizationId" = $1)
   AND ($3::text = '' OR e.tag = $3)
   AND ($4::text = '' OR e.status = $4)
   AND ($4::text != '' OR $5::boolean OR e.status != 'PENDING_DELETION')
+  AND ($4::text != '' OR $6::boolean OR e.status != 'DRAFT')
 ORDER BY e."createdAt" DESC
-LIMIT NULLIF($6::int, 0) OFFSET $7::int;
+LIMIT NULLIF($7::int, 0) OFFSET $8::int;
 
 -- Public event list count.
 -- name: CountPublicEvents :one

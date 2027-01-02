@@ -416,7 +416,7 @@ func AssignRaceResultCore(ctx context.Context, actor *auth.Actor, p *AssignRaceR
 	return toRaceResultView(result), nil
 }
 
-//encore:api auth method=PUT path=/api/race-results
+//encore:api auth method=PUT path=/api/races/results
 func AssignRaceResult(ctx context.Context, p *AssignRaceResultRequest) (*RaceResultView, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return AssignRaceResultCore(ctx, actor, p)
@@ -467,7 +467,7 @@ func DeleteRaceResultCore(ctx context.Context, actor *auth.Actor, p *DeleteRaceR
 	return &DeleteRaceResultResponse{Deleted: true}, nil
 }
 
-//encore:api auth method=DELETE path=/api/race-results
+//encore:api auth method=DELETE path=/api/races/results
 func DeleteRaceResult(ctx context.Context, p *DeleteRaceResultRequest) (*DeleteRaceResultResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return DeleteRaceResultCore(ctx, actor, p)
@@ -498,7 +498,7 @@ func ListRaceResultsCore(ctx context.Context, q *RaceResultsQuery) (*RaceResults
 	return &RaceResultsResponse{Results: results}, nil
 }
 
-//encore:api public method=GET path=/api/race-results-list
+//encore:api public method=GET path=/api/races/results
 func ListRaceResults(ctx context.Context, q *RaceResultsQuery) (*RaceResultsResponse, error) {
 	return ListRaceResultsCore(ctx, q)
 }

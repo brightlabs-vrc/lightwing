@@ -104,7 +104,7 @@ func ReplaceRaceResultsCore(ctx context.Context, actor *auth.Actor, p *BulkResul
 	return &RaceResultsResponse{Results: results}, nil
 }
 
-//encore:api auth method=PUT path=/api/race-results-bulk
+//encore:api auth method=PUT path=/api/races/results/bulk
 func ReplaceRaceResults(ctx context.Context, p *BulkResultsRequest) (*RaceResultsResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return ReplaceRaceResultsCore(ctx, actor, p)
@@ -157,7 +157,7 @@ func MergeRaceResultsCore(ctx context.Context, actor *auth.Actor, p *BulkResults
 	return &RaceResultsResponse{Results: results}, nil
 }
 
-//encore:api auth method=POST path=/api/race-results-bulk
+//encore:api auth method=POST path=/api/races/results/bulk
 func MergeRaceResults(ctx context.Context, p *BulkResultsRequest) (*RaceResultsResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return MergeRaceResultsCore(ctx, actor, p)

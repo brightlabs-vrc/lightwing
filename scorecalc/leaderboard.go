@@ -481,7 +481,7 @@ type GetTeamLeaderboardParams struct {
 
 // GetTeamLeaderboard returns global team standings for a season or all-time.
 //
-//encore:api public method=GET path=/api/team-leaderboard
+//encore:api public method=GET path=/api/leaderboard/teams
 func GetTeamLeaderboard(ctx context.Context, p *GetTeamLeaderboardParams) (*TeamLeaderboardResponse, error) {
 	year := p.Year
 	if p.AllTime {

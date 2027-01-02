@@ -49,6 +49,7 @@ WHERE ($1::text = '' OR e."organizationId" = $1)
   AND ($3::text = '' OR e.tag = $3)
   AND ($4::text = '' OR e.status = $4)
   AND ($4::text != '' OR $5::boolean OR e.status != 'PENDING_DELETION')
+  AND ($4::text != '' OR $6::boolean OR e.status != 'DRAFT')
 `
 
 type CountEventsParams struct {
@@ -57,6 +58,7 @@ type CountEventsParams struct {
 	Column3 string
 	Column4 string
 	Column5 bool
+	Column6 bool
 }
 
 // Event list count with optional filters (empty means absent).
@@ -67,6 +69,7 @@ func (q *Queries) CountEvents(ctx context.Context, arg CountEventsParams) (int64
 		arg.Column3,
 		arg.Column4,
 		arg.Column5,
+		arg.Column6,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -1512,8 +1515,9 @@ WHERE ($1::text = '' OR e."organizationId" = $1)
   AND ($3::text = '' OR e.tag = $3)
   AND ($4::text = '' OR e.status = $4)
   AND ($4::text != '' OR $5::boolean OR e.status != 'PENDING_DELETION')
+  AND ($4::text != '' OR $6::boolean OR e.status != 'DRAFT')
 ORDER BY e."createdAt" DESC
-LIMIT NULLIF($6::int, 0) OFFSET $7::int
+LIMIT NULLIF($7::int, 0) OFFSET $8::int
 `
 
 type ListEventsParams struct {
@@ -1522,8 +1526,9 @@ type ListEventsParams struct {
 	Column3 string
 	Column4 string
 	Column5 bool
-	Column6 int32
+	Column6 bool
 	Column7 int32
+	Column8 int32
 }
 
 type ListEventsRow struct {
@@ -1568,6 +1573,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 		arg.Column5,
 		arg.Column6,
 		arg.Column7,
+		arg.Column8,
 	)
 	if err != nil {
 		return nil, err

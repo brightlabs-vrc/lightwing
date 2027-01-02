@@ -99,7 +99,7 @@ func handleDebugSignIn(ctx context.Context, redirectTo string) (*SignInSocialRes
 
 // SignInSocial returns a redirect URL to start the Discord OAuth flow.
 //
-//encore:api public method=GET path=/auth/sign-in/social
+//encore:api public method=GET path=/api/auth/sign-in/social
 func (s *Service) SignInSocial(ctx context.Context, p *SignInSocialParams) (*SignInSocialResponse, error) {
 	redirectTo := p.CallbackURL
 	if redirectTo == "" {
@@ -432,7 +432,7 @@ func upsertUserAndSession(ctx context.Context, svc *Service, token *oauth2.Token
 
 // GetSession returns the session and user profile for the authenticated caller.
 //
-//encore:api auth
+//encore:api auth method=GET path=/api/auth/session
 func (s *Service) GetSession(ctx context.Context) (*GetSessionResponse, error) {
 	actor := encoreauth.Data().(*Actor)
 	return getSessionData(ctx, actor)
@@ -477,7 +477,7 @@ func getSessionData(ctx context.Context, actor *Actor) (*GetSessionResponse, err
 
 // SignOut deletes the caller's session.
 //
-//encore:api auth
+//encore:api auth method=POST path=/api/auth/sign-out
 func (s *Service) SignOut(ctx context.Context) error {
 	actor := encoreauth.Data().(*Actor)
 	if actor == nil {

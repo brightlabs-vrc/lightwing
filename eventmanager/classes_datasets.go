@@ -120,7 +120,7 @@ func SetUserClassCore(ctx context.Context, actor *auth.Actor, p *SetUserClassReq
 	return &SetUserClassResponse{UserID: p.UserID, OrganizationID: orgID, ClassTier: p.ClassTier}, nil
 }
 
-//encore:api auth method=PUT path=/api/user-class
+//encore:api auth method=PUT path=/api/classes/user
 func SetUserClass(ctx context.Context, p *SetUserClassRequest) (*SetUserClassResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return SetUserClassCore(ctx, actor, p)
@@ -150,7 +150,7 @@ type ListOrgClassesResponse struct {
 	Total   int             `json:"total"`
 }
 
-//encore:api public method=GET path=/api/org-classes
+//encore:api public method=GET path=/api/classes/org
 func ListOrgClasses(ctx context.Context, p *ListOrgClassesQuery) (*ListOrgClassesResponse, error) {
 	if p.OrganizationID == "" {
 		return nil, &errs.Error{Code: errs.InvalidArgument, Message: "organizationId is required"}
@@ -216,7 +216,7 @@ type ListUserOrgClassesResponse struct {
 	Classes []UserOrgClassEntry `json:"classes"`
 }
 
-//encore:api public method=GET path=/api/user-org-classes
+//encore:api public method=GET path=/api/classes/user
 func ListUserOrgClasses(ctx context.Context, p *ListUserOrgClassesQuery) (*ListUserOrgClassesResponse, error) {
 	if p.UserID == "" {
 		return nil, &errs.Error{Code: errs.InvalidArgument, Message: "userId is required"}
@@ -358,7 +358,7 @@ func ListEligibleEventsCore(ctx context.Context, query *EligibleEventsQuery) (*E
 	return resp, nil
 }
 
-//encore:api public method=GET path=/api/eligible-events
+//encore:api public method=GET path=/api/classes/eligible-events
 func ListEligibleEvents(ctx context.Context, q *EligibleEventsQuery) (*EligibleEventsResponse, error) {
 	return ListEligibleEventsCore(ctx, q)
 }
@@ -438,7 +438,7 @@ func ListDatasetsCore(ctx context.Context, q *DatasetsQuery) (*DatasetsResponse,
 	return resp, nil
 }
 
-//encore:api public method=GET path=/api/datasets-list
+//encore:api public method=GET path=/api/datasets
 func ListDatasets(ctx context.Context, q *DatasetsQuery) (*DatasetsResponse, error) {
 	return ListDatasetsCore(ctx, q)
 }
@@ -531,7 +531,7 @@ func UpdateDatasetStatusCore(ctx context.Context, actor *auth.Actor, p *UpdateDa
 		updated.ImportedAt, updated.CreatedAt, updated.UpdatedAt)), nil
 }
 
-//encore:api auth method=PUT path=/api/dataset-status
+//encore:api auth method=PUT path=/api/datasets/status
 func UpdateDatasetStatus(ctx context.Context, p *UpdateDatasetStatusRequest) (*DatasetView, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return UpdateDatasetStatusCore(ctx, actor, p)

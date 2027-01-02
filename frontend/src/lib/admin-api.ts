@@ -345,6 +345,7 @@ export async function listAdminEvents(
       Status: status ?? '',
       Tag: tag ?? '',
       IncludeDeleted: includeDeleted ?? false,
+      IncludeDrafts: true,
       Limit: limit ?? 0,
       Offset: offset ?? 0,
     })
@@ -2263,8 +2264,7 @@ export async function listAdminTeamMembers(
   offset?: number,
 ): Promise<{ members: Array<{ userId: string; name: string; slug: string | null; role: string }>; total: number }> {
   if (!MOCK_MODE) {
-    return appClient.teammanager.ListTeamMembers({
-      ID: teamId,
+    return appClient.teammanager.ListTeamMembers(teamId, {
       Search: search ?? '',
       Limit: limit ?? 0,
       Offset: offset ?? 0,
@@ -2613,7 +2613,16 @@ export async function listOrgNewsletters(
   offset = 0,
 ): Promise<teammanager.ListNewslettersResponse> {
   if (!MOCK_MODE) {
-    return appClient.teammanager.ListOrgNewsletters({ OrganizationID: organizationId, Limit: limit, Offset: offset })
+    return appClient.teammanager.ListNewsletters({
+      Scope: 'org',
+      OrganizationID: organizationId,
+      Search: '',
+      Status: '',
+      OwnerType: '',
+      OwnerID: '',
+      Limit: limit,
+      Offset: offset,
+    })
   }
   const items = mockOrgNewsletters.filter((n) => n.organizationId === organizationId || n.teamId === organizationId)
   return {
@@ -2623,9 +2632,11 @@ export async function listOrgNewsletters(
 }
 
 export async function listAdminNewsletters(
-  params: Partial<teammanager.ListAdminNewslettersRequest> = {},
+  params: Partial<teammanager.ListNewslettersRequest> = {},
 ): Promise<teammanager.ListNewslettersResponse> {
-  const req: teammanager.ListAdminNewslettersRequest = {
+  const req: teammanager.ListNewslettersRequest = {
+    Scope: 'admin',
+    OrganizationID: params.OrganizationID ?? '',
     Search: params.Search ?? '',
     Status: params.Status ?? '',
     OwnerType: params.OwnerType ?? '',
@@ -2634,7 +2645,7 @@ export async function listAdminNewsletters(
     Offset: params.Offset ?? 0,
   }
   if (!MOCK_MODE) {
-    return appClient.teammanager.ListAdminNewsletters(req)
+    return appClient.teammanager.ListNewsletters(req)
   }
   let items = [...mockOrgNewsletters]
   if (req.Status) {
@@ -2664,7 +2675,7 @@ export async function listAdminNewsletters(
 
 export async function getAdminNewsletter(id: string): Promise<teammanager.Newsletter> {
   if (!MOCK_MODE) {
-    return appClient.teammanager.GetAdminNewsletter(id)
+    return appClient.teammanager.GetNewsletter(id)
   }
   const found = mockOrgNewsletters.find((n) => n.id === id)
   if (!found) {

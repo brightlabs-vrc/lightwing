@@ -122,7 +122,7 @@ type UpdateTeamStatsRequest struct {
 	AveragePointsPerEvent *float64 `json:"averagePointsPerEvent,omitempty"`
 }
 
-//encore:api auth method=PATCH path=/api/team-stats
+//encore:api auth method=PATCH path=/api/teams/stats
 func (s *Service) UpdateTeamStats(ctx context.Context, p *UpdateTeamStatsRequest) (*Team, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return updateTeamStats(ctx, actor, p.ID, &TeamStatsUpdate{
@@ -135,20 +135,19 @@ func (s *Service) UpdateTeamStats(ctx context.Context, p *UpdateTeamStatsRequest
 
 // GetTeamStatsRequest queries team statistics for a specific season year or all-time.
 type GetTeamStatsRequest struct {
-	ID      string `query:"id"`
-	Year    int    `query:"year"`
-	AllTime bool   `query:"allTime"`
+	Year    int  `query:"year"`
+	AllTime bool `query:"allTime"`
 }
 
-//encore:api public method=GET path=/api/team-stats
-func (s *Service) GetTeamStats(ctx context.Context, p *GetTeamStatsRequest) (*TeamStats, error) {
-	if p.ID == "" {
+//encore:api public method=GET path=/api/teams/:id/stats
+func (s *Service) GetTeamStats(ctx context.Context, id string, p *GetTeamStatsRequest) (*TeamStats, error) {
+	if id == "" {
 		return nil, &errs.Error{Code: errs.InvalidArgument, Message: "id is required"}
 	}
-	teamID := p.ID
-	if t, err := q().GetTeamByID(ctx, p.ID); err == nil {
+	teamID := id
+	if t, err := q().GetTeamByID(ctx, id); err == nil {
 		teamID = t.ID
-	} else if t, err := q().GetTeamBySlug(ctx, p.ID); err == nil {
+	} else if t, err := q().GetTeamBySlug(ctx, id); err == nil {
 		teamID = t.ID
 	}
 	year := int32(p.Year)

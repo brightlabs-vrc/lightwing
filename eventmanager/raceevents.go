@@ -300,7 +300,7 @@ func CreateRaceEventCore(ctx context.Context, actor *auth.Actor, p *CreateRaceEv
 	return loadRaceDetail(ctx, r)
 }
 
-//encore:api auth method=POST path=/api/race-events
+//encore:api auth method=POST path=/api/races
 func CreateRaceEvent(ctx context.Context, p *CreateRaceEventRequest) (*RaceEventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return CreateRaceEventCore(ctx, actor, p)
@@ -386,7 +386,7 @@ func ReorderRaceEventsCore(ctx context.Context, actor *auth.Actor, p *ReorderRac
 	return ListRaceEventsCore(ctx, &ListRaceEventsQuery{EventID: p.EventID})
 }
 
-//encore:api auth method=PUT path=/api/race-events-reorder
+//encore:api auth method=PUT path=/api/races/reorder
 func ReorderRaceEvents(ctx context.Context, p *ReorderRaceEventsRequest) (*ReorderRaceEventsResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return ReorderRaceEventsCore(ctx, actor, p)
@@ -423,7 +423,7 @@ func ListRaceEventsCore(ctx context.Context, q *ListRaceEventsQuery) (*ReorderRa
 	return resp, nil
 }
 
-//encore:api public method=GET path=/api/race-events-list
+//encore:api public method=GET path=/api/races
 func ListRaceEvents(ctx context.Context, q *ListRaceEventsQuery) (*ReorderRaceEventsResponse, error) {
 	return ListRaceEventsCore(ctx, q)
 }
@@ -434,7 +434,7 @@ type RaceEventQuery struct {
 	RaceID  string `query:"raceId"`
 }
 
-//encore:api public method=GET path=/api/race-event
+//encore:api public method=GET path=/api/races/detail
 func GetRaceEvent(ctx context.Context, q *RaceEventQuery) (*RaceEventDetail, error) {
 	return GetRaceEventCore(ctx, q)
 }
@@ -631,7 +631,7 @@ func UpdateRaceEventCore(ctx context.Context, actor *auth.Actor, p *UpdateRaceEv
 	return loadRaceDetail(ctx, updated)
 }
 
-//encore:api auth method=PATCH path=/api/race-events
+//encore:api auth method=PATCH path=/api/races
 func UpdateRaceEvent(ctx context.Context, p *UpdateRaceEventRequest) (*RaceEventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return UpdateRaceEventCore(ctx, actor, p)
@@ -664,7 +664,7 @@ func DeleteRaceEventCore(ctx context.Context, actor *auth.Actor, p *DeleteRaceEv
 	return &DeleteRaceEventResponse{Deleted: true}, nil
 }
 
-//encore:api auth method=DELETE path=/api/race-events
+//encore:api auth method=DELETE path=/api/races
 func DeleteRaceEvent(ctx context.Context, p *DeleteRaceEventRequest) (*DeleteRaceEventResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return DeleteRaceEventCore(ctx, actor, p)
@@ -843,7 +843,7 @@ func AddRaceEventMemberCore(ctx context.Context, actor *auth.Actor, p *RaceMembe
 	return loadRaceDetail(ctx, rr)
 }
 
-//encore:api auth method=POST path=/api/race-event-members
+//encore:api auth method=POST path=/api/races/members
 func AddRaceEventMember(ctx context.Context, p *RaceMemberRequest) (*RaceEventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return AddRaceEventMemberCore(ctx, actor, p)
@@ -934,7 +934,7 @@ func RemoveRaceEventMemberCore(ctx context.Context, actor *auth.Actor, p *RaceMe
 	return loadRaceDetail(ctx, rr)
 }
 
-//encore:api auth method=DELETE path=/api/race-event-members
+//encore:api auth method=DELETE path=/api/races/members
 func RemoveRaceEventMember(ctx context.Context, p *RaceMemberRequest) (*RaceEventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return RemoveRaceEventMemberCore(ctx, actor, p)
@@ -951,7 +951,7 @@ type RaceMembersResponse struct {
 	Members []RaceEventMemberView `json:"members"`
 }
 
-//encore:api public method=GET path=/api/race-event-members-list
+//encore:api public method=GET path=/api/races/members
 func ListRaceEventMembers(ctx context.Context, q *RaceMembersQuery) (*RaceMembersResponse, error) {
 	return ListRaceEventMembersCore(ctx, q)
 }
@@ -1122,7 +1122,7 @@ func JoinRaceEventCore(ctx context.Context, actor *auth.Actor, p *RaceJoinReques
 	return loadRaceDetail(ctx, rr)
 }
 
-//encore:api auth method=POST path=/api/race-event-join
+//encore:api auth method=POST path=/api/races/join
 func JoinRaceEvent(ctx context.Context, p *RaceJoinRequest) (*RaceEventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return JoinRaceEventCore(ctx, actor, p)
@@ -1157,7 +1157,7 @@ func LeaveRaceEventCore(ctx context.Context, actor *auth.Actor, p *RaceJoinReque
 	return loadRaceDetail(ctx, rr)
 }
 
-//encore:api auth method=DELETE path=/api/race-event-join
+//encore:api auth method=DELETE path=/api/races/join
 func LeaveRaceEvent(ctx context.Context, p *RaceJoinRequest) (*RaceEventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return LeaveRaceEventCore(ctx, actor, p)

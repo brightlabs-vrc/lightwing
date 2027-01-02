@@ -728,9 +728,9 @@ func Test_ListAndDeleteEvents(t *testing.T) {
 
 	draftID := f.createEventDirect(adminID, "Draft Hidden "+newID()[:8], "DRAFT", nil, false)
 
-	listed, err := ListEventsCore(f.ctx, &ListEventsQuery{Limit: 50})
+	listed, err := ListEventsWithActor(f.ctx, adminActor, &ListEventsQuery{IncludeDrafts: true, Limit: 50})
 	if err != nil {
-		t.Fatalf("list: %v", err)
+		t.Fatalf("list with drafts: %v", err)
 	}
 	if listed.Total < 3 {
 		t.Errorf("total = %d, want >= 3", listed.Total)
@@ -745,7 +745,14 @@ func Test_ListAndDeleteEvents(t *testing.T) {
 		}
 	}
 
-	pub, err := ListPublicEventsCore(f.ctx, &ListPublicEventsQuery{Limit: 50})
+	// Anonymous callers cannot request drafts via includeDrafts=true.
+	if _, err := ListEventsWithActor(f.ctx, nil, &ListEventsQuery{IncludeDrafts: true, Limit: 50}); err == nil {
+		t.Fatalf("expected unauthenticated IncludeDrafts query to fail")
+	} else if errs.Code(err) != errs.Unauthenticated {
+		t.Errorf("expected Unauthenticated error, got %v", err)
+	}
+
+	pub, err := ListEventsWithActor(f.ctx, nil, &ListEventsQuery{Limit: 50})
 	if err != nil {
 		t.Fatalf("public list: %v", err)
 	}
@@ -773,7 +780,7 @@ func Test_ListAndDeleteEvents(t *testing.T) {
 	}
 
 	// Excluded from standard public list
-	pubAfterSoft, err := ListPublicEventsCore(f.ctx, &ListPublicEventsQuery{Limit: 50})
+	pubAfterSoft, err := ListEventsWithActor(f.ctx, nil, &ListEventsQuery{Limit: 50})
 	if err != nil {
 		t.Fatalf("public list after soft delete: %v", err)
 	}

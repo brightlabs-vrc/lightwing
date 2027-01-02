@@ -95,7 +95,7 @@ function getRequestUrl(input: RequestInfo | URL): string {
 }
 
 function isAuthOnlyPath(url: string): boolean {
-  return url.includes('/auth.GetSession') || url.includes('/auth.SignOut')
+  return url.includes('/api/auth/session') || url.includes('/api/auth/sign-out')
 }
 
 export const appClient = new Client(API_BASE_URL, {

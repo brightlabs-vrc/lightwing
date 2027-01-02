@@ -461,7 +461,7 @@ export namespace auth {
          */
         public async GetSession(): Promise<GetSessionResponse> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/auth.GetSession`)
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/auth/session`)
             return await resp.json() as GetSessionResponse
         }
 
@@ -546,7 +546,7 @@ export namespace auth {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/auth/sign-in/social`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/auth/sign-in/social`, undefined, {query})
             return await resp.json() as SignInSocialResponse
         }
 
@@ -554,7 +554,7 @@ export namespace auth {
          * SignOut deletes the caller's session.
          */
         public async SignOut(): Promise<void> {
-            await this.baseClient.callTypedAPI("POST", `/auth.SignOut`)
+            await this.baseClient.callTypedAPI("POST", `/api/auth/sign-out`)
         }
 
         /**
@@ -1027,8 +1027,6 @@ export namespace eventmanager {
 
     /**
      * ListEventsQuery carries optional filters plus pagination.
-     * 
-     * Mirrors ts-legacy/eventmanager/events.ts ListEventsParams (GET /api/events).
      */
     export interface ListEventsQuery {
         OrganizationID: string
@@ -1036,6 +1034,7 @@ export namespace eventmanager {
         Status: string
         Tag: string
         IncludeDeleted: boolean
+        IncludeDrafts: boolean
         Limit: number
         Offset: number
     }
@@ -1064,14 +1063,6 @@ export namespace eventmanager {
     export interface ListOrgClassesResponse {
         entries: OrgClassEntry[]
         total: number
-    }
-
-    /**
-     * ListPublicEventsQuery carries pagination for the public listing.
-     */
-    export interface ListPublicEventsQuery {
-        Limit: number
-        Offset: number
     }
 
     /**
@@ -1595,7 +1586,6 @@ export namespace eventmanager {
             this.ListEventAdmins = this.ListEventAdmins.bind(this)
             this.ListEvents = this.ListEvents.bind(this)
             this.ListOrgClasses = this.ListOrgClasses.bind(this)
-            this.ListPublicEvents = this.ListPublicEvents.bind(this)
             this.ListRaceEventMembers = this.ListRaceEventMembers.bind(this)
             this.ListRaceEvents = this.ListRaceEvents.bind(this)
             this.ListRaceResults = this.ListRaceResults.bind(this)
@@ -1623,31 +1613,31 @@ export namespace eventmanager {
 
         public async AddEventAdmin(params: AddEventAdminRequest): Promise<AddEventAdminResponse> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-admins`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/admins`, JSON.stringify(params))
             return await resp.json() as AddEventAdminResponse
         }
 
         public async AddEventMember(params: AddEventMemberRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-members`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/members`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
         public async AddEventSchedule(params: AddEventScheduleRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-schedules`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/schedules`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
         public async AddRaceEventMember(params: RaceMemberRequest): Promise<RaceEventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/race-event-members`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/races/members`, JSON.stringify(params))
             return await resp.json() as RaceEventDetail
         }
 
         public async AssignRaceResult(params: AssignRaceResultRequest): Promise<RaceResultView> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PUT", `/api/race-results`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/races/results`, JSON.stringify(params))
             return await resp.json() as RaceResultView
         }
 
@@ -1665,7 +1655,7 @@ export namespace eventmanager {
 
         public async CreateRaceEvent(params: CreateRaceEventRequest): Promise<RaceEventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/race-events`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/races`, JSON.stringify(params))
             return await resp.json() as RaceEventDetail
         }
 
@@ -1689,7 +1679,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/race-events`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/races`, undefined, {query})
             return await resp.json() as DeleteRaceEventResponse
         }
 
@@ -1702,7 +1692,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/race-results`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/races/results`, undefined, {query})
             return await resp.json() as DeleteRaceResultResponse
         }
 
@@ -1720,7 +1710,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/race-event`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/races/detail`, undefined, {query})
             return await resp.json() as RaceEventDetail
         }
 
@@ -1743,13 +1733,13 @@ export namespace eventmanager {
 
         public async JoinEvent(params: JoinEventRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-join`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/join`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
         public async JoinRaceEvent(params: RaceJoinRequest): Promise<RaceEventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/race-event-join`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/races/join`, JSON.stringify(params))
             return await resp.json() as RaceEventDetail
         }
 
@@ -1760,7 +1750,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/event-join`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/events/join`, undefined, {query})
             return await resp.json() as EventDetail
         }
 
@@ -1772,7 +1762,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/race-event-join`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/races/join`, undefined, {query})
             return await resp.json() as RaceEventDetail
         }
 
@@ -1789,7 +1779,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/datasets-list`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/datasets`, undefined, {query})
             return await resp.json() as DatasetsResponse
         }
 
@@ -1800,13 +1790,13 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/eligible-events`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/classes/eligible-events`, undefined, {query})
             return await resp.json() as EligibleEventsResponse
         }
 
         public async ListEventAdmins(eventID: string): Promise<ListEventAdminsResponse> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/event-admins/${encodeURIComponent(eventID)}`)
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/events/${encodeURIComponent(eventID)}/admins`)
             return await resp.json() as ListEventAdminsResponse
         }
 
@@ -1815,6 +1805,7 @@ export namespace eventmanager {
             const query = makeRecord<string, string | string[]>({
                 classRestriction: params.ClassRestriction,
                 includeDeleted:   String(params.IncludeDeleted),
+                includeDrafts:    String(params.IncludeDrafts),
                 limit:            String(params.Limit),
                 offset:           String(params.Offset),
                 organizationId:   params.OrganizationID,
@@ -1837,20 +1828,8 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/org-classes`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/classes/org`, undefined, {query})
             return await resp.json() as ListOrgClassesResponse
-        }
-
-        public async ListPublicEvents(params: ListPublicEventsQuery): Promise<ListEventsResponse> {
-            // Convert our params into the objects we need for the request
-            const query = makeRecord<string, string | string[]>({
-                limit:  String(params.Limit),
-                offset: String(params.Offset),
-            })
-
-            // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/events-public`, undefined, {query})
-            return await resp.json() as ListEventsResponse
         }
 
         public async ListRaceEventMembers(params: RaceMembersQuery): Promise<RaceMembersResponse> {
@@ -1861,7 +1840,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/race-event-members-list`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/races/members`, undefined, {query})
             return await resp.json() as RaceMembersResponse
         }
 
@@ -1872,7 +1851,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/race-events-list`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/races`, undefined, {query})
             return await resp.json() as ReorderRaceEventsResponse
         }
 
@@ -1884,7 +1863,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/race-results-list`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/races/results`, undefined, {query})
             return await resp.json() as RaceResultsResponse
         }
 
@@ -1895,25 +1874,25 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/user-org-classes`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/classes/user`, undefined, {query})
             return await resp.json() as ListUserOrgClassesResponse
         }
 
         public async MergeRaceResults(params: BulkResultsRequest): Promise<RaceResultsResponse> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/race-results-bulk`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/races/results/bulk`, JSON.stringify(params))
             return await resp.json() as RaceResultsResponse
         }
 
         public async RecomputeEventPoints(params: RecomputePointsRequest): Promise<RecomputePointsResponse> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-recompute-points`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/recompute-points`, JSON.stringify(params))
             return await resp.json() as RecomputePointsResponse
         }
 
         public async RecordLadderMatch(params: LadderMatchRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-ladder-matches`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/ladder-matches`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
@@ -1925,7 +1904,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/event-admins`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/events/admins`, undefined, {query})
             return await resp.json() as AddEventAdminResponse
         }
 
@@ -1937,7 +1916,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/event-members`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/events/members`, undefined, {query})
             return await resp.json() as EventDetail
         }
 
@@ -1949,7 +1928,7 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/event-teams`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/events/teams`, undefined, {query})
             return await resp.json() as EventDetail
         }
 
@@ -1962,61 +1941,61 @@ export namespace eventmanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/race-event-members`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/races/members`, undefined, {query})
             return await resp.json() as RaceEventDetail
         }
 
         public async ReorderRaceEvents(params: ReorderRaceEventsRequest): Promise<ReorderRaceEventsResponse> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PUT", `/api/race-events-reorder`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/races/reorder`, JSON.stringify(params))
             return await resp.json() as ReorderRaceEventsResponse
         }
 
         public async ReplaceRaceResults(params: BulkResultsRequest): Promise<RaceResultsResponse> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PUT", `/api/race-results-bulk`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/races/results/bulk`, JSON.stringify(params))
             return await resp.json() as RaceResultsResponse
         }
 
         public async RestoreEvent(params: RestoreEventRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-restore`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/restore`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
         public async SetEventPoints(params: SetEventPointsRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PUT", `/api/event-points`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/events/points`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
         public async SetEventSignupsLocked(params: SetEventSignupsLockedRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PUT", `/api/event-signups-lock`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/events/signups-lock`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
         public async SetEventStatus(params: SetEventStatusRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PUT", `/api/event-status`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/events/status`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
         public async SetUserClass(params: SetUserClassRequest): Promise<SetUserClassResponse> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PUT", `/api/user-class`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/classes/user`, JSON.stringify(params))
             return await resp.json() as SetUserClassResponse
         }
 
         public async SubstituteEventTeamMember(params: SubstituteEventTeamMemberRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-teams-sub`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/teams/sub`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
 
         public async UpdateDatasetStatus(params: UpdateDatasetStatusRequest): Promise<DatasetView> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PUT", `/api/dataset-status`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PUT", `/api/datasets/status`, JSON.stringify(params))
             return await resp.json() as DatasetView
         }
 
@@ -2028,13 +2007,13 @@ export namespace eventmanager {
 
         public async UpdateRaceEvent(params: UpdateRaceEventRequest): Promise<RaceEventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PATCH", `/api/race-events`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PATCH", `/api/races`, JSON.stringify(params))
             return await resp.json() as RaceEventDetail
         }
 
         public async UpsertEventTeamRoster(params: UpsertEventTeamRosterRequest): Promise<EventDetail> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/event-teams`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/events/teams`, JSON.stringify(params))
             return await resp.json() as EventDetail
         }
     }
@@ -2239,7 +2218,7 @@ export namespace scorecalc {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/team-leaderboard`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/leaderboard/teams`, undefined, {query})
             return await resp.json() as TeamLeaderboardResponse
         }
 
@@ -2353,7 +2332,6 @@ export namespace teammanager {
      * GetTeamStatsRequest queries team statistics for a specific season year or all-time.
      */
     export interface GetTeamStatsRequest {
-        ID: string
         Year: number
         AllTime: boolean
     }
@@ -2389,15 +2367,6 @@ export namespace teammanager {
         memberCount: number
     }
 
-    export interface ListAdminNewslettersRequest {
-        Search: string
-        Status: string
-        OwnerType: string
-        OwnerID: string
-        Limit: number
-        Offset: number
-    }
-
     export interface ListAdminOrganizationsRequest {
         Search: string
         Limit: number
@@ -2417,6 +2386,21 @@ export namespace teammanager {
         teams: TeamApplicationView[]
     }
 
+    export interface ListNewslettersRequest {
+        /**
+         * "" or "public" (default), "org", "admin"
+         */
+        Scope: string
+
+        OrganizationID: string
+        Search: string
+        Status: string
+        OwnerType: string
+        OwnerID: string
+        Limit: number
+        Offset: number
+    }
+
     /**
      * ListNewslettersResponse is a paginated list of newsletters.
      */
@@ -2425,25 +2409,11 @@ export namespace teammanager {
         total: number
     }
 
-    export interface ListOrgNewslettersRequest {
-        OrganizationID: string
-        Limit: number
-        Offset: number
-    }
-
     export interface ListOrganizationsResponse {
         organizations: LinkedOrganization[]
     }
 
-    export interface ListPublicNewslettersRequest {
-        OrganizationID: string
-        Search: string
-        Limit: number
-        Offset: number
-    }
-
     export interface ListTeamMembersRequest {
-        ID: string
         Search: string
         Limit: number
         Offset: number
@@ -2732,19 +2702,16 @@ export namespace teammanager {
             this.DeleteAdminOrganization = this.DeleteAdminOrganization.bind(this)
             this.DeleteAdminTeam = this.DeleteAdminTeam.bind(this)
             this.DeleteNewsletter = this.DeleteNewsletter.bind(this)
-            this.GetAdminNewsletter = this.GetAdminNewsletter.bind(this)
             this.GetAdminOrganization = this.GetAdminOrganization.bind(this)
-            this.GetPublicNewsletter = this.GetPublicNewsletter.bind(this)
+            this.GetNewsletter = this.GetNewsletter.bind(this)
             this.GetTeam = this.GetTeam.bind(this)
             this.GetTeamBySlug = this.GetTeamBySlug.bind(this)
             this.GetTeamStats = this.GetTeamStats.bind(this)
             this.LinkSecondaryOrganization = this.LinkSecondaryOrganization.bind(this)
-            this.ListAdminNewsletters = this.ListAdminNewsletters.bind(this)
             this.ListAdminOrganizations = this.ListAdminOrganizations.bind(this)
             this.ListApplications = this.ListApplications.bind(this)
             this.ListApprovedOrganizations = this.ListApprovedOrganizations.bind(this)
-            this.ListOrgNewsletters = this.ListOrgNewsletters.bind(this)
-            this.ListPublicNewsletters = this.ListPublicNewsletters.bind(this)
+            this.ListNewsletters = this.ListNewsletters.bind(this)
             this.ListTeamMembers = this.ListTeamMembers.bind(this)
             this.ListTeams = this.ListTeams.bind(this)
             this.RemoveTeamMember = this.RemoveTeamMember.bind(this)
@@ -2761,7 +2728,7 @@ export namespace teammanager {
 
         public async AddTeamMember(params: AddTeamMemberRequest): Promise<Team> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("POST", `/api/team-members`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("POST", `/api/teams/members`, JSON.stringify(params))
             return await resp.json() as Team
         }
 
@@ -2805,19 +2772,18 @@ export namespace teammanager {
             await this.baseClient.callTypedAPI("DELETE", `/api/newsletters/${encodeURIComponent(id)}`)
         }
 
-        public async GetAdminNewsletter(id: string): Promise<Newsletter> {
-            // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/admin/newsletters/${encodeURIComponent(id)}`)
-            return await resp.json() as Newsletter
-        }
-
         public async GetAdminOrganization(id: string): Promise<AdminOrganizationDetail> {
             // Now make the actual call to the API
             const resp = await this.baseClient.callTypedAPI("GET", `/api/admin/organizations/${encodeURIComponent(id)}`)
             return await resp.json() as AdminOrganizationDetail
         }
 
-        public async GetPublicNewsletter(id: string): Promise<Newsletter> {
+        /**
+         * GetNewsletter returns a single newsletter. Authenticated admins with
+         * newsletter management access can read unpublished drafts; all other callers
+         * only receive published newsletters.
+         */
+        public async GetNewsletter(id: string): Promise<Newsletter> {
             // Now make the actual call to the API
             const resp = await this.baseClient.callTypedAPI("GET", `/api/newsletters/${encodeURIComponent(id)}`)
             return await resp.json() as Newsletter
@@ -2840,16 +2806,15 @@ export namespace teammanager {
             return await resp.json() as Team
         }
 
-        public async GetTeamStats(params: GetTeamStatsRequest): Promise<TeamStats> {
+        public async GetTeamStats(id: string, params: GetTeamStatsRequest): Promise<TeamStats> {
             // Convert our params into the objects we need for the request
             const query = makeRecord<string, string | string[]>({
                 allTime: String(params.AllTime),
-                id:      params.ID,
                 year:    String(params.Year),
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/team-stats`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/teams/${encodeURIComponent(id)}/stats`, undefined, {query})
             return await resp.json() as TeamStats
         }
 
@@ -2857,22 +2822,6 @@ export namespace teammanager {
             // Now make the actual call to the API
             const resp = await this.baseClient.callTypedAPI("POST", `/api/teams/link-secondary`, JSON.stringify(params))
             return await resp.json() as Team
-        }
-
-        public async ListAdminNewsletters(params: ListAdminNewslettersRequest): Promise<ListNewslettersResponse> {
-            // Convert our params into the objects we need for the request
-            const query = makeRecord<string, string | string[]>({
-                limit:     String(params.Limit),
-                offset:    String(params.Offset),
-                ownerId:   params.OwnerID,
-                ownerType: params.OwnerType,
-                search:    params.Search,
-                status:    params.Status,
-            })
-
-            // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/admin/newsletters`, undefined, {query})
-            return await resp.json() as ListNewslettersResponse
         }
 
         public async ListAdminOrganizations(params: ListAdminOrganizationsRequest): Promise<ListAdminOrganizationsResponse> {
@@ -2900,26 +2849,21 @@ export namespace teammanager {
             return await resp.json() as ListOrganizationsResponse
         }
 
-        public async ListOrgNewsletters(params: ListOrgNewslettersRequest): Promise<ListNewslettersResponse> {
+        /**
+         * ListNewsletters serves public, org-scoped, and site-admin newsletter listings
+         * via Encore optional authentication.
+         */
+        public async ListNewsletters(params: ListNewslettersRequest): Promise<ListNewslettersResponse> {
             // Convert our params into the objects we need for the request
             const query = makeRecord<string, string | string[]>({
                 limit:          String(params.Limit),
                 offset:         String(params.Offset),
                 organizationId: params.OrganizationID,
-            })
-
-            // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/org-newsletters`, undefined, {query})
-            return await resp.json() as ListNewslettersResponse
-        }
-
-        public async ListPublicNewsletters(params: ListPublicNewslettersRequest): Promise<ListNewslettersResponse> {
-            // Convert our params into the objects we need for the request
-            const query = makeRecord<string, string | string[]>({
-                limit:          String(params.Limit),
-                offset:         String(params.Offset),
-                organizationId: params.OrganizationID,
+                ownerId:        params.OwnerID,
+                ownerType:      params.OwnerType,
+                scope:          params.Scope,
                 search:         params.Search,
+                status:         params.Status,
             })
 
             // Now make the actual call to the API
@@ -2927,17 +2871,16 @@ export namespace teammanager {
             return await resp.json() as ListNewslettersResponse
         }
 
-        public async ListTeamMembers(params: ListTeamMembersRequest): Promise<ListTeamMembersResponse> {
+        public async ListTeamMembers(id: string, params: ListTeamMembersRequest): Promise<ListTeamMembersResponse> {
             // Convert our params into the objects we need for the request
             const query = makeRecord<string, string | string[]>({
-                id:     params.ID,
                 limit:  String(params.Limit),
                 offset: String(params.Offset),
                 search: params.Search,
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("GET", `/api/team-members`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("GET", `/api/teams/${encodeURIComponent(id)}/members`, undefined, {query})
             return await resp.json() as ListTeamMembersResponse
         }
 
@@ -2962,7 +2905,7 @@ export namespace teammanager {
             })
 
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/team-members`, undefined, {query})
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/api/teams/members`, undefined, {query})
             return await resp.json() as Team
         }
 
@@ -3008,13 +2951,13 @@ export namespace teammanager {
 
         public async UpdateTeamMemberRole(params: UpdateTeamMemberRoleRequest): Promise<Team> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PATCH", `/api/team-members`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PATCH", `/api/teams/members`, JSON.stringify(params))
             return await resp.json() as Team
         }
 
         public async UpdateTeamStats(params: UpdateTeamStatsRequest): Promise<Team> {
             // Now make the actual call to the API
-            const resp = await this.baseClient.callTypedAPI("PATCH", `/api/team-stats`, JSON.stringify(params))
+            const resp = await this.baseClient.callTypedAPI("PATCH", `/api/teams/stats`, JSON.stringify(params))
             return await resp.json() as Team
         }
     }

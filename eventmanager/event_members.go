@@ -84,7 +84,7 @@ func AddEventMemberCore(ctx context.Context, actor *auth.Actor, p *AddEventMembe
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=POST path=/api/event-members
+//encore:api auth method=POST path=/api/events/members
 func AddEventMember(ctx context.Context, p *AddEventMemberRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return AddEventMemberCore(ctx, actor, p)
@@ -153,7 +153,7 @@ func RemoveEventMemberCore(ctx context.Context, actor *auth.Actor, p *RemoveEven
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=DELETE path=/api/event-members
+//encore:api auth method=DELETE path=/api/events/members
 func RemoveEventMember(ctx context.Context, p *RemoveEventMemberRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return RemoveEventMemberCore(ctx, actor, p)
@@ -247,7 +247,7 @@ func JoinEventCore(ctx context.Context, actor *auth.Actor, p *JoinEventRequest) 
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=POST path=/api/event-join
+//encore:api auth method=POST path=/api/events/join
 func JoinEvent(ctx context.Context, p *JoinEventRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return JoinEventCore(ctx, actor, p)
@@ -281,7 +281,7 @@ func LeaveEventCore(ctx context.Context, actor *auth.Actor, p *LeaveEventRequest
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=DELETE path=/api/event-join
+//encore:api auth method=DELETE path=/api/events/join
 func LeaveEvent(ctx context.Context, p *LeaveEventRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return LeaveEventCore(ctx, actor, p)
@@ -319,7 +319,7 @@ func SetEventSignupsLockedCore(ctx context.Context, actor *auth.Actor, p *SetEve
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=PUT path=/api/event-signups-lock
+//encore:api auth method=PUT path=/api/events/signups-lock
 func SetEventSignupsLocked(ctx context.Context, p *SetEventSignupsLockedRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return SetEventSignupsLockedCore(ctx, actor, p)

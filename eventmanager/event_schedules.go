@@ -70,7 +70,7 @@ func AddEventScheduleCore(ctx context.Context, actor *auth.Actor, p *AddEventSch
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=POST path=/api/event-schedules
+//encore:api auth method=POST path=/api/events/schedules
 func AddEventSchedule(ctx context.Context, p *AddEventScheduleRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return AddEventScheduleCore(ctx, actor, p)

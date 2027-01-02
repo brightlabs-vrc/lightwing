@@ -512,15 +512,14 @@ func removeTeamMember(ctx context.Context, actor *auth.Actor, id, userID string)
 // --- HTTP endpoints ---
 
 type ListTeamMembersRequest struct {
-	ID     string `query:"id"`
 	Search string `query:"search"`
 	Limit  int    `query:"limit"`
 	Offset int    `query:"offset"`
 }
 
-//encore:api public method=GET path=/api/team-members
-func (s *Service) ListTeamMembers(ctx context.Context, p *ListTeamMembersRequest) (*ListTeamMembersResponse, error) {
-	return listTeamMembers(ctx, p.ID, p.Search, p.Limit, p.Offset)
+//encore:api public method=GET path=/api/teams/:id/members
+func (s *Service) ListTeamMembers(ctx context.Context, id string, p *ListTeamMembersRequest) (*ListTeamMembersResponse, error) {
+	return listTeamMembers(ctx, id, p.Search, p.Limit, p.Offset)
 }
 
 type AddTeamMemberRequest struct {
@@ -529,7 +528,7 @@ type AddTeamMemberRequest struct {
 	Role   string `json:"role,omitempty"`
 }
 
-//encore:api auth method=POST path=/api/team-members
+//encore:api auth method=POST path=/api/teams/members
 func (s *Service) AddTeamMember(ctx context.Context, p *AddTeamMemberRequest) (*Team, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return addTeamMember(ctx, actor, p.ID, p.UserID, p.Role)
@@ -541,7 +540,7 @@ type UpdateTeamMemberRoleRequest struct {
 	Role   string `json:"role"`
 }
 
-//encore:api auth method=PATCH path=/api/team-members
+//encore:api auth method=PATCH path=/api/teams/members
 func (s *Service) UpdateTeamMemberRole(ctx context.Context, p *UpdateTeamMemberRoleRequest) (*Team, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return updateTeamMemberRole(ctx, actor, p.ID, p.UserID, p.Role)
@@ -552,7 +551,7 @@ type RemoveTeamMemberRequest struct {
 	UserID string `query:"userId"`
 }
 
-//encore:api auth method=DELETE path=/api/team-members
+//encore:api auth method=DELETE path=/api/teams/members
 func (s *Service) RemoveTeamMember(ctx context.Context, p *RemoveTeamMemberRequest) (*Team, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return removeTeamMember(ctx, actor, p.ID, p.UserID)

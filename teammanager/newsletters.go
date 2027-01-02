@@ -792,54 +792,50 @@ func deleteNewsletter(ctx context.Context, actor *auth.Actor, id string) error {
 
 // --- Encore HTTP Endpoints ---
 
-type ListPublicNewslettersRequest struct {
+type ListNewslettersRequest struct {
+	Scope          string `query:"scope"` // "" or "public" (default), "org", "admin"
 	OrganizationID string `query:"organizationId"`
 	Search         string `query:"search"`
+	Status         string `query:"status"`
+	OwnerType      string `query:"ownerType"`
+	OwnerID        string `query:"ownerId"`
 	Limit          int    `query:"limit"`
 	Offset         int    `query:"offset"`
 }
 
+// ListNewsletters serves public, org-scoped, and site-admin newsletter listings
+// via Encore optional authentication.
+//
 //encore:api public method=GET path=/api/newsletters
-func (s *Service) ListPublicNewsletters(ctx context.Context, p *ListPublicNewslettersRequest) (*ListNewslettersResponse, error) {
-	return listPublicNewsletters(ctx, p.OrganizationID, p.Search, p.Limit, p.Offset)
+func (s *Service) ListNewsletters(ctx context.Context, p *ListNewslettersRequest) (*ListNewslettersResponse, error) {
+	actor, _ := encoreauth.Data().(*auth.Actor)
+	switch strings.ToLower(strings.TrimSpace(p.Scope)) {
+	case "admin":
+		if actor == nil {
+			return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+		}
+		return listAdminNewsletters(ctx, actor, p.Search, p.Status, p.OwnerType, p.OwnerID, p.Limit, p.Offset)
+	case "org":
+		if actor == nil {
+			return nil, &errs.Error{Code: errs.Unauthenticated, Message: "missing session token"}
+		}
+		return listOrgNewsletters(ctx, actor, p.OrganizationID, p.Limit, p.Offset)
+	default:
+		return listPublicNewsletters(ctx, p.OrganizationID, p.Search, p.Limit, p.Offset)
+	}
 }
 
+// GetNewsletter returns a single newsletter. Authenticated admins with
+// newsletter management access can read unpublished drafts; all other callers
+// only receive published newsletters.
+//
 //encore:api public method=GET path=/api/newsletters/:id
-func (s *Service) GetPublicNewsletter(ctx context.Context, id string) (*Newsletter, error) {
+func (s *Service) GetNewsletter(ctx context.Context, id string) (*Newsletter, error) {
+	actor, _ := encoreauth.Data().(*auth.Actor)
+	if actor != nil && requireAdminNewsletterAccess(actor) == nil {
+		return getAdminNewsletter(ctx, actor, id)
+	}
 	return getPublicNewsletter(ctx, id)
-}
-
-type ListOrgNewslettersRequest struct {
-	OrganizationID string `query:"organizationId"`
-	Limit          int    `query:"limit"`
-	Offset         int    `query:"offset"`
-}
-
-//encore:api auth method=GET path=/api/org-newsletters
-func (s *Service) ListOrgNewsletters(ctx context.Context, p *ListOrgNewslettersRequest) (*ListNewslettersResponse, error) {
-	actor := encoreauth.Data().(*auth.Actor)
-	return listOrgNewsletters(ctx, actor, p.OrganizationID, p.Limit, p.Offset)
-}
-
-type ListAdminNewslettersRequest struct {
-	Search    string `query:"search"`
-	Status    string `query:"status"`
-	OwnerType string `query:"ownerType"`
-	OwnerID   string `query:"ownerId"`
-	Limit     int    `query:"limit"`
-	Offset    int    `query:"offset"`
-}
-
-//encore:api auth method=GET path=/api/admin/newsletters
-func (s *Service) ListAdminNewsletters(ctx context.Context, p *ListAdminNewslettersRequest) (*ListNewslettersResponse, error) {
-	actor := encoreauth.Data().(*auth.Actor)
-	return listAdminNewsletters(ctx, actor, p.Search, p.Status, p.OwnerType, p.OwnerID, p.Limit, p.Offset)
-}
-
-//encore:api auth method=GET path=/api/admin/newsletters/:id
-func (s *Service) GetAdminNewsletter(ctx context.Context, id string) (*Newsletter, error) {
-	actor := encoreauth.Data().(*auth.Actor)
-	return getAdminNewsletter(ctx, actor, id)
 }
 
 type CreateNewsletterRequest struct {

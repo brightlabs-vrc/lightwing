@@ -922,14 +922,13 @@ var _ = cron.NewJob("purge-deleted-events", cron.JobConfig{
 })
 
 // ListEventsQuery carries optional filters plus pagination.
-//
-// Mirrors ts-legacy/eventmanager/events.ts ListEventsParams (GET /api/events).
 type ListEventsQuery struct {
 	OrganizationID   string `query:"organizationId"`
 	ClassRestriction string `query:"classRestriction"`
 	Status           string `query:"status"`
 	Tag              string `query:"tag"`
 	IncludeDeleted   bool   `query:"includeDeleted"`
+	IncludeDrafts    bool   `query:"includeDrafts"`
 	Limit            int    `query:"limit"`
 	Offset           int    `query:"offset"`
 }
@@ -966,26 +965,6 @@ func toListItem(r sqlc.ListEventsRow) EventListItem {
 	}
 }
 
-// toPublicListItem adapts a public-listing row (identical columns) to the
-// shared list-row shape.
-func toPublicListItem(r sqlc.ListPublicEventsRow) sqlc.ListEventsRow {
-	return sqlc.ListEventsRow{
-		ID: r.ID, Name: r.Name, Description: r.Description, BannerUrl: r.BannerUrl, OwnerType: r.OwnerType,
-		OrganizationId: r.OrganizationId, OwnerUserId: r.OwnerUserId,
-		Status: r.Status, Tag: r.Tag, DeletedAt: r.DeletedAt,
-		ScoringType: r.ScoringType, ClassRestriction: r.ClassRestriction, MinRating: r.MinRating,
-		GranularParticipation: r.GranularParticipation, SignupsLocked: r.SignupsLocked,
-		ScheduledAt: r.ScheduledAt, ParticipantLimit: r.ParticipantLimit,
-		MaxConcurrentRaceParticipations: r.MaxConcurrentRaceParticipations,
-		IsTeamEvent:                     r.IsTeamEvent,
-		MaxPrimaryRosterSize:            r.MaxPrimaryRosterSize,
-		MaxBackupRosterSize:             r.MaxBackupRosterSize,
-		CreatedAt:                       r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Count: r.Count, Count_2: r.Count_2, TeamCount: r.TeamCount,
-		OwnerName: r.OwnerName, OwnerSlug: r.OwnerSlug, OwnerLogo: r.OwnerLogo,
-	}
-}
-
 // ListEventsCore lists events with optional filters.
 func ListEventsCore(ctx context.Context, q *ListEventsQuery) (*ListEventsResponse, error) {
 	qq := sqlc.New(std())
@@ -995,6 +974,7 @@ func ListEventsCore(ctx context.Context, q *ListEventsQuery) (*ListEventsRespons
 		Column3: q.Tag,
 		Column4: q.Status,
 		Column5: q.IncludeDeleted,
+		Column6: q.IncludeDrafts,
 	})
 	if err != nil {
 		return nil, err
@@ -1005,8 +985,9 @@ func ListEventsCore(ctx context.Context, q *ListEventsQuery) (*ListEventsRespons
 		Column3: q.Tag,
 		Column4: q.Status,
 		Column5: q.IncludeDeleted,
-		Column6: int32(q.Limit),
-		Column7: int32(q.Offset),
+		Column6: q.IncludeDrafts,
+		Column7: int32(q.Limit),
+		Column8: int32(q.Offset),
 	})
 	if err != nil {
 		return nil, err
@@ -1018,47 +999,21 @@ func ListEventsCore(ctx context.Context, q *ListEventsQuery) (*ListEventsRespons
 	return &ListEventsResponse{Events: items, Total: int(total)}, nil
 }
 
-//encore:api public method=GET path=/api/events
-func ListEvents(ctx context.Context, q *ListEventsQuery) (*ListEventsResponse, error) {
+// ListEventsWithActor enforces optional-auth gating: public/anonymous callers
+// only see published events (PENDING, ONGOING, CONCLUDED), while authenticated
+// callers may request DRAFT or PENDING_DELETION events via includeDrafts/includeDeleted/status.
+func ListEventsWithActor(ctx context.Context, actor *auth.Actor, q *ListEventsQuery) (*ListEventsResponse, error) {
+	wantsPrivate := q.IncludeDrafts || q.IncludeDeleted || q.Status == "DRAFT" || q.Status == "PENDING_DELETION"
+	if wantsPrivate && actor == nil {
+		return nil, &errs.Error{Code: errs.Unauthenticated, Message: "authentication required to view draft or deleted events"}
+	}
 	return ListEventsCore(ctx, q)
 }
 
-// --- Public list ---
-
-// ListPublicEventsQuery carries pagination for the public listing.
-type ListPublicEventsQuery struct {
-	Limit  int `query:"limit"`
-	Offset int `query:"offset"`
-}
-
-// ListPublicEventsCore lists non-draft, active events (PENDING, ONGOING, CONCLUDED).
-func ListPublicEventsCore(ctx context.Context, q *ListPublicEventsQuery) (*ListEventsResponse, error) {
-	limit := q.Limit
-	if limit == 0 {
-		limit = 10
-	}
-	qq := sqlc.New(std())
-	total, err := qq.CountPublicEvents(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := qq.ListPublicEvents(ctx, sqlc.ListPublicEventsParams{
-		Column1: int32(limit),
-		Column2: int32(q.Offset),
-	})
-	if err != nil {
-		return nil, err
-	}
-	items := []EventListItem{}
-	for _, r := range rows {
-		items = append(items, toListItem(toPublicListItem(r)))
-	}
-	return &ListEventsResponse{Events: items, Total: int(total)}, nil
-}
-
-//encore:api public method=GET path=/api/events-public
-func ListPublicEvents(ctx context.Context, q *ListPublicEventsQuery) (*ListEventsResponse, error) {
-	return ListPublicEventsCore(ctx, q)
+//encore:api public method=GET path=/api/events
+func ListEvents(ctx context.Context, q *ListEventsQuery) (*ListEventsResponse, error) {
+	actor, _ := encoreauth.Data().(*auth.Actor)
+	return ListEventsWithActor(ctx, actor, q)
 }
 
 // --- Get ---
@@ -1096,7 +1051,7 @@ func ListEventAdminsCore(ctx context.Context, eventID string) (*ListEventAdminsR
 	return &ListEventAdminsResponse{Admins: admins}, nil
 }
 
-//encore:api public method=GET path=/api/event-admins/:eventID
+//encore:api public method=GET path=/api/events/:eventID/admins
 func ListEventAdmins(ctx context.Context, eventID string) (*ListEventAdminsResponse, error) {
 	return ListEventAdminsCore(ctx, eventID)
 }
@@ -1137,7 +1092,7 @@ func AddEventAdminCore(ctx context.Context, actor *auth.Actor, p *AddEventAdminR
 	return &AddEventAdminResponse{Success: true}, nil
 }
 
-//encore:api auth method=POST path=/api/event-admins
+//encore:api auth method=POST path=/api/events/admins
 func AddEventAdmin(ctx context.Context, p *AddEventAdminRequest) (*AddEventAdminResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return AddEventAdminCore(ctx, actor, p)
@@ -1166,7 +1121,7 @@ func RemoveEventAdminCore(ctx context.Context, actor *auth.Actor, p *RemoveEvent
 	return &AddEventAdminResponse{Success: true}, nil
 }
 
-//encore:api auth method=DELETE path=/api/event-admins
+//encore:api auth method=DELETE path=/api/events/admins
 func RemoveEventAdmin(ctx context.Context, p *RemoveEventAdminRequest) (*AddEventAdminResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return RemoveEventAdminCore(ctx, actor, p)
@@ -1241,7 +1196,7 @@ func RestoreEventCore(ctx context.Context, actor *auth.Actor, p *RestoreEventReq
 	return LoadEvent(ctx, p.ID)
 }
 
-//encore:api auth method=POST path=/api/event-restore
+//encore:api auth method=POST path=/api/events/restore
 func RestoreEvent(ctx context.Context, p *RestoreEventRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return RestoreEventCore(ctx, actor, p)

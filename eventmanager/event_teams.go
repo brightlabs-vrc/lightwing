@@ -293,7 +293,7 @@ func UpsertEventTeamRosterCore(ctx context.Context, actor *auth.Actor, p *Upsert
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=POST path=/api/event-teams
+//encore:api auth method=POST path=/api/events/teams
 func UpsertEventTeamRoster(ctx context.Context, p *UpsertEventTeamRosterRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return UpsertEventTeamRosterCore(ctx, actor, p)
@@ -441,7 +441,7 @@ func SubstituteEventTeamMemberCore(ctx context.Context, actor *auth.Actor, p *Su
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=POST path=/api/event-teams-sub
+//encore:api auth method=POST path=/api/events/teams/sub
 func SubstituteEventTeamMember(ctx context.Context, p *SubstituteEventTeamMemberRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return SubstituteEventTeamMemberCore(ctx, actor, p)
@@ -481,7 +481,7 @@ func RemoveEventTeamCore(ctx context.Context, actor *auth.Actor, p *RemoveEventT
 	return LoadEvent(ctx, p.EventID)
 }
 
-//encore:api auth method=DELETE path=/api/event-teams
+//encore:api auth method=DELETE path=/api/events/teams
 func RemoveEventTeam(ctx context.Context, p *RemoveEventTeamRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return RemoveEventTeamCore(ctx, actor, p)

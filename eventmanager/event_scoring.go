@@ -57,7 +57,7 @@ func SetEventPointsCore(ctx context.Context, actor *auth.Actor, p *SetEventPoint
 	return LoadEvent(ctx, p.ID)
 }
 
-//encore:api auth method=PUT path=/api/event-points
+//encore:api auth method=PUT path=/api/events/points
 func SetEventPoints(ctx context.Context, p *SetEventPointsRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return SetEventPointsCore(ctx, actor, p)
@@ -152,7 +152,7 @@ func getOrCreateLadderElo(ctx context.Context, eventID, userID string) (int, err
 	return int(elo32), err
 }
 
-//encore:api auth method=POST path=/api/event-ladder-matches
+//encore:api auth method=POST path=/api/events/ladder-matches
 func RecordLadderMatch(ctx context.Context, p *LadderMatchRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return RecordLadderMatchCore(ctx, actor, p)
@@ -235,7 +235,7 @@ func SetEventStatusCore(ctx context.Context, actor *auth.Actor, p *SetEventStatu
 	return LoadEvent(ctx, p.ID)
 }
 
-//encore:api auth method=PUT path=/api/event-status
+//encore:api auth method=PUT path=/api/events/status
 func SetEventStatus(ctx context.Context, p *SetEventStatusRequest) (*EventDetail, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return SetEventStatusCore(ctx, actor, p)
@@ -265,7 +265,7 @@ func RecomputeEventPointsCore(ctx context.Context, actor *auth.Actor, p *Recompu
 	return &RecomputePointsResponse{Success: true}, nil
 }
 
-//encore:api auth method=POST path=/api/event-recompute-points
+//encore:api auth method=POST path=/api/events/recompute-points
 func RecomputeEventPoints(ctx context.Context, p *RecomputePointsRequest) (*RecomputePointsResponse, error) {
 	actor := encoreauth.Data().(*auth.Actor)
 	return RecomputeEventPointsCore(ctx, actor, p)

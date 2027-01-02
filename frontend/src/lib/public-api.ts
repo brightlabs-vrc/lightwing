@@ -293,8 +293,14 @@ export async function listPublicEvents(
   offset?: number,
 ): Promise<{ events: eventmanager.EventListItem[]; total: number }> {
   if (!MOCK_MODE) {
-    return appClient.eventmanager.ListPublicEvents({
-      Limit: limit ?? 0,
+    return appClient.eventmanager.ListEvents({
+      OrganizationID: '',
+      ClassRestriction: '',
+      Status: '',
+      Tag: '',
+      IncludeDeleted: false,
+      IncludeDrafts: false,
+      Limit: limit ?? 10,
       Offset: offset ?? 0,
     })
   }
@@ -946,8 +952,7 @@ export async function getTeamStats(
   options: { year?: number; allTime?: boolean } = {},
 ): Promise<teammanager.TeamStats> {
   if (!MOCK_MODE) {
-    return appClient.teammanager.GetTeamStats({
-      ID: id,
+    return appClient.teammanager.GetTeamStats(id, {
       Year: options.year ?? 0,
       AllTime: options.allTime ?? false,
     })
@@ -1072,16 +1077,20 @@ const mockPublicNewsletters: teammanager.Newsletter[] = [
 ]
 
 export async function listPublicNewsletters(
-  params: Partial<teammanager.ListPublicNewslettersRequest> = {},
+  params: Partial<teammanager.ListNewslettersRequest> = {},
 ): Promise<teammanager.ListNewslettersResponse> {
-  const req: teammanager.ListPublicNewslettersRequest = {
+  const req: teammanager.ListNewslettersRequest = {
+    Scope: 'public',
     OrganizationID: params.OrganizationID ?? '',
     Search: params.Search ?? '',
+    Status: '',
+    OwnerType: '',
+    OwnerID: '',
     Limit: params.Limit ?? 20,
     Offset: params.Offset ?? 0,
   }
   if (!MOCK_MODE) {
-    return appClient.teammanager.ListPublicNewsletters(req)
+    return appClient.teammanager.ListNewsletters(req)
   }
 
   let items = mockPublicNewsletters.filter((n) => n.status === 'PUBLISHED')
@@ -1107,7 +1116,7 @@ export async function listPublicNewsletters(
 
 export async function getPublicNewsletter(idOrSlug: string): Promise<teammanager.Newsletter> {
   if (!MOCK_MODE) {
-    return appClient.teammanager.GetPublicNewsletter(idOrSlug)
+    return appClient.teammanager.GetNewsletter(idOrSlug)
   }
   const found = mockPublicNewsletters.find(
     (n) => n.status === 'PUBLISHED' && (n.id === idOrSlug || n.slug === idOrSlug),
