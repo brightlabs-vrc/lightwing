@@ -213,12 +213,7 @@ function RootLayout() {
               <div className="flex items-center gap-2 min-w-0">
                 <PixelButton asChild variant="ghost" tone="neutral" size="sm" className="site-brand px-1.5">
                   <Link to="/" aria-label="UmaKeiba Home">
-                    <div className="flex items-center gap-2">
-                      <img src="/favicon.png" alt="UmaKeiba" className="w-7 h-7 shrink-0" />
-                      <span className="font-pixel text-xs font-bold text-retro-text tracking-wide">
-                        UMAKEIBA
-                      </span>
-                    </div>
+                    <img src="/favicon.png" alt="UmaKeiba" className="w-7 h-7 shrink-0" />
                   </Link>
                 </PixelButton>
               </div>
