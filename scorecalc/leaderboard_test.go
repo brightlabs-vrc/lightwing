@@ -389,7 +389,7 @@ func TestLeaderboard(t *testing.T) {
 		}
 	})
 
-	t.Run("GetLeaderboard sorted by rating after backfill", func(t *testing.T) {
+	t.Run("GetLeaderboard sorted by rating after backfill and 5-race calibration", func(t *testing.T) {
 		recalc, err := RecalculateAllRatings(ctx)
 		if err != nil {
 			t.Fatalf("RecalculateAllRatings failed: %v", err)
@@ -398,33 +398,80 @@ func TestLeaderboard(t *testing.T) {
 			t.Errorf("unexpected recalc counts: %+v", recalc)
 		}
 
-		res, err := GetLeaderboard(ctx, &GetLeaderboardParams{
+		// After only 1 race, u1/u2/u3 are Unrated (< 5 rated races) and ratings are masked.
+		resUnrated, err := GetLeaderboard(ctx, &GetLeaderboardParams{
 			SortBy: "rating",
 		})
 		if err != nil {
 			t.Fatalf("GetLeaderboard(SortBy=rating) failed: %v", err)
 		}
-		if len(res.Entries) < 3 {
-			t.Fatalf("expected at least 3 entries, got %d", len(res.Entries))
+		if len(resUnrated.Entries) < 3 {
+			t.Fatalf("expected at least 3 entries, got %d", len(resUnrated.Entries))
 		}
-		for i := 1; i < len(res.Entries); i++ {
-			if res.Entries[i].Rating > res.Entries[i-1].Rating {
-				t.Errorf("entries not sorted by rating descending at idx %d: %d > %d",
-					i, res.Entries[i].Rating, res.Entries[i-1].Rating)
+		for _, e := range resUnrated.Entries {
+			if e.UserID == u1 || e.UserID == u2 || e.UserID == u3 {
+				if !e.IsUnrated {
+					t.Errorf("expected %s with 1 rated race to be IsUnrated=true", e.UserID)
+				}
+				if e.RatedRaces != 1 {
+					t.Errorf("expected %s RatedRaces=1, got %d", e.UserID, e.RatedRaces)
+				}
+				if e.Rating != 0 {
+					t.Errorf("expected %s Rating to be masked (0) while unrated, got %d", e.UserID, e.Rating)
+				}
 			}
 		}
-		// u1 beat u2 and u3 in the 3-runner race, so u1 should outrank u3 by rating.
-		var u1Rating, u3Rating int
-		for _, e := range res.Entries {
-			if e.UserID == u1 {
-				u1Rating = e.Rating
-			}
-			if e.UserID == u3 {
-				u3Rating = e.Rating
+
+		// Simulate calibration completion (5+ rated races) for u1 (1650) and u3 (1480), leaving u2 unrated (1 race).
+		_, err = db.Exec(ctx,
+			`UPDATE "user_rating_snapshot" SET "rating" = 1650, "ratedRaces" = 6, "isProvisional" = false WHERE "userId" = $1 AND "year" = $2`,
+			u1, currentYear,
+		)
+		if err != nil {
+			t.Fatalf("update u1 snapshot: %v", err)
+		}
+		_, err = db.Exec(ctx,
+			`UPDATE "user_rating_snapshot" SET "rating" = 1480, "ratedRaces" = 5, "isProvisional" = true WHERE "userId" = $1 AND "year" = $2`,
+			u3, currentYear,
+		)
+		if err != nil {
+			t.Fatalf("update u3 snapshot: %v", err)
+		}
+
+		InvalidateLeaderboardCache(ctx)
+		res, err := GetLeaderboard(ctx, &GetLeaderboardParams{
+			SortBy: "rating",
+		})
+		if err != nil {
+			t.Fatalf("GetLeaderboard(SortBy=rating) after calibration failed: %v", err)
+		}
+
+		var u1Idx, u2Idx, u3Idx = -1, -1, -1
+		var u1Entry, u2Entry, u3Entry LeaderboardEntry
+		for i, e := range res.Entries {
+			switch e.UserID {
+			case u1:
+				u1Idx, u1Entry = i, e
+			case u2:
+				u2Idx, u2Entry = i, e
+			case u3:
+				u3Idx, u3Entry = i, e
 			}
 		}
-		if u1Rating <= u3Rating {
-			t.Errorf("expected winner u1 rating (%d) > 3rd-place u3 rating (%d)", u1Rating, u3Rating)
+		if u1Idx == -1 || u2Idx == -1 || u3Idx == -1 {
+			t.Fatalf("expected u1, u2, u3 in leaderboard entries")
+		}
+		if u1Entry.IsUnrated || u1Entry.Rating != 1650 || u1Entry.RatedRaces != 6 {
+			t.Errorf("unexpected u1 entry: %+v", u1Entry)
+		}
+		if u3Entry.IsUnrated || u3Entry.Rating != 1480 || u3Entry.RatedRaces != 5 {
+			t.Errorf("unexpected u3 entry: %+v", u3Entry)
+		}
+		if !u2Entry.IsUnrated || u2Entry.Rating != 0 || u2Entry.RatedRaces != 1 {
+			t.Errorf("unexpected u2 entry: %+v", u2Entry)
+		}
+		if !(u1Idx < u3Idx && u3Idx < u2Idx) {
+			t.Errorf("expected calibrated u1 (%d) < calibrated u3 (%d) < unrated u2 (%d)", u1Idx, u3Idx, u2Idx)
 		}
 	})
 }

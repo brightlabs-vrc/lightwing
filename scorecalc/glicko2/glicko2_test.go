@@ -183,3 +183,17 @@ func TestComputeHistory_CrossSeasonCarryOverAndInactivityDecay(t *testing.T) {
 		t.Errorf("expected inactivity decay to increase phi above 0.5, got %f", decayed)
 	}
 }
+
+func TestIsUnrated(t *testing.T) {
+	for races := 0; races < CalibrationMinRaces; races++ {
+		if !IsUnrated(races) {
+			t.Errorf("IsUnrated(%d) = false, want true", races)
+		}
+	}
+	for races := CalibrationMinRaces; races <= CalibrationMinRaces+3; races++ {
+		if IsUnrated(races) {
+			t.Errorf("IsUnrated(%d) = true, want false", races)
+		}
+	}
+}
+

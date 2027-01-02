@@ -371,6 +371,11 @@ function EventsPage() {
                               ? CLASS_TIER_LABELS[event.classRestriction as any]
                               : 'OPEN'}
                           </PixelBadge>
+                          {event.minRating != null && (
+                            <PixelBadge tone="gold">
+                              MIN RATING: {event.minRating}+
+                            </PixelBadge>
+                          )}
                           <PixelBadge tone="neutral">RACES: {event.raceCount}</PixelBadge>
                           <PixelBadge tone="neutral">MEMBERS: {event.memberCount}</PixelBadge>
                         </PixelStack>

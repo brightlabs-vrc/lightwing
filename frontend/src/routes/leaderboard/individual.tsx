@@ -361,27 +361,45 @@ function IndividualLeaderboardPage() {
                         )}
                       </td>
                       <td className={`p-3 text-right ${activeTd('rating')}`}>
-                        <div className="inline-flex items-baseline justify-end gap-1">
-                          <span className="font-pixel text-base text-retro-primary font-bold">
-                            {ratingValue}
-                          </span>
-                          {e.isProvisional && (
-                            <span
-                              className="font-pixel text-[9px] text-retro-muted"
-                              title="Provisional rating (fewer than 5 rated races or high RD)"
-                            >
-                              ?
-                            </span>
-                          )}
-                        </div>
-                        <div className="font-mono text-[11px] text-retro-muted flex items-center justify-end gap-1.5">
-                          <span>±{rdValue}</span>
-                          {seasonDelta !== 0 && (
-                            <span className={seasonDelta > 0 ? 'text-retro-green font-semibold' : 'text-retro-pink font-semibold'}>
-                              {seasonDelta > 0 ? `+${seasonDelta}` : seasonDelta}
-                            </span>
-                          )}
-                        </div>
+                        {e.isUnrated ? (
+                          <>
+                            <div className="inline-flex items-baseline justify-end gap-1">
+                              <span
+                                className="font-pixel text-xs text-retro-muted font-bold tracking-wide"
+                                title="Complete 5 rated races to calibrate your Glicko-2 rating"
+                              >
+                                UNRATED
+                              </span>
+                            </div>
+                            <div className="font-mono text-[11px] text-retro-muted">
+                              {e.ratedRaces ?? 0}/5 races
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="inline-flex items-baseline justify-end gap-1">
+                              <span className="font-pixel text-base text-retro-primary font-bold">
+                                {ratingValue}
+                              </span>
+                              {e.isProvisional && (
+                                <span
+                                  className="font-pixel text-[9px] text-retro-muted"
+                                  title="Provisional rating (high RD)"
+                                >
+                                  ?
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono text-[11px] text-retro-muted flex items-center justify-end gap-1.5">
+                              <span>±{rdValue}</span>
+                              {seasonDelta !== 0 && (
+                                <span className={seasonDelta > 0 ? 'text-retro-green font-semibold' : 'text-retro-pink font-semibold'}>
+                                  {seasonDelta > 0 ? `+${seasonDelta}` : seasonDelta}
+                                </span>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </td>
                       <td className={`p-3 text-right font-pixel text-base text-retro-gold font-bold ${activeTd('points')}`}>
                         {e.totalPoints.toLocaleString()}

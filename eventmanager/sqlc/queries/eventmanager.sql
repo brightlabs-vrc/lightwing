@@ -145,7 +145,7 @@ SELECT EXISTS(SELECT 1 FROM "event" WHERE id = $1);
 
 -- Full event row (replaces eventColumns scans).
 -- name: GetEventRow :one
-SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId", e.status, e.tag, e."deletedAt", e."scoringType", e."scoringRulesMode", e."customScoringTables", e."classRestriction", e."granularParticipation", e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations", e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize", e."createdAt", e."updatedAt",
+SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId", e.status, e.tag, e."deletedAt", e."scoringType", e."scoringRulesMode", e."customScoringTables", e."classRestriction", e."minRating", e."granularParticipation", e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations", e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize", e."createdAt", e."updatedAt",
 COALESCE(o.name, u."vrchatUsername", u.name) AS "ownerName",
 COALESCE(o.slug, u.slug) AS "ownerSlug",
 COALESCE(o.logo, u.image) AS "ownerLogo"
@@ -153,6 +153,14 @@ FROM "event" e
 LEFT JOIN "organization" o ON e."organizationId" = o.id
 LEFT JOIN "user" u ON e."ownerUserId" = u.id
 WHERE e.id = $1;
+
+-- User latest Glicko-2 rating snapshot (used for minRating eligibility and unrated masking).
+-- name: GetUserLatestRatingSnapshot :one
+SELECT "rating", "ratedRaces"
+FROM "user_rating_snapshot"
+WHERE "userId" = $1
+ORDER BY "year" DESC
+LIMIT 1;
 
 -- Full race row (replaces raceEventColumns scans).
 -- name: GetRaceEventRow :one
@@ -180,11 +188,11 @@ SELECT EXISTS(SELECT 1 FROM "organization" WHERE id = $1);
 -- Event create.
 -- name: CreateEvent :exec
 INSERT INTO "event" (id, name, description, "bannerUrl", "ownerType", "organizationId", "ownerUserId",
-  status, tag, "scoringType", "scoringRulesMode", "customScoringTables", "classRestriction",
+  status, tag, "scoringType", "scoringRulesMode", "customScoringTables", "classRestriction", "minRating",
   "granularParticipation", "scheduledAt", "participantLimit", "maxConcurrentRaceParticipations",
   "isTeamEvent", "maxPrimaryRosterSize", "maxBackupRosterSize",
   "createdAt", "updatedAt")
-VALUES ($1,$2,$3,$4,$5,$6,$7,'DRAFT',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20);
+VALUES ($1,$2,$3,$4,$5,$6,$7,'DRAFT',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21);
 
 -- Purge long-deleted events.
 -- name: PurgeExpiredDeletedEvents :exec
@@ -202,7 +210,7 @@ WHERE ($1::text = '' OR e."organizationId" = $1)
 -- Event list page with optional filters (empty means absent).
 -- name: ListEvents :many
 SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId",
-e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."granularParticipation",
+e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."minRating", e."granularParticipation",
 e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations",
 e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize",
 e."createdAt", e."updatedAt",
@@ -230,7 +238,7 @@ SELECT COUNT(*) FROM "event" e WHERE e.status IN ('PENDING','ONGOING','CONCLUDED
 -- Public event list page.
 -- name: ListPublicEvents :many
 SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId",
-e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."granularParticipation",
+e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."minRating", e."granularParticipation",
 e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations",
 e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize",
 e."createdAt", e."updatedAt",
@@ -450,6 +458,7 @@ UPDATE "event" SET
   "scoringRulesMode" = COALESCE(sqlc.narg('mode'), "scoringRulesMode"),
   "customScoringTables" = CASE WHEN sqlc.arg('ct_clear')::boolean THEN NULL WHEN sqlc.arg('ct_set')::boolean THEN sqlc.arg('ct_val') ELSE "customScoringTables" END,
   "classRestriction" = CASE WHEN sqlc.arg('class_set')::boolean THEN sqlc.narg('class_val') ELSE "classRestriction" END,
+  "minRating" = CASE WHEN sqlc.arg('mr_clear')::boolean THEN NULL ELSE COALESCE(sqlc.narg('mr_val'), "minRating") END,
   "scheduledAt" = CASE WHEN sqlc.arg('sched_set')::boolean THEN sqlc.narg('sched_val') ELSE "scheduledAt" END,
   "participantLimit" = CASE WHEN sqlc.arg('pl_clear')::boolean THEN NULL ELSE COALESCE(sqlc.narg('pl_val'), "participantLimit") END,
   "maxConcurrentRaceParticipations" = CASE WHEN sqlc.arg('mc_clear')::boolean THEN NULL ELSE COALESCE(sqlc.narg('mc_val'), "maxConcurrentRaceParticipations") END,

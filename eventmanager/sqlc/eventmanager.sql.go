@@ -128,11 +128,11 @@ func (q *Queries) CreateDataset(ctx context.Context, arg CreateDatasetParams) (D
 
 const createEvent = `-- name: CreateEvent :exec
 INSERT INTO "event" (id, name, description, "bannerUrl", "ownerType", "organizationId", "ownerUserId",
-  status, tag, "scoringType", "scoringRulesMode", "customScoringTables", "classRestriction",
+  status, tag, "scoringType", "scoringRulesMode", "customScoringTables", "classRestriction", "minRating",
   "granularParticipation", "scheduledAt", "participantLimit", "maxConcurrentRaceParticipations",
   "isTeamEvent", "maxPrimaryRosterSize", "maxBackupRosterSize",
   "createdAt", "updatedAt")
-VALUES ($1,$2,$3,$4,$5,$6,$7,'DRAFT',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20)
+VALUES ($1,$2,$3,$4,$5,$6,$7,'DRAFT',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21)
 `
 
 type CreateEventParams struct {
@@ -148,6 +148,7 @@ type CreateEventParams struct {
 	ScoringRulesMode                sql.NullString
 	CustomScoringTables             pqtype.NullRawMessage
 	ClassRestriction                interface{}
+	MinRating                       sql.NullInt32
 	GranularParticipation           bool
 	ScheduledAt                     sql.NullTime
 	ParticipantLimit                sql.NullInt32
@@ -173,6 +174,7 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) error 
 		arg.ScoringRulesMode,
 		arg.CustomScoringTables,
 		arg.ClassRestriction,
+		arg.MinRating,
 		arg.GranularParticipation,
 		arg.ScheduledAt,
 		arg.ParticipantLimit,
@@ -460,7 +462,7 @@ func (q *Queries) GetEventMemberCount(ctx context.Context, eventid string) (int6
 }
 
 const getEventRow = `-- name: GetEventRow :one
-SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId", e.status, e.tag, e."deletedAt", e."scoringType", e."scoringRulesMode", e."customScoringTables", e."classRestriction", e."granularParticipation", e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations", e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize", e."createdAt", e."updatedAt",
+SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId", e.status, e.tag, e."deletedAt", e."scoringType", e."scoringRulesMode", e."customScoringTables", e."classRestriction", e."minRating", e."granularParticipation", e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations", e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize", e."createdAt", e."updatedAt",
 COALESCE(o.name, u."vrchatUsername", u.name) AS "ownerName",
 COALESCE(o.slug, u.slug) AS "ownerSlug",
 COALESCE(o.logo, u.image) AS "ownerLogo"
@@ -485,6 +487,7 @@ type GetEventRowRow struct {
 	ScoringRulesMode                sql.NullString
 	CustomScoringTables             pqtype.NullRawMessage
 	ClassRestriction                interface{}
+	MinRating                       sql.NullInt32
 	GranularParticipation           bool
 	SignupsLocked                   bool
 	ScheduledAt                     sql.NullTime
@@ -519,6 +522,7 @@ func (q *Queries) GetEventRow(ctx context.Context, id string) (GetEventRowRow, e
 		&i.ScoringRulesMode,
 		&i.CustomScoringTables,
 		&i.ClassRestriction,
+		&i.MinRating,
 		&i.GranularParticipation,
 		&i.SignupsLocked,
 		&i.ScheduledAt,
@@ -533,6 +537,27 @@ func (q *Queries) GetEventRow(ctx context.Context, id string) (GetEventRowRow, e
 		&i.OwnerSlug,
 		&i.OwnerLogo,
 	)
+	return i, err
+}
+
+const getUserLatestRatingSnapshot = `-- name: GetUserLatestRatingSnapshot :one
+SELECT "rating", "ratedRaces"
+FROM "user_rating_snapshot"
+WHERE "userId" = $1
+ORDER BY "year" DESC
+LIMIT 1
+`
+
+type GetUserLatestRatingSnapshotRow struct {
+	Rating     int32
+	RatedRaces int32
+}
+
+// User latest Glicko-2 rating snapshot (used for minRating eligibility and unrated masking).
+func (q *Queries) GetUserLatestRatingSnapshot(ctx context.Context, userId string) (GetUserLatestRatingSnapshotRow, error) {
+	row := q.db.QueryRowContext(ctx, getUserLatestRatingSnapshot, userId)
+	var i GetUserLatestRatingSnapshotRow
+	err := row.Scan(&i.Rating, &i.RatedRaces)
 	return i, err
 }
 
@@ -1469,7 +1494,7 @@ func (q *Queries) ListEventSchedules(ctx context.Context, eventid string) ([]Lis
 
 const listEvents = `-- name: ListEvents :many
 SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId",
-e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."granularParticipation",
+e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."minRating", e."granularParticipation",
 e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations",
 e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize",
 e."createdAt", e."updatedAt",
@@ -1514,6 +1539,7 @@ type ListEventsRow struct {
 	DeletedAt                       sql.NullTime
 	ScoringType                     int16
 	ClassRestriction                interface{}
+	MinRating                       sql.NullInt32
 	GranularParticipation           bool
 	SignupsLocked                   bool
 	ScheduledAt                     sql.NullTime
@@ -1563,6 +1589,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 			&i.DeletedAt,
 			&i.ScoringType,
 			&i.ClassRestriction,
+			&i.MinRating,
 			&i.GranularParticipation,
 			&i.SignupsLocked,
 			&i.ScheduledAt,
@@ -1694,7 +1721,7 @@ func (q *Queries) ListPointsOverview(ctx context.Context, eventid string) ([]Lis
 
 const listPublicEvents = `-- name: ListPublicEvents :many
 SELECT e.id, e.name, e.description, e."bannerUrl", e."ownerType", e."organizationId", e."ownerUserId",
-e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."granularParticipation",
+e.status, e.tag, e."deletedAt", e."scoringType", e."classRestriction", e."minRating", e."granularParticipation",
 e."signupsLocked", e."scheduledAt", e."participantLimit", e."maxConcurrentRaceParticipations",
 e."isTeamEvent", e."maxPrimaryRosterSize", e."maxBackupRosterSize",
 e."createdAt", e."updatedAt",
@@ -1729,6 +1756,7 @@ type ListPublicEventsRow struct {
 	DeletedAt                       sql.NullTime
 	ScoringType                     int16
 	ClassRestriction                interface{}
+	MinRating                       sql.NullInt32
 	GranularParticipation           bool
 	SignupsLocked                   bool
 	ScheduledAt                     sql.NullTime
@@ -1770,6 +1798,7 @@ func (q *Queries) ListPublicEvents(ctx context.Context, arg ListPublicEventsPara
 			&i.DeletedAt,
 			&i.ScoringType,
 			&i.ClassRestriction,
+			&i.MinRating,
 			&i.GranularParticipation,
 			&i.SignupsLocked,
 			&i.ScheduledAt,
@@ -2377,6 +2406,7 @@ UPDATE "event" SET
   "scoringRulesMode" = COALESCE($6, "scoringRulesMode"),
   "customScoringTables" = CASE WHEN $7::boolean THEN NULL WHEN $8::boolean THEN $9 ELSE "customScoringTables" END,
   "classRestriction" = CASE WHEN $10::boolean THEN $11 ELSE "classRestriction" END,
+  "minRating" = CASE WHEN $25::boolean THEN NULL ELSE COALESCE($26, "minRating") END,
   "scheduledAt" = CASE WHEN $12::boolean THEN $13 ELSE "scheduledAt" END,
   "participantLimit" = CASE WHEN $14::boolean THEN NULL ELSE COALESCE($15, "participantLimit") END,
   "maxConcurrentRaceParticipations" = CASE WHEN $16::boolean THEN NULL ELSE COALESCE($17, "maxConcurrentRaceParticipations") END,
@@ -2399,6 +2429,8 @@ type UpdateEventParams struct {
 	CtVal     pqtype.NullRawMessage
 	ClassSet  bool
 	ClassVal  interface{}
+	MrClear   bool
+	MrVal     sql.NullInt32
 	SchedSet  bool
 	SchedVal  sql.NullTime
 	PlClear   bool
@@ -2440,6 +2472,8 @@ func (q *Queries) UpdateEvent(ctx context.Context, arg UpdateEventParams) error 
 		arg.MprVal,
 		arg.MbrClear,
 		arg.MbrVal,
+		arg.MrClear,
+		arg.MrVal,
 	)
 	return err
 }

@@ -16,6 +16,8 @@ const (
 	CodeGranularUserRaceLimitReached       = "GRANULAR_USER_RACE_LIMIT_REACHED"
 	CodeParticipantLimitBelowEnrollment    = "PARTICIPANT_LIMIT_BELOW_CURRENT_ENROLLMENT"
 	CodeInvalidParticipantLimit            = "INVALID_PARTICIPANT_LIMIT"
+	CodeMinRatingNotMet                    = "MIN_RATING_NOT_MET"
+	CodeUnratedNotEligible                 = "UNRATED_NOT_ELIGIBLE"
 )
 
 // detailsMap is a JSON-serializable error details payload. It implements

@@ -141,6 +141,7 @@ function AdminEventDetailPage() {
   const [editName, setEditName] = useState('')
   const [editDescription, setEditDescription] = useState('')
   const [editClassRestriction, setEditClassRestriction] = useState<ClassTier | null>(null)
+  const [editMinRating, setEditMinRating] = useState<string>('')
   const [editGranularParticipation, setEditGranularParticipation] = useState(false)
   const [editSignupsLocked, setEditSignupsLocked] = useState(false)
   const [editScheduledAt, setEditScheduledAt] = useState<string>('')
@@ -171,6 +172,7 @@ function AdminEventDetailPage() {
       setEditName(selectedEvent.name)
       setEditDescription(selectedEvent.description ?? '')
       setEditClassRestriction(selectedEvent.classRestriction as ClassTier | null)
+      setEditMinRating(selectedEvent.minRating != null ? String(selectedEvent.minRating) : '')
       setEditGranularParticipation(selectedEvent.granularParticipation)
       setEditSignupsLocked(selectedEvent.signupsLocked)
       setEditScheduledAt(selectedEvent.scheduledAt ? toLocalISOString(selectedEvent.scheduledAt) : '')
@@ -195,11 +197,16 @@ function AdminEventDetailPage() {
 
   const performSaveEventDetails = async () => {
     setEventEditError(null)
+    const minRatingNum = editMinRating.trim() ? Number(editMinRating) : null
     const limitNum = editParticipantLimit.trim() ? Number(editParticipantLimit) : null
     const maxConcurrentNum = editMaxConcurrentRaceParticipations.trim() ? Number(editMaxConcurrentRaceParticipations) : null
     const maxPrimaryNum = editMaxPrimaryRosterSize.trim() ? Number(editMaxPrimaryRosterSize) : null
     const maxBackupNum = editMaxBackupRosterSize.trim() ? Number(editMaxBackupRosterSize) : null
 
+    if (minRatingNum !== null && (isNaN(minRatingNum) || !Number.isSafeInteger(minRatingNum) || minRatingNum <= 0)) {
+      setEventEditError('Minimum rating must be a positive whole number.')
+      return
+    }
     if ((!editGranularParticipation || selectedEvent?.isTeamEvent) && limitNum !== null && (isNaN(limitNum) || !Number.isSafeInteger(limitNum) || limitNum <= 0)) {
       setEventEditError(selectedEvent?.isTeamEvent ? 'Team limit must be a positive whole number.' : 'Participant limit must be a positive whole number.')
       return
@@ -223,6 +230,7 @@ function AdminEventDetailPage() {
         name: editName,
         description: editDescription || null,
         classRestriction: editClassRestriction || null,
+        minRating: minRatingNum,
         scheduledAt: editScheduledAt ? new Date(editScheduledAt).toISOString() : null,
         participantLimit: !editGranularParticipation || selectedEvent?.isTeamEvent ? limitNum : null,
         maxConcurrentRaceParticipations: editGranularParticipation ? maxConcurrentNum : null,
@@ -916,6 +924,22 @@ function AdminEventDetailPage() {
                 <FormControl.Label>Lock Event Signups</FormControl.Label>
               </FormControl>
             </div>
+
+            <FormControl>
+              <FormControl.Label>Minimum Rating (Elo)</FormControl.Label>
+              <TextInput
+                block
+                type="number"
+                min={1}
+                placeholder="e.g. 1600 (leave blank for no minimum)"
+                value={editMinRating}
+                onChange={(e) => setEditMinRating(e.target.value)}
+                disabled={savingEvent}
+              />
+              <FormControl.Caption>
+                Requires calibrated competitors (5+ rated races) at or above this rating for self-service signup. Event/Org Admins can still add participants manually.
+              </FormControl.Caption>
+            </FormControl>
 
             {(!editGranularParticipation || selectedEvent?.isTeamEvent) && (
               <FormControl>

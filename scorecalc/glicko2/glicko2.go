@@ -22,10 +22,19 @@ const (
 	RatingPeriodDays = 14.0
 	MaxIdlePeriods   = 26.0
 
+	// Calibration threshold: competitors are "Unrated" until they complete 5 rated races.
+	CalibrationMinRaces = 5
+
 	// Provisional thresholds: fewer than 5 rated races OR RD > 110.
-	ProvisionalMinRaces    = 5
+	ProvisionalMinRaces    = CalibrationMinRaces
 	ProvisionalRDThreshold = 110
 )
+
+// IsUnrated reports whether a competitor is still in the calibration period
+// (fewer than CalibrationMinRaces rated races completed).
+func IsUnrated(ratedRaces int) bool {
+	return ratedRaces < CalibrationMinRaces
+}
 
 // ChronologicalRaceResult is a single race result input fed into the Glicko-2 replay.
 type ChronologicalRaceResult struct {

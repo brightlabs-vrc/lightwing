@@ -83,6 +83,19 @@ export function EventSummaryTab({ selectedEvent }: EventSummaryTabProps) {
 
         <div className="primer-box" style={{ padding: '12px 14px' }}>
           <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--fgColor-muted, #636c76)', marginBottom: '4px' }}>
+            Minimum Rating (Elo)
+          </div>
+          <div style={{ fontSize: '13px', color: 'var(--fgColor-default, #1f2328)' }}>
+            <strong>
+              {selectedEvent.minRating != null
+                ? `${selectedEvent.minRating}+ (Rated competitors only)`
+                : 'No minimum rating'}
+            </strong>
+          </div>
+        </div>
+
+        <div className="primer-box" style={{ padding: '12px 14px' }}>
+          <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--fgColor-muted, #636c76)', marginBottom: '4px' }}>
             Participation Model
           </div>
           <div style={{ fontSize: '13px', color: 'var(--fgColor-default, #1f2328)' }}>

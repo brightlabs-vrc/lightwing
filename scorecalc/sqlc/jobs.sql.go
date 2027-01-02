@@ -82,6 +82,7 @@ SELECT
   COALESCE(urs."ratingVolatility", 0.06)::float8 AS rating_volatility,
   COALESCE(urs."peakRating", 1500)::int AS peak_rating,
   COALESCE(urs."seasonRatingDelta", 0)::int AS season_rating_delta,
+  COALESCE(urs."ratedRaces", 0)::int AS rated_races,
   COALESCE(urs."isProvisional", TRUE)::boolean AS is_provisional
 FROM "user" u
 LEFT JOIN (
@@ -149,7 +150,7 @@ LEFT JOIN (
 ) ct ON ct."userId" = u.id
 LEFT JOIN (
   SELECT DISTINCT ON ("userId")
-    "userId", "rating", "ratingDeviation", "ratingVolatility", "peakRating", "seasonRatingDelta", "isProvisional"
+    "userId", "rating", "ratingDeviation", "ratingVolatility", "peakRating", "seasonRatingDelta", "ratedRaces", "isProvisional"
   FROM "user_rating_snapshot"
   WHERE ($1::int = 0 OR "year" = $1::int)
   ORDER BY "userId", "year" DESC
@@ -177,6 +178,7 @@ type CalculateLeaderboardStatsRow struct {
 	RatingVolatility   float64
 	PeakRating         int32
 	SeasonRatingDelta  int32
+	RatedRaces         int32
 	IsProvisional      bool
 }
 
@@ -209,6 +211,7 @@ func (q *Queries) CalculateLeaderboardStats(ctx context.Context, year int32) ([]
 			&i.RatingVolatility,
 			&i.PeakRating,
 			&i.SeasonRatingDelta,
+			&i.RatedRaces,
 			&i.IsProvisional,
 		); err != nil {
 			return nil, err

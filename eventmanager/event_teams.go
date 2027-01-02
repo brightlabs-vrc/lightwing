@@ -190,7 +190,9 @@ func UpsertEventTeamRosterCore(ctx context.Context, actor *auth.Actor, p *Upsert
 		}
 	}
 
-	// Validate each roster member: belongs to team, eligible class tier, not registered under another team.
+	// Validate each roster member: belongs to team, eligible class tier, minRating (unless event admin override), not registered under another team.
+	_, eventPermErr := auth.RequireEventPermission(ctx, actor, event.ID, auth.ActionUpdate)
+	isEventAdminOverride := eventPermErr == nil
 	allUsers := make([]string, 0, len(primaryIDs)+len(backupIDs))
 	allUsers = append(allUsers, primaryIDs...)
 	allUsers = append(allUsers, backupIDs...)
@@ -208,6 +210,11 @@ func UpsertEventTeamRosterCore(ctx context.Context, actor *auth.Actor, p *Upsert
 		}
 		if !IsEligible(toClassTier(classTierPtr(userTier)), toClassTier(classTierPtr(event.ClassRestriction))) {
 			return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "one or more roster members do not satisfy the event class restriction"}
+		}
+		if !isEventAdminOverride {
+			if err := checkMinRatingEligibility(ctx, q(), event.MinRating, uid); err != nil {
+				return nil, err
+			}
 		}
 		existingRow, err := q().GetEventMemberTeamRole(ctx, sqlc.GetEventMemberTeamRoleParams{
 			EventId: p.EventID,

@@ -206,6 +206,9 @@ func JoinEventCore(ctx context.Context, actor *auth.Actor, p *JoinEventRequest) 
 	if !IsEligible(toClassTier(classTierPtr(userTier)), toClassTier(classTierPtr(event.ClassRestriction))) {
 		return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "participant class tier does not satisfy the event class restriction"}
 	}
+	if err := checkMinRatingEligibility(ctx, q(), event.MinRating, userID); err != nil {
+		return nil, err
+	}
 
 	memberExists, err := q().EventMemberExists(ctx, sqlc.EventMemberExistsParams{
 		EventId: p.EventID,

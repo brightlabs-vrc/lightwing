@@ -207,12 +207,12 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ user }) => {
             <span
               className="relative group inline-flex items-center justify-center w-4 h-4 rounded-full border border-retro-border text-[10px] text-retro-muted hover:text-retro-primary hover:border-retro-primary cursor-help"
               tabIndex={0}
-              aria-label="We use Glicko-2 to calculate your rankings"
-              title="We use Glicko-2 to calculate your rankings"
+              aria-label="We use Glicko-2 to calculate your rankings. Complete 5 rated races to calibrate your rating."
+              title="We use Glicko-2 to calculate your rankings. Complete 5 rated races to calibrate your rating."
             >
               ?
-              <span className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 z-20 w-52 p-2 rounded border-2 border-retro-border-strong bg-retro-bg text-retro-text font-sans text-xs font-normal text-left shadow-lg">
-                We use Glicko-2 to calculate your rankings.
+              <span className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 z-20 w-56 p-2 rounded border-2 border-retro-border-strong bg-retro-bg text-retro-text font-sans text-xs font-normal text-left shadow-lg">
+                We use Glicko-2 to calculate your rankings. Complete 5 rated races to calibrate and reveal your rating.
               </span>
             </span>
           </div>
@@ -221,14 +221,23 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ user }) => {
               <div className="h-7 bg-retro-bg rounded w-16 mx-auto" />
               <div className="h-3 bg-retro-bg rounded w-20 mx-auto" />
             </div>
+          ) : !stats || stats.isUnrated || (stats.ratedRaces ?? 0) < 5 ? (
+            <>
+              <div className="font-pixel text-xl sm:text-2xl text-retro-muted font-bold tracking-wide">
+                UNRATED
+              </div>
+              <div className="font-mono text-[11px] sm:text-xs text-retro-muted mt-1">
+                {stats?.ratedRaces ?? 0}/5 RACES TO CALIBRATE
+              </div>
+            </>
           ) : (
             <>
               <div className="font-pixel text-2xl sm:text-3xl text-retro-primary font-bold">
-                {stats ? stats.rating : 1500}
+                {stats.rating}
               </div>
               <div className="font-mono text-[11px] sm:text-xs text-retro-muted mt-1">
-                ±{stats ? stats.ratingDeviation : 350} RD
-                {stats && stats.peakRating > 0 && (
+                ±{stats.ratingDeviation} RD
+                {stats.peakRating > 0 && (
                   <span className="ml-2 text-retro-gold">PEAK {stats.peakRating}</span>
                 )}
               </div>
@@ -388,6 +397,13 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ user }) => {
                                     ({r.ratingDelta > 0 ? `+${r.ratingDelta}` : r.ratingDelta})
                                   </span>
                                 )}
+                              </span>
+                            ) : !stats || stats.isUnrated || (stats.ratedRaces ?? 0) < 5 ? (
+                              <span
+                                className="text-retro-muted text-[11px]"
+                                title="Complete 5 rated races to reveal rating deltas"
+                              >
+                                Calibrating
                               </span>
                             ) : (
                               <span className="text-retro-muted">—</span>

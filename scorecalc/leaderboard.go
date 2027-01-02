@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"encore.app/scorecalc/glicko2"
 	"encore.app/shared"
 	"encore.dev/beta/errs"
 	"encore.dev/rlog"
@@ -34,6 +35,8 @@ type LeaderboardEntry struct {
 	RatingVolatility       float64 `json:"ratingVolatility"`
 	PeakRating             int     `json:"peakRating"`
 	SeasonRatingDelta      int     `json:"seasonRatingDelta"`
+	RatedRaces             int     `json:"ratedRaces"`
+	IsUnrated              bool    `json:"isUnrated"`
 	IsProvisional          bool    `json:"isProvisional"`
 }
 
@@ -156,6 +159,19 @@ func CalculateAndCacheLeaderboardForYear(ctx context.Context, year int) ([]Leade
 			}
 		}
 
+		ratedRaces := int(r.RatedRaces)
+		isUnrated := glicko2.IsUnrated(ratedRaces)
+		rating := int(r.Rating)
+		ratingDeviation := int(r.RatingDeviation)
+		peakRating := int(r.PeakRating)
+		seasonRatingDelta := int(r.SeasonRatingDelta)
+		if isUnrated {
+			rating = 0
+			ratingDeviation = 0
+			peakRating = 0
+			seasonRatingDelta = 0
+		}
+
 		entries = append(entries, LeaderboardEntry{
 			UserID:                 r.UserID,
 			Name:                   name,
@@ -168,11 +184,13 @@ func CalculateAndCacheLeaderboardForYear(ctx context.Context, year int) ([]Leade
 			EventsParticipated:     int(r.EventsParticipated),
 			RacesParticipated:      int(r.RacesParticipated),
 			Wins:                   int(r.Wins),
-			Rating:                 int(r.Rating),
-			RatingDeviation:        int(r.RatingDeviation),
+			Rating:                 rating,
+			RatingDeviation:        ratingDeviation,
 			RatingVolatility:       r.RatingVolatility,
-			PeakRating:             int(r.PeakRating),
-			SeasonRatingDelta:      int(r.SeasonRatingDelta),
+			PeakRating:             peakRating,
+			SeasonRatingDelta:      seasonRatingDelta,
+			RatedRaces:             ratedRaces,
+			IsUnrated:              isUnrated,
 			IsProvisional:          r.IsProvisional,
 		})
 	}
@@ -314,6 +332,15 @@ func GetLeaderboard(ctx context.Context, p *GetLeaderboardParams) (*LeaderboardR
 	switch sortBy {
 	case "rating":
 		sort.SliceStable(allEntries, func(i, j int) bool {
+			if allEntries[i].IsUnrated != allEntries[j].IsUnrated {
+				return !allEntries[i].IsUnrated
+			}
+			if allEntries[i].IsUnrated {
+				if allEntries[i].RatedRaces != allEntries[j].RatedRaces {
+					return allEntries[i].RatedRaces > allEntries[j].RatedRaces
+				}
+				return allEntries[i].TotalPoints > allEntries[j].TotalPoints
+			}
 			if allEntries[i].Rating != allEntries[j].Rating {
 				return allEntries[i].Rating > allEntries[j].Rating
 			}

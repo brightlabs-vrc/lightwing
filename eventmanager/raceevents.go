@@ -1049,6 +1049,9 @@ func JoinRaceEventCore(ctx context.Context, actor *auth.Actor, p *RaceJoinReques
 	if !isEligibleTier(userTier, raceRestriction(r, e)) {
 		return nil, &errs.Error{Code: errs.FailedPrecondition, Message: "participant class tier does not satisfy the race class restriction"}
 	}
+	if err := checkMinRatingEligibility(ctx, qq, e.MinRating, userID); err != nil {
+		return nil, err
+	}
 	raceMemberExists, err := qq.RaceMemberExists(ctx, sqlc.RaceMemberExistsParams{
 		RaceEventId: p.RaceID, UserId: userID,
 	})

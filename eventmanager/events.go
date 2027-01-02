@@ -74,6 +74,7 @@ type EventListItem struct {
 	ScoringType                     int     `json:"scoringType"`
 	ScoringTypeLabel                string  `json:"scoringTypeLabel"`
 	ClassRestriction                *string `json:"classRestriction"`
+	MinRating                       *int    `json:"minRating"`
 	GranularParticipation           bool    `json:"granularParticipation"`
 	SignupsLocked                   bool    `json:"signupsLocked"`
 	ScheduledAt                     *string `json:"scheduledAt"`
@@ -195,6 +196,7 @@ type EventDetail struct {
 	ScoringRulesMode                *string               `json:"scoringRulesMode"`
 	CustomScoringTables             json.RawMessage       `json:"customScoringTables"`
 	ClassRestriction                *string               `json:"classRestriction"`
+	MinRating                       *int                  `json:"minRating"`
 	GranularParticipation           bool                  `json:"granularParticipation"`
 	SignupsLocked                   bool                  `json:"signupsLocked"`
 	ScheduledAt                     *string               `json:"scheduledAt"`
@@ -279,6 +281,7 @@ type eventRow struct {
 	ScoringRulesMode                sql.NullString
 	CustomScoringTables             []byte
 	ClassRestriction                sql.NullString
+	MinRating                       sql.NullInt32
 	GranularParticipation           bool
 	SignupsLocked                   bool
 	ScheduledAt                     *time.Time
@@ -308,6 +311,7 @@ func toEventRow(r sqlc.GetEventRowRow) *eventRow {
 		ScoringType: int(r.ScoringType), ScoringRulesMode: r.ScoringRulesMode,
 		CustomScoringTables:   customTables,
 		ClassRestriction:      nullStringFromAny(r.ClassRestriction),
+		MinRating:             r.MinRating,
 		GranularParticipation: r.GranularParticipation, SignupsLocked: r.SignupsLocked,
 		ScheduledAt:                     timePtrFromNull(r.ScheduledAt),
 		ParticipantLimit:                sql.NullInt64{Int64: int64(r.ParticipantLimit.Int32), Valid: r.ParticipantLimit.Valid},
@@ -626,6 +630,7 @@ func LoadEvent(ctx context.Context, id string) (*EventDetail, error) {
 		ScoringType: e.ScoringType, ScoringTypeLabel: scoringLabel(e.ScoringType),
 		ScoringRulesMode: nullString(e.ScoringRulesMode), CustomScoringTables: customTables,
 		ClassRestriction:      classTierPtr(e.ClassRestriction),
+		MinRating:             nullInt(sql.NullInt64{Int64: int64(e.MinRating.Int32), Valid: e.MinRating.Valid}),
 		GranularParticipation: e.GranularParticipation, SignupsLocked: e.SignupsLocked,
 		ScheduledAt:                     nullTime(e.ScheduledAt),
 		ParticipantLimit:                nullInt(e.ParticipantLimit),
@@ -671,6 +676,7 @@ type CreateEventRequest struct {
 	ScoringRulesMode                *string         `json:"scoringRulesMode,omitempty"`
 	CustomScoringTables             json.RawMessage `json:"customScoringTables,omitempty"`
 	ClassRestriction                *string         `json:"classRestriction,omitempty"`
+	MinRating                       OptInt          `json:"minRating,omitempty"`
 	GranularParticipation           bool            `json:"granularParticipation,omitempty"`
 	ScheduledAt                     *string         `json:"scheduledAt,omitempty"`
 	ParticipantLimit                OptInt          `json:"participantLimit,omitempty"`
@@ -858,7 +864,7 @@ func CreateEventCore(ctx context.Context, actor *auth.Actor, p *CreateEventReque
 	if classRestriction != nil {
 		classRestr = *classRestriction
 	}
-	var participantLimitNull, maxConcurrentNull, maxPrimaryNull, maxBackupNull sql.NullInt32
+	var participantLimitNull, maxConcurrentNull, maxPrimaryNull, maxBackupNull, minRatingNull sql.NullInt32
 	if participantLimit != nil {
 		participantLimitNull = sql.NullInt32{Int32: int32(*participantLimit), Valid: true}
 	}
@@ -871,6 +877,9 @@ func CreateEventCore(ctx context.Context, actor *auth.Actor, p *CreateEventReque
 	if maxBackupRoster != nil {
 		maxBackupNull = sql.NullInt32{Int32: int32(*maxBackupRoster), Valid: true}
 	}
+	if p.MinRating.Set && p.MinRating.Value != nil {
+		minRatingNull = sql.NullInt32{Int32: int32(*p.MinRating.Value), Valid: true}
+	}
 	if err := q().CreateEvent(ctx, sqlc.CreateEventParams{
 		ID: id, Name: truncate(p.Name, 255), Description: nullStringFromPtr(description),
 		BannerUrl: nullStringFromPtr(p.BannerURL),
@@ -878,6 +887,7 @@ func CreateEventCore(ctx context.Context, actor *auth.Actor, p *CreateEventReque
 		OwnerUserId: nullStringFromPtr(ownerUserID), Tag: tag,
 		ScoringType: int16(p.ScoringType), ScoringRulesMode: nullStringFromPtr(scoringRulesMode),
 		CustomScoringTables: customTablesParam, ClassRestriction: classRestr,
+		MinRating: minRatingNull,
 		GranularParticipation: isGranular, ScheduledAt: nullTimeFromPtr(scheduledAt),
 		ParticipantLimit: participantLimitNull, MaxConcurrentRaceParticipations: maxConcurrentNull,
 		IsTeamEvent: p.IsTeamEvent, MaxPrimaryRosterSize: maxPrimaryNull, MaxBackupRosterSize: maxBackupNull,
@@ -943,6 +953,7 @@ func toListItem(r sqlc.ListEventsRow) EventListItem {
 		Status:         r.Status, Tag: r.Tag, DeletedAt: nullTime(timePtrFromNull(r.DeletedAt)),
 		ScoringType: int(r.ScoringType), ScoringTypeLabel: scoringLabel(int(r.ScoringType)),
 		ClassRestriction:      classTierPtr(nullStringFromAny(r.ClassRestriction)),
+		MinRating:             nullInt(sql.NullInt64{Int64: int64(r.MinRating.Int32), Valid: r.MinRating.Valid}),
 		GranularParticipation: r.GranularParticipation, SignupsLocked: r.SignupsLocked,
 		ScheduledAt:                     nullTime(timePtrFromNull(r.ScheduledAt)),
 		ParticipantLimit:                nullInt(sql.NullInt64{Int64: int64(r.ParticipantLimit.Int32), Valid: r.ParticipantLimit.Valid}),
@@ -962,7 +973,7 @@ func toPublicListItem(r sqlc.ListPublicEventsRow) sqlc.ListEventsRow {
 		ID: r.ID, Name: r.Name, Description: r.Description, BannerUrl: r.BannerUrl, OwnerType: r.OwnerType,
 		OrganizationId: r.OrganizationId, OwnerUserId: r.OwnerUserId,
 		Status: r.Status, Tag: r.Tag, DeletedAt: r.DeletedAt,
-		ScoringType: r.ScoringType, ClassRestriction: r.ClassRestriction,
+		ScoringType: r.ScoringType, ClassRestriction: r.ClassRestriction, MinRating: r.MinRating,
 		GranularParticipation: r.GranularParticipation, SignupsLocked: r.SignupsLocked,
 		ScheduledAt: r.ScheduledAt, ParticipantLimit: r.ParticipantLimit,
 		MaxConcurrentRaceParticipations: r.MaxConcurrentRaceParticipations,

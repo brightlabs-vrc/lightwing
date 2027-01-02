@@ -31,6 +31,7 @@ type UpdateEventRequest struct {
 	ScoringRulesMode                *string         `json:"scoringRulesMode,omitempty"`
 	CustomScoringTables             json.RawMessage `json:"customScoringTables,omitempty"`
 	ClassRestriction                OptString       `json:"classRestriction,omitempty"`
+	MinRating                       OptInt          `json:"minRating,omitempty"`
 	ScheduledAt                     OptString       `json:"scheduledAt,omitempty"`
 	ParticipantLimit                OptInt          `json:"participantLimit,omitempty"`
 	MaxConcurrentRaceParticipations OptInt          `json:"maxConcurrentRaceParticipations,omitempty"`
@@ -318,6 +319,14 @@ func UpdateEventCore(ctx context.Context, actor *auth.Actor, p *UpdateEventReque
 		params.ClassSet = true
 		if p.ClassRestriction.Value != nil && *p.ClassRestriction.Value != "" {
 			params.ClassVal = *p.ClassRestriction.Value
+		}
+		hasUpdate = true
+	}
+	if p.MinRating.Set {
+		if p.MinRating.Value == nil {
+			params.MrClear = true
+		} else {
+			params.MrVal = sql.NullInt32{Int32: int32(*p.MinRating.Value), Valid: true}
 		}
 		hasUpdate = true
 	}

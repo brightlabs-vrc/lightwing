@@ -78,6 +78,7 @@ function AdminEventsListPage() {
   const [formOrganizationId, setFormOrganizationId] = useState('')
   const [formScoringType, setFormScoringType] = useState<number>(1)
   const [formClassRestriction, setFormClassRestriction] = useState<string>('')
+  const [formMinRating, setFormMinRating] = useState<string>('')
   const [formGranularParticipation, setFormGranularParticipation] = useState(false)
   const [formScheduledAt, setFormScheduledAt] = useState<string>('')
   const [formParticipantLimit, setFormParticipantLimit] = useState<string>('')
@@ -190,10 +191,16 @@ function AdminEventsListPage() {
       return
     }
 
+    const minRatingNum = formMinRating.trim() ? Number(formMinRating) : null
     const limitNum = formParticipantLimit.trim() ? Number(formParticipantLimit) : null
     const maxConcurrentNum = formMaxConcurrentRaceParticipations.trim() ? Number(formMaxConcurrentRaceParticipations) : null
     const maxPrimaryNum = formMaxPrimaryRosterSize.trim() ? Number(formMaxPrimaryRosterSize) : null
     const maxBackupNum = formMaxBackupRosterSize.trim() ? Number(formMaxBackupRosterSize) : null
+
+    if (minRatingNum !== null && (isNaN(minRatingNum) || !Number.isSafeInteger(minRatingNum) || minRatingNum <= 0)) {
+      setFormError('Minimum rating must be a positive whole number.')
+      return
+    }
 
     if (limitNum !== null && (isNaN(limitNum) || !Number.isSafeInteger(limitNum) || limitNum <= 0)) {
       setFormError(formIsTeamEvent ? 'Team limit must be a positive whole number.' : 'Participant limit must be a positive whole number.')
@@ -228,6 +235,7 @@ function AdminEventsListPage() {
           tag: formTag,
           scoringType: Number(formScoringType),
           classRestriction: formClassRestriction ? (formClassRestriction as ClassTier) : null,
+          minRating: minRatingNum,
           granularParticipation: formGranularParticipation,
           scoringRulesMode: formScoringType === 1 ? formScoringRulesMode : null,
           customScoringTables:
@@ -426,9 +434,18 @@ function AdminEventsListPage() {
                       </td>
                       <td style={{ color: 'var(--fgColor-muted, #636c76)' }}>{evt.scoringTypeLabel}</td>
                       <td>
-                        {evt.classRestriction && evt.classRestriction !== 'PRE_OP' && evt.classRestriction !== 'OP'
-                          ? evt.classRestriction
-                          : 'Any'}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span>
+                            {evt.classRestriction && evt.classRestriction !== 'PRE_OP' && evt.classRestriction !== 'OP'
+                              ? evt.classRestriction
+                              : 'Any'}
+                          </span>
+                          {evt.minRating != null && (
+                            <Label variant="attention" size="small">
+                              {evt.minRating}+ Rtg
+                            </Label>
+                          )}
+                        </div>
                       </td>
                       <td style={{ color: 'var(--fgColor-muted, #636c76)' }}>
                         {evt.raceCount} / {evt.memberCount}
@@ -535,6 +552,21 @@ function AdminEventsListPage() {
                 />
               </div>
             )}
+
+            <FormControl>
+              <FormControl.Label>Minimum Rating (Elo)</FormControl.Label>
+              <TextInput
+                block
+                type="number"
+                min={1}
+                placeholder="e.g. 1600 (leave blank for no minimum)"
+                value={formMinRating}
+                onChange={(e) => setFormMinRating(e.target.value)}
+              />
+              <FormControl.Caption>
+                Requires calibrated competitors (5+ rated races) at or above this rating for self-service signup. Event/Org Admins can still add participants manually.
+              </FormControl.Caption>
+            </FormControl>
 
             <FormControl>
               <FormControl.Label>

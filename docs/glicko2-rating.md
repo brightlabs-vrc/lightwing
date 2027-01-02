@@ -6,13 +6,14 @@ Your rating is designed to measure **skill and consistency over time**, taking i
 
 ---
 
-## Starting Out
+## Starting Out & Calibration
 
-Every new competitor begins with:
+Every new competitor begins with an internal starting rating of **`1500`** (`±350` confidence range) so the Glicko-2 engine can calibrate your skill accurately during your first races:
 
-- **Rating (`1500`)**: Your current skill estimate. Higher ratings reflect stronger performance against competitive fields.
-- **Confidence Range (`±350`)**: Shown underneath your rating (for example, `1648 ±142`). A smaller `±` number means the system is more confident in your rating. As you complete more races, this range narrows.
-- **Provisional Status (`?`)**: New competitors (fewer than 5 rated races or a wide confidence range) show a `?` indicator until they have enough race history for an established rating.
+- **Unrated Calibration (`< 5` rated races)**: Until you complete **5 rated races**, your rating displays as **`Unrated (X/5 races)`** across the Global Leaderboard, User Profile, and Career Overview. On the Rating leaderboard, Unrated competitors are listed below calibrated competitors.
+- **Calibrated Rating (`5+` rated races)**: Once you complete 5 rated races, your numeric Glicko-2 rating and confidence range (`±RD`) are revealed (for example, `1648 ±142`). A smaller `±` number means the system is more confident in your rating.
+- **Provisional Indicator (`?`)**: Even after calibration, competitors with a wide confidence range (`RD > 110`) show a `?` indicator until their rating stabilizes further.
+- **Event Minimum Rating Requirements**: Event and Organization Admins may set a **Minimum Rating (Elo)** on competitive events. Self-service signup and team roster registration require a calibrated rating (`5+` rated races) at or above the event's minimum; Unrated competitors cannot self-register for rating-gated events.
 
 ---
 

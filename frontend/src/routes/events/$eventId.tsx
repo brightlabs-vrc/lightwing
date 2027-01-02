@@ -587,12 +587,23 @@ function EventDetailPage() {
               CLASS RESTRICTION:{' '}
               {event.classRestriction && event.classRestriction !== 'PRE_OP' && event.classRestriction !== 'OP' ? CLASS_TIER_LABELS[event.classRestriction as any] : 'OPEN TO ALL'}
             </PixelBadge>
+            {event.minRating != null && (
+              <PixelBadge tone="gold">
+                MIN RATING: {event.minRating}+
+              </PixelBadge>
+            )}
             {event.isTeamEvent && (
               <PixelBadge tone="cyan">
                 ROSTER LIMITS: PRIMARY {event.maxPrimaryRosterSize ?? '∞'} · BACKUP {event.maxBackupRosterSize ?? '∞'}
               </PixelBadge>
             )}
           </PixelStack>
+
+          {event.minRating != null && (
+            <div className="text-xs font-sans text-retro-gold/90">
+              Minimum Glicko-2 Rating required: <strong>{event.minRating}+</strong> (calibrated rating with at least 5 rated races required for self-service registration).
+            </div>
+          )}
 
           {event.isTeamEvent ? (
             <div className="pt-4 border-t-2 border-retro-border">

@@ -367,6 +367,7 @@ export async function listAdminEvents(
     scoringType: e.scoringType,
     scoringTypeLabel: e.scoringTypeLabel,
     classRestriction: e.classRestriction ?? '',
+    minRating: (e as any).minRating ?? 0,
     granularParticipation: e.granularParticipation,
     signupsLocked: e.signupsLocked,
     scheduledAt: e.scheduledAt ?? '',
@@ -590,6 +591,7 @@ export async function updateAdminEvent(
     description?: string | null
     bannerUrl?: string | null
     classRestriction?: ClassTier | null
+    minRating?: number | null
     scoringRulesMode?: string | null
     customScoringTables?: any | null
     scheduledAt?: string | null
@@ -607,6 +609,7 @@ export async function updateAdminEvent(
       description: params.description,
       bannerUrl: params.bannerUrl,
       classRestriction: params.classRestriction,
+      minRating: params.minRating,
       scoringRulesMode: params.scoringRulesMode,
       customScoringTables: params.customScoringTables,
       scheduledAt: params.scheduledAt,
@@ -625,6 +628,7 @@ export async function updateAdminEvent(
         description: params.description !== undefined ? params.description : evt.description,
         bannerUrl: params.bannerUrl !== undefined ? params.bannerUrl : evt.bannerUrl,
         classRestriction: params.classRestriction !== undefined ? params.classRestriction : evt.classRestriction,
+        minRating: params.minRating !== undefined ? params.minRating : (evt as any).minRating ?? null,
         scoringRulesMode: params.scoringRulesMode !== undefined ? params.scoringRulesMode : evt.scoringRulesMode,
         customScoringTables: params.customScoringTables !== undefined ? params.customScoringTables : evt.customScoringTables,
         scheduledAt: params.scheduledAt !== undefined ? params.scheduledAt : evt.scheduledAt,
@@ -657,6 +661,7 @@ export async function updateAdminEvent(
       name: params.name ?? publicEvents[pubEvtIndex].name,
       description: params.description !== undefined ? params.description : publicEvents[pubEvtIndex].description,
       classRestriction: params.classRestriction !== undefined ? params.classRestriction : publicEvents[pubEvtIndex].classRestriction,
+      minRating: params.minRating !== undefined ? params.minRating : publicEvents[pubEvtIndex].minRating ?? null,
       scoringRulesMode: params.scoringRulesMode !== undefined ? params.scoringRulesMode : publicEvents[pubEvtIndex].scoringRulesMode,
       customScoringTables: params.customScoringTables !== undefined ? params.customScoringTables : publicEvents[pubEvtIndex].customScoringTables,
       updatedAt: new Date().toISOString()
@@ -678,6 +683,7 @@ export async function createAdminEvent(
     tag?: EventTag | null
     scoringType: number
     classRestriction?: ClassTier | null
+    minRating?: number | null
     granularParticipation?: boolean
     scoringRulesMode?: string | null
     customScoringTables?: any | null
@@ -700,6 +706,7 @@ export async function createAdminEvent(
       ownerUserId: params.ownerUserId ?? null,
       scoringType: params.scoringType as number,
       classRestriction: params.classRestriction ?? null,
+      minRating: params.minRating ?? null,
       granularParticipation: params.granularParticipation ?? false,
       scoringRulesMode: params.scoringRulesMode ?? null,
       customScoringTables: params.customScoringTables ?? null,
@@ -726,6 +733,7 @@ export async function createAdminEvent(
     scoringRulesMode: params.scoringType === 1 ? (params.scoringRulesMode ?? 'STANDARD') : null,
     customScoringTables: params.scoringType === 1 ? (params.customScoringTables ?? null) : null,
     classRestriction: params.classRestriction ?? null,
+    minRating: params.minRating ?? null,
     granularParticipation: params.granularParticipation ?? false,
     signupsLocked: false,
     scheduledAt: params.scheduledAt ?? null,

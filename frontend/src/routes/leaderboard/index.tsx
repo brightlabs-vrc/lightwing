@@ -265,7 +265,7 @@ function LeaderboardHubPage() {
                             {e.totalPoints.toLocaleString()} pts
                           </div>
                           <div className="font-mono text-[11px] text-retro-muted">
-                            {e.rating ?? 1500} Rtg
+                            {e.isUnrated ? `Unrated (${e.ratedRaces ?? 0}/5)` : `${e.rating} Rtg`}
                           </div>
                         </div>
                       </div>

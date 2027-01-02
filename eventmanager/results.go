@@ -12,6 +12,7 @@ import (
 	"encore.app/auth"
 	"encore.app/eventmanager/sqlc"
 	"encore.app/scorecalc"
+	"encore.app/scorecalc/glicko2"
 	"encore.app/shared"
 	encoreauth "encore.dev/beta/auth"
 	"encore.dev/beta/errs"
@@ -571,8 +572,21 @@ func ListUserRaceRecordsCore(ctx context.Context, p *ListUserRaceRecordsParams) 
 		return nil, err
 	}
 
+	_, ratedRaces, err := getUserRatingState(ctx, q(), p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	isUnrated := glicko2.IsUnrated(ratedRaces)
+
 	records := make([]UserRaceRecordView, 0, len(rows))
 	for _, r := range rows {
+		var ratingBefore, ratingAfter, ratingDelta, rdAfter *int
+		if !isUnrated {
+			ratingBefore = nullInt(sql.NullInt64{Int64: int64(r.RatingBefore.Int32), Valid: r.RatingBefore.Valid})
+			ratingAfter = nullInt(sql.NullInt64{Int64: int64(r.RatingAfter.Int32), Valid: r.RatingAfter.Valid})
+			ratingDelta = nullInt(sql.NullInt64{Int64: int64(r.RatingDelta.Int32), Valid: r.RatingDelta.Valid})
+			rdAfter = nullInt(sql.NullInt64{Int64: int64(r.RdAfter.Int32), Valid: r.RdAfter.Valid})
+		}
 		records = append(records, UserRaceRecordView{
 			ResultID:         r.ResultId,
 			Position:         nullInt(sql.NullInt64{Int64: int64(r.Position.Int32), Valid: r.Position.Valid}),
@@ -580,10 +594,10 @@ func ListUserRaceRecordsCore(ctx context.Context, p *ListUserRaceRecordsParams) 
 			FinishTime:       nullString(r.FinishTime),
 			ResultStatus:     nullString(r.ResultStatus),
 			ResultCreatedAt:  isoTime(r.ResultCreatedAt),
-			RatingBefore:     nullInt(sql.NullInt64{Int64: int64(r.RatingBefore.Int32), Valid: r.RatingBefore.Valid}),
-			RatingAfter:      nullInt(sql.NullInt64{Int64: int64(r.RatingAfter.Int32), Valid: r.RatingAfter.Valid}),
-			RatingDelta:      nullInt(sql.NullInt64{Int64: int64(r.RatingDelta.Int32), Valid: r.RatingDelta.Valid}),
-			RDAfter:          nullInt(sql.NullInt64{Int64: int64(r.RdAfter.Int32), Valid: r.RdAfter.Valid}),
+			RatingBefore:     ratingBefore,
+			RatingAfter:      ratingAfter,
+			RatingDelta:      ratingDelta,
+			RDAfter:          rdAfter,
 			RaceID:           r.RaceId,
 			RaceName:         r.RaceName,
 			RaceSequence:     int(r.RaceSequence),

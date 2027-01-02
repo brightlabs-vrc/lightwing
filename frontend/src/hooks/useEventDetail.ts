@@ -146,6 +146,7 @@ export function useEventDetail(eventId: string) {
       description: string | null
       bannerUrl?: string | null
       classRestriction: ClassTier | null
+      minRating?: number | null
       scoringRulesMode?: string | null
       customScoringTables?: any | null
       scheduledAt?: string | null

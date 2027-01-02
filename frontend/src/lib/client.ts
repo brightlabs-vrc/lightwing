@@ -16,7 +16,7 @@ export const Local: BaseURL = "http://localhost:4000"
  * Environment returns a BaseURL for calling the cloud environment with the given name.
  */
 export function Environment(name: string): BaseURL {
-    return `https://${name}-tgpb2.encr.app`
+    return `https://${name}-bhqws.encr.app`
 }
 
 /**
@@ -29,7 +29,7 @@ export function PreviewEnv(pr: number | string): BaseURL {
 const BROWSER = typeof globalThis === "object" && ("window" in globalThis);
 
 /**
- * Client is an API client for the tgpb2 Encore application.
+ * Client is an API client for the bhqws Encore application.
  */
 export default class Client {
     public readonly auth: auth.ServiceClient
@@ -701,6 +701,7 @@ export namespace eventmanager {
         scoringRulesMode: string
         customScoringTables: JSONValue
         classRestriction: string
+        minRating: OptInt
         granularParticipation: boolean
         scheduledAt: string
         participantLimit: OptInt
@@ -871,6 +872,7 @@ export namespace eventmanager {
         scoringRulesMode: string
         customScoringTables: JSONValue
         classRestriction: string
+        minRating: number
         granularParticipation: boolean
         signupsLocked: boolean
         scheduledAt: string
@@ -910,6 +912,7 @@ export namespace eventmanager {
         scoringType: number
         scoringTypeLabel: string
         classRestriction: string
+        minRating: number
         granularParticipation: boolean
         signupsLocked: boolean
         scheduledAt: string
@@ -1480,6 +1483,7 @@ export namespace eventmanager {
         scoringRulesMode: string
         customScoringTables: JSONValue
         classRestriction: OptString
+        minRating: OptInt
         scheduledAt: OptString
         participantLimit: OptInt
         maxConcurrentRaceParticipations: OptInt
@@ -2127,6 +2131,8 @@ export namespace scorecalc {
         ratingVolatility: number
         peakRating: number
         seasonRatingDelta: number
+        ratedRaces: number
+        isUnrated: boolean
         isProvisional: boolean
     }
 
@@ -3079,8 +3085,8 @@ export namespace timetrials {
          */
         Status: string
 
-        RacecourseID?: string
-        Search?: string
+        RacecourseID: string
+        Search: string
         Limit: number
         Offset: number
     }
@@ -3306,8 +3312,8 @@ export namespace timetrials {
             const query = makeRecord<string, string | string[]>({
                 limit:        String(params.Limit),
                 offset:       String(params.Offset),
-                racecourseId: params.RacecourseID ?? "",
-                search:       params.Search ?? "",
+                racecourseId: params.RacecourseID,
+                search:       params.Search,
                 status:       params.Status,
             })
 
@@ -3622,7 +3628,7 @@ class BaseClient {
         // Add User-Agent header if the script is running in the server
         // because browsers do not allow setting User-Agent headers to requests
         if (!BROWSER) {
-            this.headers["User-Agent"] = "tgpb2-Generated-TS-Client (Encore/v1.58.14)";
+            this.headers["User-Agent"] = "bhqws-Generated-TS-Client (Encore/v1.58.14)";
         }
 
         this.requestInit = options.requestInit ?? {};

@@ -205,6 +205,7 @@ function ManageOrgPage() {
   const eventTag: EventTag = 'OFFICIAL'
   const [eventScoringType, setEventScoringType] = useState<number>(1)
   const [eventClassRestriction, setEventClassRestriction] = useState<string>('')
+  const [eventMinRating, setEventMinRating] = useState<string>('')
   const [eventGranular, setEventGranular] = useState(true)
   const [eventScheduledAt, setEventScheduledAt] = useState('')
   const [eventParticipantLimit, setEventParticipantLimit] = useState('')
@@ -557,9 +558,15 @@ function ManageOrgPage() {
     try {
       const limitNum = eventParticipantLimit.trim() ? Number(eventParticipantLimit) : null
       const maxConcurrentNum = eventMaxConcurrent.trim() ? Number(eventMaxConcurrent) : null
+      const minRatingNum = eventMinRating.trim() ? Number(eventMinRating) : null
       const maxPrimaryNum = eventMaxPrimaryRosterSize.trim() ? Number(eventMaxPrimaryRosterSize) : null
       const maxBackupNum = eventMaxBackupRosterSize.trim() ? Number(eventMaxBackupRosterSize) : null
 
+      if (minRatingNum !== null && (isNaN(minRatingNum) || !Number.isSafeInteger(minRatingNum) || minRatingNum <= 0)) {
+        setEventError('Minimum rating must be a positive whole number.')
+        setCreatingEvent(false)
+        return
+      }
       if (eventIsTeamEvent && maxPrimaryNum !== null && (isNaN(maxPrimaryNum) || !Number.isSafeInteger(maxPrimaryNum) || maxPrimaryNum <= 0)) {
         setEventError('Max primary roster size must be a positive whole number.')
         setCreatingEvent(false)
@@ -581,6 +588,7 @@ function ManageOrgPage() {
           tag: eventTag,
           scoringType: eventScoringType,
           classRestriction: (eventClassRestriction as any) || null,
+          minRating: minRatingNum,
           granularParticipation: eventGranular,
           scoringRulesMode: eventScoringType === 1 ? eventScoringRulesMode : null,
           customScoringTables:
@@ -603,6 +611,7 @@ function ManageOrgPage() {
       setIsCreateEventModalOpen(false)
       setEventName('')
       setEventDescription('')
+      setEventMinRating('')
       setEventBannerUrl('')
       setEventClassRestriction('')
       setEventScheduledAt('')
@@ -1877,6 +1886,20 @@ function ManageOrgPage() {
                   </select>
                 </div>
 
+                <div>
+                  <PixelInput
+                    label="MINIMUM RATING (ELO)"
+                    type="number"
+                    min={1}
+                    placeholder="e.g. 1600 (leave blank for no minimum)"
+                    value={eventMinRating}
+                    onChange={(e) => setEventMinRating(e.target.value)}
+                  />
+                  <p className="text-[11px] font-sans text-retro-muted mt-1">
+                    Requires calibrated competitors (5+ rated races) at or above this rating for self-service signup.
+                  </p>
+                </div>
+
                 {eventScoringType === 1 && (
                   <div>
                     <label className="block font-pixel text-xs text-retro-text mb-1">POINTS SCORING RULES MODE</label>
@@ -2208,6 +2231,7 @@ function OrgEventDetailView({
   const [editDescription, setEditDescription] = useState('')
   const [editBannerUrl, setEditBannerUrl] = useState('')
   const [editClassRestriction, setEditClassRestriction] = useState('')
+  const [editMinRating, setEditMinRating] = useState('')
   const [editScheduledAt, setEditScheduledAt] = useState('')
   const [editParticipantLimit, setEditParticipantLimit] = useState('')
   const [editMaxConcurrent, setEditMaxConcurrent] = useState('')
@@ -2272,6 +2296,7 @@ function OrgEventDetailView({
       setEditDescription(selectedEvent.description ?? '')
       setEditBannerUrl(selectedEvent.bannerUrl ?? '')
       setEditClassRestriction(selectedEvent.classRestriction ?? '')
+      setEditMinRating(selectedEvent.minRating != null ? String(selectedEvent.minRating) : '')
       setEditScheduledAt(selectedEvent.scheduledAt ? toLocalISOString(selectedEvent.scheduledAt) : '')
       setEditParticipantLimit(selectedEvent.participantLimit !== null ? String(selectedEvent.participantLimit) : '')
       setEditMaxConcurrent(selectedEvent.maxConcurrentRaceParticipations !== null ? String(selectedEvent.maxConcurrentRaceParticipations) : '')
@@ -2409,11 +2434,18 @@ function OrgEventDetailView({
       return
     }
 
+    const minRatingNum = editMinRating.trim() ? Number(editMinRating) : null
+    if (minRatingNum !== null && (isNaN(minRatingNum) || !Number.isSafeInteger(minRatingNum) || minRatingNum <= 0)) {
+      toast({ tone: 'red', title: 'Minimum rating must be a positive whole number.' })
+      return
+    }
+
     await handleUpdateEventDetails({
       name: editName,
       description: editDescription || null,
       bannerUrl: editBannerUrl.trim() || null,
       classRestriction: (editClassRestriction as any) || null,
+      minRating: minRatingNum,
       scheduledAt: editScheduledAt ? new Date(editScheduledAt).toISOString() : null,
       participantLimit: limitNum,
       maxConcurrentRaceParticipations: maxConcurrentNum,
@@ -2779,6 +2811,13 @@ function OrgEventDetailView({
                   <div className="font-pixel text-[10px] text-retro-muted uppercase">CLASS RESTRICTION</div>
                   <div className="font-bold mt-1">
                     {selectedEvent.classRestriction || 'Open to All'}
+                  </div>
+                </div>
+
+                <div className="p-3 bg-retro-bg rounded border border-retro-border">
+                  <div className="font-pixel text-[10px] text-retro-muted uppercase">MINIMUM RATING</div>
+                  <div className="font-bold mt-1">
+                    {selectedEvent.minRating != null ? `${selectedEvent.minRating}+ (Rated only)` : 'No minimum'}
                   </div>
                 </div>
 
@@ -3626,6 +3665,20 @@ function OrgEventDetailView({
                 <option value="G2">G2</option>
                 <option value="G1">G1</option>
               </select>
+            </div>
+
+            <div>
+              <PixelInput
+                label="MINIMUM RATING (ELO)"
+                type="number"
+                min={1}
+                placeholder="e.g. 1600 (leave blank for no minimum)"
+                value={editMinRating}
+                onChange={(e) => setEditMinRating(e.target.value)}
+              />
+              <p className="text-[11px] font-sans text-retro-muted mt-1">
+                Requires calibrated competitors (5+ rated races) at or above this rating for self-service signup.
+              </p>
             </div>
 
             <PixelInput
