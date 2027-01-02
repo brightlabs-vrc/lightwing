@@ -315,8 +315,9 @@ export function HomePage() {
                       </div>
                     )
                   })}
-                  {/* Scrim gradient for readable typography */}
-                  <div className="absolute inset-0 z-[2] bg-gradient-to-t from-black/90 via-black/45 to-black/15 pointer-events-none" />
+                  {/* Scrim gradients for readable typography & top badge/control contrast */}
+                  <div className="absolute inset-0 z-[2] bg-gradient-to-t from-black/95 via-black/55 to-black/30 pointer-events-none" />
+                  <div className="absolute inset-x-0 top-0 h-28 z-[2] bg-gradient-to-b from-black/65 via-black/25 to-transparent pointer-events-none" />
                 </div>
 
                 {/* Top badges, repositioned author badge, and carousel navigation */}
@@ -333,6 +334,7 @@ export function HomePage() {
                           }`}
                         >
                           <PixelBadge
+                            variant="solid"
                             tone={
                               slide.status === 'ONGOING'
                                 ? 'green'
@@ -340,6 +342,7 @@ export function HomePage() {
                                   ? 'cyan'
                                   : 'pink'
                             }
+                            className="!text-white shadow-md"
                           >
                             {slide.status === 'ONGOING'
                               ? 'LIVE NOW'
@@ -347,11 +350,19 @@ export function HomePage() {
                                 ? 'UPCOMING'
                                 : 'RECENT EVENT'}
                           </PixelBadge>
-                          <PixelBadge tone={slide.tag === 'OFFICIAL' ? 'purple' : 'cyan'}>
+                          <PixelBadge
+                            variant="solid"
+                            tone={slide.tag === 'OFFICIAL' ? 'purple' : 'cyan'}
+                            className="!text-white shadow-md"
+                          >
                             {slide.tag || 'COMMUNITY'}
                           </PixelBadge>
                           {formatClassBadge(slide.classRestriction) && (
-                            <PixelBadge tone="gold">
+                            <PixelBadge
+                              variant="solid"
+                              tone="gold"
+                              className="!text-white shadow-md"
+                            >
                               {formatClassBadge(slide.classRestriction)}
                             </PixelBadge>
                           )}
@@ -468,7 +479,13 @@ export function HomePage() {
                         </div>
 
                         <div className="shrink-0 flex flex-col items-start sm:items-end gap-3">
-                          <PixelButton asChild variant="solid" tone="green" size="md">
+                          <PixelButton
+                            asChild
+                            variant="solid"
+                            tone="green"
+                            size="md"
+                            className="bg-retro-green hover:bg-retro-green-hover !text-white shadow-md"
+                          >
                             <Link
                               to="/events/$eventId"
                               params={{ eventId: slide.id }}
@@ -526,12 +543,15 @@ export function HomePage() {
                     tag="OFFICIAL"
                     variant="hero"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/20" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/55 to-black/30" />
+                  <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 via-black/25 to-transparent" />
                 </div>
 
                 <div className="relative z-10 p-6 sm:p-8 flex flex-col justify-between h-full gap-6">
                   <div>
-                    <PixelBadge tone="neutral">OFF-SEASON</PixelBadge>
+                    <PixelBadge variant="solid" tone="neutral" className="shadow-md">
+                      OFF-SEASON
+                    </PixelBadge>
                   </div>
                   <div className="max-w-xl">
                     <h1 className="font-pixel text-2xl sm:text-4xl font-bold text-white tracking-wide leading-tight">
@@ -542,7 +562,13 @@ export function HomePage() {
                       results while we gear up for the next circuit.
                     </p>
                     <div className="flex items-center gap-3 flex-wrap mt-5">
-                      <PixelButton asChild variant="solid" tone="green" size="md">
+                      <PixelButton
+                        asChild
+                        variant="solid"
+                        tone="green"
+                        size="md"
+                        className="bg-retro-green hover:bg-retro-green-hover !text-white shadow-md"
+                      >
                         <Link to="/events" search={{ tab: 'CONCLUDED' }}>
                           CHECK PAST EVENTS
                         </Link>
