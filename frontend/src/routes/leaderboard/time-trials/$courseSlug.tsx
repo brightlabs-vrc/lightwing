@@ -17,7 +17,7 @@ import {
 } from '../../../lib/timetrials-api'
 import { formatDeltaMs } from '../../../lib/time-format'
 import { RankBadge } from '../../../components/RankBadge'
-import { StaffIcon } from '../../../components/StaffBadge'
+import { StaffIcon, isSiteStaffRole } from '../../../components/StaffBadge'
 import { Pagination } from '../../../components/Pagination'
 import { PixelSkeletonTable } from '../../../components/LoadingSkeleton'
 import { SubmitTimeTrialModal } from '../../../components/SubmitTimeTrialModal'
@@ -216,7 +216,7 @@ function CourseTimeTrialLeaderboardPage() {
                                 >
                                   {e.name}
                                 </Link>
-                                {e.siteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                                {isSiteStaffRole(e.siteRole) && <StaffIcon size={13} />}
                               </div>
                               {e.slug && (
                                 <div className="text-[11px] text-retro-muted">@{e.slug}</div>

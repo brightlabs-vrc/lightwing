@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useToast } from '@pxlkit/ui-kit'
-import { StaffIcon } from './StaffBadge'
+import { StaffIcon, isSiteStaffRole } from './StaffBadge'
 
 export interface UserHeaderDropdownProps {
   session: {
@@ -42,7 +42,7 @@ export function UserHeaderDropdown({ session, signOutUser }: UserHeaderDropdownP
   const avatarUrl = session.user.image || '/fallback_avatar.jpg'
   const userSlug = session.user.slug || session.user.id
   const classTierLabel = formatClassTierLabel(session.user.classTier)
-  const isSiteAdmin = session.user.siteRole === 'SITE_ADMIN'
+  const isSiteAdmin = isSiteStaffRole(session.user.siteRole)
   const isStaffRole = (role?: string | null) => {
     const normalized = (role || '').trim().toLowerCase()
     return (

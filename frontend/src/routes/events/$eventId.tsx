@@ -24,7 +24,7 @@ import { formatLocalDateTime } from '../../lib/datetime'
 import { computeRaceEffectiveResults } from '../../lib/standings'
 import { MarkdownView } from '../../components/MarkdownView'
 import { UserLink } from '../../components/UserLink'
-import { StaffIcon } from '../../components/StaffBadge'
+import { StaffIcon, isSiteStaffRole } from '../../components/StaffBadge'
 import {
   PixelContainer,
   PixelStack,
@@ -809,7 +809,7 @@ function EventDetailPage() {
                                   className="w-5 h-5 rounded-full object-cover border border-retro-border shrink-0"
                                 />
                                 <span className="font-medium text-retro-text">{m.name}</span>
-                                {m.siteRole === 'SITE_ADMIN' && <StaffIcon size={12} />}
+                                {isSiteStaffRole(m.siteRole) && <StaffIcon size={12} />}
                               </Link>
                             ))}
                           </div>
@@ -835,7 +835,7 @@ function EventDetailPage() {
                                     className="w-5 h-5 rounded-full object-cover border border-retro-border shrink-0"
                                   />
                                   <span className="font-medium text-retro-muted">{m.name}</span>
-                                  {m.siteRole === 'SITE_ADMIN' && <StaffIcon size={12} />}
+                                  {isSiteStaffRole(m.siteRole) && <StaffIcon size={12} />}
                                 </Link>
                               ))}
                             </div>
@@ -899,7 +899,7 @@ function EventDetailPage() {
                             <span className="font-pixel text-sm text-retro-text font-bold">
                               {ownerName}
                             </span>
-                            {event.ownerType === 'USER' && event.ownerSiteRole === 'SITE_ADMIN' && (
+                            {event.ownerType === 'USER' && isSiteStaffRole(event.ownerSiteRole) && (
                               <StaffIcon size={14} />
                             )}
                           </div>

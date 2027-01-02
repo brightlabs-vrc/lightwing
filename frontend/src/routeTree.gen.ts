@@ -16,7 +16,6 @@ import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminApprovalsRouteImport } from './routes/admin/approvals'
 import { Route as AdminEventsRouteImport } from './routes/admin/events'
-import { Route as AdminNewslettersRouteImport } from './routes/admin/newsletters'
 import { Route as AdminRacecoursesRouteImport } from './routes/admin/racecourses'
 import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as EventsIndexRouteImport } from './routes/events/index'
@@ -32,6 +31,9 @@ import { Route as TeamsIndexRouteImport } from './routes/teams/index'
 import { Route as TeamsNewRouteImport } from './routes/teams/new'
 import { Route as UUserRouteImport } from './routes/u/$user'
 import { Route as AdminEventsEventIdRouteImport } from './routes/admin/events/$eventId'
+import { Route as AdminNewslettersIndexRouteImport } from './routes/admin/newsletters/index'
+import { Route as AdminNewslettersNewsletterIdRouteImport } from './routes/admin/newsletters/$newsletterId'
+import { Route as AdminNewslettersNewRouteImport } from './routes/admin/newsletters/new'
 import { Route as AdminOrganizationsIndexRouteImport } from './routes/admin/organizations/index'
 import { Route as AdminOrganizationsOrgIdRouteImport } from './routes/admin/organizations/$orgId'
 import { Route as AdminTeamsIndexRouteImport } from './routes/admin/teams/index'
@@ -75,11 +77,6 @@ const AdminApprovalsRoute = AdminApprovalsRouteImport.update({
 const AdminEventsRoute = AdminEventsRouteImport.update({
   id: '/admin/events',
   path: '/admin/events',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminNewslettersRoute = AdminNewslettersRouteImport.update({
-  id: '/admin/newsletters',
-  path: '/admin/newsletters',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRacecoursesRoute = AdminRacecoursesRouteImport.update({
@@ -157,6 +154,22 @@ const AdminEventsEventIdRoute = AdminEventsEventIdRouteImport.update({
   path: '/$eventId',
   getParentRoute: () => AdminEventsRoute,
 } as any)
+const AdminNewslettersIndexRoute = AdminNewslettersIndexRouteImport.update({
+  id: '/admin/newsletters/',
+  path: '/admin/newsletters/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminNewslettersNewsletterIdRoute =
+  AdminNewslettersNewsletterIdRouteImport.update({
+    id: '/admin/newsletters/$newsletterId',
+    path: '/admin/newsletters/$newsletterId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const AdminNewslettersNewRoute = AdminNewslettersNewRouteImport.update({
+  id: '/admin/newsletters/new',
+  path: '/admin/newsletters/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminOrganizationsIndexRoute = AdminOrganizationsIndexRouteImport.update({
   id: '/admin/organizations/',
   path: '/admin/organizations/',
@@ -212,7 +225,6 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof OnboardingRoute
   '/admin/approvals': typeof AdminApprovalsRoute
   '/admin/events': typeof AdminEventsRouteWithChildren
-  '/admin/newsletters': typeof AdminNewslettersRoute
   '/admin/racecourses': typeof AdminRacecoursesRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/events/$eventId': typeof EventsEventIdRoute
@@ -229,11 +241,14 @@ export interface FileRoutesByFullPath {
   '/profile/': typeof ProfileIndexRoute
   '/teams/': typeof TeamsIndexRoute
   '/admin/events/$eventId': typeof AdminEventsEventIdRoute
+  '/admin/newsletters/$newsletterId': typeof AdminNewslettersNewsletterIdRoute
+  '/admin/newsletters/new': typeof AdminNewslettersNewRoute
   '/admin/organizations/$orgId': typeof AdminOrganizationsOrgIdRoute
   '/admin/teams/$teamId': typeof AdminTeamsTeamIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/leaderboard/time-trials/$courseSlug': typeof LeaderboardTimeTrialsCourseSlugRoute
   '/teams/manage/$id': typeof TeamsManageIdRoute
+  '/admin/newsletters/': typeof AdminNewslettersIndexRoute
   '/admin/organizations/': typeof AdminOrganizationsIndexRoute
   '/admin/teams/': typeof AdminTeamsIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
@@ -246,7 +261,6 @@ export interface FileRoutesByTo {
   '/onboarding': typeof OnboardingRoute
   '/admin/approvals': typeof AdminApprovalsRoute
   '/admin/events': typeof AdminEventsRouteWithChildren
-  '/admin/newsletters': typeof AdminNewslettersRoute
   '/admin/racecourses': typeof AdminRacecoursesRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/events/$eventId': typeof EventsEventIdRoute
@@ -263,11 +277,14 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileIndexRoute
   '/teams': typeof TeamsIndexRoute
   '/admin/events/$eventId': typeof AdminEventsEventIdRoute
+  '/admin/newsletters/$newsletterId': typeof AdminNewslettersNewsletterIdRoute
+  '/admin/newsletters/new': typeof AdminNewslettersNewRoute
   '/admin/organizations/$orgId': typeof AdminOrganizationsOrgIdRoute
   '/admin/teams/$teamId': typeof AdminTeamsTeamIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/leaderboard/time-trials/$courseSlug': typeof LeaderboardTimeTrialsCourseSlugRoute
   '/teams/manage/$id': typeof TeamsManageIdRoute
+  '/admin/newsletters': typeof AdminNewslettersIndexRoute
   '/admin/organizations': typeof AdminOrganizationsIndexRoute
   '/admin/teams': typeof AdminTeamsIndexRoute
   '/admin/users': typeof AdminUsersIndexRoute
@@ -281,7 +298,6 @@ export interface FileRoutesById {
   '/onboarding': typeof OnboardingRoute
   '/admin/approvals': typeof AdminApprovalsRoute
   '/admin/events': typeof AdminEventsRouteWithChildren
-  '/admin/newsletters': typeof AdminNewslettersRoute
   '/admin/racecourses': typeof AdminRacecoursesRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/events/$eventId': typeof EventsEventIdRoute
@@ -298,11 +314,14 @@ export interface FileRoutesById {
   '/profile/': typeof ProfileIndexRoute
   '/teams/': typeof TeamsIndexRoute
   '/admin/events/$eventId': typeof AdminEventsEventIdRoute
+  '/admin/newsletters/$newsletterId': typeof AdminNewslettersNewsletterIdRoute
+  '/admin/newsletters/new': typeof AdminNewslettersNewRoute
   '/admin/organizations/$orgId': typeof AdminOrganizationsOrgIdRoute
   '/admin/teams/$teamId': typeof AdminTeamsTeamIdRoute
   '/admin/users/$userId': typeof AdminUsersUserIdRoute
   '/leaderboard/time-trials/$courseSlug': typeof LeaderboardTimeTrialsCourseSlugRoute
   '/teams/manage/$id': typeof TeamsManageIdRoute
+  '/admin/newsletters/': typeof AdminNewslettersIndexRoute
   '/admin/organizations/': typeof AdminOrganizationsIndexRoute
   '/admin/teams/': typeof AdminTeamsIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
@@ -317,7 +336,6 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/admin/approvals'
     | '/admin/events'
-    | '/admin/newsletters'
     | '/admin/racecourses'
     | '/admin/settings'
     | '/events/$eventId'
@@ -334,11 +352,14 @@ export interface FileRouteTypes {
     | '/profile/'
     | '/teams/'
     | '/admin/events/$eventId'
+    | '/admin/newsletters/$newsletterId'
+    | '/admin/newsletters/new'
     | '/admin/organizations/$orgId'
     | '/admin/teams/$teamId'
     | '/admin/users/$userId'
     | '/leaderboard/time-trials/$courseSlug'
     | '/teams/manage/$id'
+    | '/admin/newsletters/'
     | '/admin/organizations/'
     | '/admin/teams/'
     | '/admin/users/'
@@ -351,7 +372,6 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/admin/approvals'
     | '/admin/events'
-    | '/admin/newsletters'
     | '/admin/racecourses'
     | '/admin/settings'
     | '/events/$eventId'
@@ -368,11 +388,14 @@ export interface FileRouteTypes {
     | '/profile'
     | '/teams'
     | '/admin/events/$eventId'
+    | '/admin/newsletters/$newsletterId'
+    | '/admin/newsletters/new'
     | '/admin/organizations/$orgId'
     | '/admin/teams/$teamId'
     | '/admin/users/$userId'
     | '/leaderboard/time-trials/$courseSlug'
     | '/teams/manage/$id'
+    | '/admin/newsletters'
     | '/admin/organizations'
     | '/admin/teams'
     | '/admin/users'
@@ -385,7 +408,6 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/admin/approvals'
     | '/admin/events'
-    | '/admin/newsletters'
     | '/admin/racecourses'
     | '/admin/settings'
     | '/events/$eventId'
@@ -402,11 +424,14 @@ export interface FileRouteTypes {
     | '/profile/'
     | '/teams/'
     | '/admin/events/$eventId'
+    | '/admin/newsletters/$newsletterId'
+    | '/admin/newsletters/new'
     | '/admin/organizations/$orgId'
     | '/admin/teams/$teamId'
     | '/admin/users/$userId'
     | '/leaderboard/time-trials/$courseSlug'
     | '/teams/manage/$id'
+    | '/admin/newsletters/'
     | '/admin/organizations/'
     | '/admin/teams/'
     | '/admin/users/'
@@ -420,7 +445,6 @@ export interface RootRouteChildren {
   OnboardingRoute: typeof OnboardingRoute
   AdminApprovalsRoute: typeof AdminApprovalsRoute
   AdminEventsRoute: typeof AdminEventsRouteWithChildren
-  AdminNewslettersRoute: typeof AdminNewslettersRoute
   AdminRacecoursesRoute: typeof AdminRacecoursesRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   EventsEventIdRoute: typeof EventsEventIdRoute
@@ -436,11 +460,14 @@ export interface RootRouteChildren {
   NewslettersIndexRoute: typeof NewslettersIndexRoute
   ProfileIndexRoute: typeof ProfileIndexRoute
   TeamsIndexRoute: typeof TeamsIndexRoute
+  AdminNewslettersNewsletterIdRoute: typeof AdminNewslettersNewsletterIdRoute
+  AdminNewslettersNewRoute: typeof AdminNewslettersNewRoute
   AdminOrganizationsOrgIdRoute: typeof AdminOrganizationsOrgIdRoute
   AdminTeamsTeamIdRoute: typeof AdminTeamsTeamIdRoute
   AdminUsersUserIdRoute: typeof AdminUsersUserIdRoute
   LeaderboardTimeTrialsCourseSlugRoute: typeof LeaderboardTimeTrialsCourseSlugRoute
   TeamsManageIdRoute: typeof TeamsManageIdRoute
+  AdminNewslettersIndexRoute: typeof AdminNewslettersIndexRoute
   AdminOrganizationsIndexRoute: typeof AdminOrganizationsIndexRoute
   AdminTeamsIndexRoute: typeof AdminTeamsIndexRoute
   AdminUsersIndexRoute: typeof AdminUsersIndexRoute
@@ -496,13 +523,6 @@ declare module '@tanstack/react-router' {
       path: '/admin/events'
       fullPath: '/admin/events'
       preLoaderRoute: typeof AdminEventsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin/newsletters': {
-      id: '/admin/newsletters'
-      path: '/admin/newsletters'
-      fullPath: '/admin/newsletters'
-      preLoaderRoute: typeof AdminNewslettersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/racecourses': {
@@ -610,6 +630,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminEventsEventIdRouteImport
       parentRoute: typeof AdminEventsRoute
     }
+    '/admin/newsletters/': {
+      id: '/admin/newsletters/'
+      path: '/admin/newsletters'
+      fullPath: '/admin/newsletters/'
+      preLoaderRoute: typeof AdminNewslettersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/newsletters/$newsletterId': {
+      id: '/admin/newsletters/$newsletterId'
+      path: '/admin/newsletters/$newsletterId'
+      fullPath: '/admin/newsletters/$newsletterId'
+      preLoaderRoute: typeof AdminNewslettersNewsletterIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/newsletters/new': {
+      id: '/admin/newsletters/new'
+      path: '/admin/newsletters/new'
+      fullPath: '/admin/newsletters/new'
+      preLoaderRoute: typeof AdminNewslettersNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/organizations/': {
       id: '/admin/organizations/'
       path: '/admin/organizations'
@@ -695,7 +736,6 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingRoute: OnboardingRoute,
   AdminApprovalsRoute: AdminApprovalsRoute,
   AdminEventsRoute: AdminEventsRouteWithChildren,
-  AdminNewslettersRoute: AdminNewslettersRoute,
   AdminRacecoursesRoute: AdminRacecoursesRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   EventsEventIdRoute: EventsEventIdRoute,
@@ -711,11 +751,14 @@ const rootRouteChildren: RootRouteChildren = {
   NewslettersIndexRoute: NewslettersIndexRoute,
   ProfileIndexRoute: ProfileIndexRoute,
   TeamsIndexRoute: TeamsIndexRoute,
+  AdminNewslettersNewsletterIdRoute: AdminNewslettersNewsletterIdRoute,
+  AdminNewslettersNewRoute: AdminNewslettersNewRoute,
   AdminOrganizationsOrgIdRoute: AdminOrganizationsOrgIdRoute,
   AdminTeamsTeamIdRoute: AdminTeamsTeamIdRoute,
   AdminUsersUserIdRoute: AdminUsersUserIdRoute,
   LeaderboardTimeTrialsCourseSlugRoute: LeaderboardTimeTrialsCourseSlugRoute,
   TeamsManageIdRoute: TeamsManageIdRoute,
+  AdminNewslettersIndexRoute: AdminNewslettersIndexRoute,
   AdminOrganizationsIndexRoute: AdminOrganizationsIndexRoute,
   AdminTeamsIndexRoute: AdminTeamsIndexRoute,
   AdminUsersIndexRoute: AdminUsersIndexRoute,

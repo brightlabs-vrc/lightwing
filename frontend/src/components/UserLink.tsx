@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import React from 'react'
-import { StaffIcon } from './StaffBadge'
+import { StaffIcon, isSiteStaffRole } from './StaffBadge'
 
 interface UserLinkProps {
   userId: string
@@ -23,7 +23,7 @@ export const UserLink: React.FC<UserLinkProps> = ({
   style,
   clickable = true,
 }) => {
-  const isStaff = siteRole === 'SITE_ADMIN'
+  const isStaff = isSiteStaffRole(siteRole)
 
   if (clickable && (userId || slug)) {
     if (admin) {

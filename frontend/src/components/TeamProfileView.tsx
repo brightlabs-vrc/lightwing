@@ -16,7 +16,7 @@ import { formatLocalDateTime } from '../lib/datetime'
 import { UserLink } from './UserLink'
 import { MarkdownView } from './MarkdownView'
 import { PixelSkeletonInlineRows } from './LoadingSkeleton'
-import { StaffIcon } from './StaffBadge'
+import { StaffIcon, isSiteStaffRole } from './StaffBadge'
 import { useAuth } from '../hooks/useAuth'
 import { usePageHead } from '../hooks/usePageHead'
 
@@ -665,7 +665,7 @@ export const TeamProfileView: React.FC<TeamProfileViewProps> = ({ team }) => {
                             )}
                             <div className="font-sans text-[11px] text-retro-muted mt-1.5 flex items-center gap-1.5 flex-wrap">
                               <span>By {nl.authorName}</span>
-                              {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                              {isSiteStaffRole(nl.authorSiteRole) && <StaffIcon size={13} />}
                               <span>
                                 •{' '}
                                 {nl.publishedAt

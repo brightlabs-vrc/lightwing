@@ -22,7 +22,7 @@ import {
   type RecentVerifiedEntry,
 } from '../../lib/timetrials-api'
 import { RankBadge } from '../../components/RankBadge'
-import { StaffIcon } from '../../components/StaffBadge'
+import { StaffIcon, isSiteStaffRole } from '../../components/StaffBadge'
 import { PixelSkeletonInlineRows } from '../../components/LoadingSkeleton'
 import { SubmitTimeTrialModal } from '../../components/SubmitTimeTrialModal'
 import { LeaderboardSubNav } from '../../components/LeaderboardSubNav'
@@ -251,7 +251,7 @@ function LeaderboardHubPage() {
                               >
                                 {e.name}
                               </Link>
-                              {e.siteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                              {isSiteStaffRole(e.siteRole) && <StaffIcon size={13} />}
                             </div>
                             <div className="font-sans text-[11px] text-retro-muted truncate">
                               {e.slug ? `@${e.slug}` : 'Participant'}

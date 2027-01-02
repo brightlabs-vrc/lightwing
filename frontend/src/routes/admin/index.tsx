@@ -540,7 +540,7 @@ function AdminPage() {
                     Create Event
                   </Button>
                 </Link>
-                <Link to="/admin/newsletters" search={{ ownerId: '' }} style={{ textDecoration: 'none' }}>
+                <Link to="/admin/newsletters/new" search={{ ownerId: '' }} style={{ textDecoration: 'none' }}>
                   <Button block leadingVisual={BookIcon} style={{ justifyContent: 'flex-start' }}>
                     New Newsletter
                   </Button>

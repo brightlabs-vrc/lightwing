@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { PixelBadge, PixelCard, PixelStack } from '@pxlkit/ui-kit'
 import { MarkdownView } from './MarkdownView'
 import { UserLink } from './UserLink'
-import { StaffIcon } from './StaffBadge'
+import { StaffIcon, isSiteStaffRole } from './StaffBadge'
 import { formatLocalDateTime } from '../lib/datetime'
 
 export function isNewsletterEditedPostPublish(
@@ -177,7 +177,7 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
             {isPreview || !authorId ? (
               <span className="inline-flex items-center gap-1.5 font-sans text-xs font-semibold text-retro-text">
                 <span>{authorName}</span>
-                {authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                {isSiteStaffRole(authorSiteRole) && <StaffIcon size={13} />}
               </span>
             ) : (
               <UserLink
@@ -199,7 +199,7 @@ export const NewsletterArticleView: React.FC<NewsletterArticleViewProps> = ({
                   {isPreview || !editedByUserId ? (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-retro-text">
                       <span>{editedByName}</span>
-                      {editedBySiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                      {isSiteStaffRole(editedBySiteRole) && <StaffIcon size={13} />}
                     </span>
                   ) : (
                     <UserLink

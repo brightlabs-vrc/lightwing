@@ -14,7 +14,7 @@ import { useAuth } from '../hooks/useAuth'
 import { usePageHead } from '../hooks/usePageHead'
 import { Pagination } from './Pagination'
 import { MarkdownView } from './MarkdownView'
-import { StaffBadge } from './StaffBadge'
+import { StaffBadge, isSiteStaffRole } from './StaffBadge'
 import { PixelSkeletonTable } from './LoadingSkeleton'
 
 interface UserProfileViewProps {
@@ -145,7 +145,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ user }) => {
                 ) : (
                   <PixelBadge tone="cyan">OPEN CLASS</PixelBadge>
                 )}
-                {user.siteRole === 'SITE_ADMIN' && <StaffBadge />}
+                {isSiteStaffRole(user.siteRole) && <StaffBadge />}
               </div>
               {user.slug && (
                 <div className="font-sans text-xs sm:text-sm text-retro-muted font-semibold mt-0.5 truncate">

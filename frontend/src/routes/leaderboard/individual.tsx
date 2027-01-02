@@ -16,7 +16,7 @@ import {
 } from '../../lib/public-api'
 import { Pagination } from '../../components/Pagination'
 import { RankBadge } from '../../components/RankBadge'
-import { StaffIcon } from '../../components/StaffBadge'
+import { StaffIcon, isSiteStaffRole } from '../../components/StaffBadge'
 import { PixelSkeletonTable } from '../../components/LoadingSkeleton'
 import { LeaderboardSubNav } from '../../components/LeaderboardSubNav'
 import { usePageHead } from '../../hooks/usePageHead'
@@ -349,7 +349,7 @@ function IndividualLeaderboardPage() {
                           >
                             {e.name}
                           </Link>
-                          {e.siteRole === 'SITE_ADMIN' && <StaffIcon size={14} />}
+                          {isSiteStaffRole(e.siteRole) && <StaffIcon size={14} />}
                         </div>
                         {e.slug && <div className="font-sans text-xs text-retro-muted">@{e.slug}</div>}
                       </td>

@@ -15,7 +15,7 @@ import { usePageHead } from '../../hooks/usePageHead'
 import { buildSeoMeta } from '../../lib/seo'
 import { formatLocalDateTime } from '../../lib/datetime'
 import { OrgAvatar } from '../../components/OrgAvatar'
-import { StaffIcon } from '../../components/StaffBadge'
+import { StaffIcon, isSiteStaffRole } from '../../components/StaffBadge'
 import { Pagination } from '../../components/Pagination'
 import { PixelSkeletonList } from '../../components/LoadingSkeleton'
 
@@ -283,7 +283,7 @@ function NewslettersFeedPage() {
                           <span className="font-sans text-xs text-retro-muted truncate">
                             By {nl.authorName}
                           </span>
-                          {nl.authorSiteRole === 'SITE_ADMIN' && <StaffIcon size={13} />}
+                          {isSiteStaffRole(nl.authorSiteRole) && <StaffIcon size={13} />}
                         </div>
                         <span className="font-pixel text-[10px] text-retro-primary shrink-0">
                           READ MORE →

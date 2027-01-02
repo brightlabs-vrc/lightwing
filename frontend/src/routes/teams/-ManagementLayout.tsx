@@ -179,7 +179,7 @@ export function ManagementLayout({ children }: ManagementLayoutProps) {
               <PixelButton asChild variant="ghost" tone="neutral" size="sm">
                 <Link to="/">PUBLIC SITE</Link>
               </PixelButton>
-              {session?.user?.siteRole === 'SITE_ADMIN' && (
+              {(session?.user?.siteRole === 'SITE_ADMIN' || session?.user?.siteRole === 'EVENT_ADMIN') && (
                 <PixelButton asChild variant="soft" tone="gold" size="sm">
                   <Link to="/admin">ADMIN PANEL</Link>
                 </PixelButton>

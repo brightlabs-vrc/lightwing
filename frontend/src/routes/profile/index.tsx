@@ -21,7 +21,7 @@ import {
   useToast,
 } from '@pxlkit/ui-kit'
 import { MarkdownEditor } from '../../components/MarkdownEditor'
-import { StaffBadge } from '../../components/StaffBadge'
+import { StaffBadge, isSiteStaffRole } from '../../components/StaffBadge'
 import { PixelSkeletonForm } from '../../components/LoadingSkeleton'
 
 export const Route = createFileRoute('/profile/')({
@@ -391,7 +391,7 @@ function ProfilePage() {
                   ) : (
                     <PixelBadge tone="cyan">OPEN CLASS</PixelBadge>
                   )}
-                  {profile?.siteRole === 'SITE_ADMIN' && <StaffBadge />}
+                  {isSiteStaffRole(profile?.siteRole) && <StaffBadge />}
                 </div>
 
                 <div className="font-mono text-[11px] text-retro-muted truncate">

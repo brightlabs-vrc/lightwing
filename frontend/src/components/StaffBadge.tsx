@@ -8,7 +8,15 @@ interface StaffIconProps {
 }
 
 /**
- * Distinguishable Staff shield icon for SITE_ADMIN users on public/pxlkit surfaces.
+ * Returns true if the user's global siteRole grants admin panel / staff privileges
+ * (SITE_ADMIN or EVENT_ADMIN).
+ */
+export function isSiteStaffRole(siteRole?: string | null): boolean {
+  return siteRole === 'SITE_ADMIN' || siteRole === 'EVENT_ADMIN'
+}
+
+/**
+ * Distinguishable Staff shield icon for global staff (SITE_ADMIN / EVENT_ADMIN) on public/pxlkit surfaces.
  */
 export const StaffIcon: React.FC<StaffIconProps> = ({ className = '', size = 14 }) => (
   <span
@@ -21,7 +29,7 @@ export const StaffIcon: React.FC<StaffIconProps> = ({ className = '', size = 14 
 )
 
 /**
- * Public Staff badge (replacing "SITE ADMIN") with a distinguishable staff icon.
+ * Public Staff badge (for SITE_ADMIN and EVENT_ADMIN) with a distinguishable staff icon.
  */
 export const StaffBadge: React.FC = () => (
   <PixelBadge tone="pink">
